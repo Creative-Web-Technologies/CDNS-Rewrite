@@ -1,0 +1,285 @@
+/* ── Container list page ───────────────────────────────────────────────────── */
+/* Shares .cd-stack, .cd-strip, .cd-skel, .cd-select, .cd-label, .cd-input,   */
+/* .cd-subbar, .cd-clear-btn, .cd-chip, .cd-list-area, .cd-list-progress,     */
+/* .cd-pagination-block, .cd-error-state, .cd-empty-state from cusdec.css.    */
+
+/* ── Filter bar ────────────────────────────────────────────────────────────── */
+.ct-filterbar {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ct-filter-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 5px 14px;
+  box-shadow: var(--shadow-card);
+  min-width: 0;
+}
+.ct-filter-block--search   { flex: 1 1 220px; max-width: 320px; }
+.ct-filter-block--location { flex: 1 1 160px; max-width: 240px; }
+.ct-filter-block--status   { flex: 1 1 160px; max-width: 240px; }
+
+/* ── CusDec chip + filter warning ─────────────────────────────────────────── */
+.ct-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.ct-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid color-mix(in srgb, var(--primary) 20%, transparent);
+  min-height: 28px;
+  line-height: 1.3;
+}
+.ct-chip__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  margin-left: 2px;
+  flex-shrink: 0;
+  transition: background 0.12s ease;
+}
+.ct-chip__remove:hover { background: color-mix(in srgb, var(--primary) 15%, transparent); }
+.ct-chip__remove:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+.ct-filter-warning {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--pill-amber-bg, #fbefd6);
+  border: 1px solid color-mix(in srgb, #9a6a12 20%, transparent);
+  font-size: 13px;
+  color: #7a5500;
+}
+.ct-filter-warning__text { flex: 1; }
+.ct-filter-warning__btn {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid #7a5500;
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  color: #7a5500;
+  cursor: pointer;
+  transition: background 0.12s ease;
+  white-space: nowrap;
+}
+.ct-filter-warning__btn:hover { background: color-mix(in srgb, #7a5500 10%, transparent); }
+.ct-filter-warning__btn:focus-visible { outline: 2px solid #7a5500; outline-offset: 2px; }
+
+/* ── Container list ────────────────────────────────────────────────────────── */
+:root {
+  --ct-row-h: 72px;
+  --ct-list-gap: 10px;
+}
+.ct-list-area {
+  position: relative;
+  min-height: calc(var(--ct-row-h) * 5 + var(--ct-list-gap) * 4);
+}
+.ct-list-area--loading > .ct-list,
+.ct-list-area--loading > .cd-empty-state,
+.ct-list-area--loading > .cd-error-state {
+  opacity: 0.6;
+  pointer-events: none;
+}
+.ct-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ct-list-gap);
+}
+
+/* ── Container row ────────────────────────────────────────────────────────── */
+/* 3 columns: identity | reference | info                                      */
+.ct-row {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 16px;
+  align-items: start;
+  padding: 12px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-card);
+  box-sizing: border-box;
+  min-height: var(--ct-row-h);
+}
+.ct-row--skeleton { pointer-events: none; }
+
+/* Identity column: container # + type */
+.ct-row__identity {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.ct-row__number {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+.ct-row__type {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  align-self: flex-start;
+}
+
+/* Reference column: CusDec number + date */
+.ct-row__ref {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  align-self: center;
+}
+.ct-row__cusdec {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.ct-row__cusdec-date {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+/* Info column: status dot badge + location + arrival + vessel */
+.ct-row__info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.ct-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ct-dest-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  /* Thin dark ring keeps white/pale dots visible on any background */
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.28);
+  flex-shrink: 0;
+}
+.ct-status-badge__text {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ct-row__meta-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ct-row__location {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 180px;
+}
+.ct-row__arrival {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ct-row__vessel {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 160px;
+}
+.ct-meta-sep {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--muted);
+  opacity: 0.4;
+  flex-shrink: 0;
+}
+
+/* ── Responsive ───────────────────────────────────────────────────────────── */
+@media (max-width: 860px) {
+  .ct-row {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto auto;
+  }
+  .ct-row__identity { grid-column: 1; }
+  .ct-row__ref      { grid-column: 2; }
+  .ct-row__info     { grid-column: 1 / -1; }
+}
+@media (max-width: 540px) {
+  .ct-row {
+    grid-template-columns: 1fr;
+  }
+  .ct-row__identity,
+  .ct-row__ref,
+  .ct-row__info { grid-column: 1; }
+  .ct-filterbar { flex-direction: column; }
+  .ct-filter-block--search,
+  .ct-filter-block--location,
+  .ct-filter-block--status { max-width: none; }
+}
+
+/* ── Pagination block ─────────────────────────────────────────────────────── */
+.ct-pagination-block {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 2px;
+}

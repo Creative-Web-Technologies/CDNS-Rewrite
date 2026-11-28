@@ -29,17 +29,18 @@ function compareSubs(a, b) {
   return (a.planName ?? '').localeCompare(b.planName ?? '');
 }
 
-export default function SubscriptionPickerPage({ portal }) {
+export default function SubscriptionPickerPage({ portal, feature = 'cusdecs' }) {
   const navigate = useNavigate();
   const [subs, setSubs] = useState(null);
   const [error, setError] = useState(null);
   const [retryKey, setRetryKey] = useState(0);
 
+  const isContainers = feature === 'containers';
   const subsPath = `/${portal}/subscriptions`;
-  const workspaceBase = `/${portal}/cusdec`;
+  const workspaceBase = isContainers ? `/${portal}/containers` : `/${portal}/cusdec`;
 
   usePortalChrome({
-    title: 'CusDecs',
+    title: isContainers ? 'Containers' : 'CusDecs',
     subtitle: 'Choose a subscription to open its workspace.',
   });
 
