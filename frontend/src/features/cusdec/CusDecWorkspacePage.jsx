@@ -12,6 +12,7 @@ import {
   acknowledge, disclaim, complete, reopen,
 } from './cusdecApi';
 import { useCusDecList } from './useCusDecList';
+import { cusDecFeatures } from './features';
 import { isGateError, gateBlockedInfo, cusDecErrorMessage } from './errorMessages';
 import SubscriptionStrip from './SubscriptionStrip';
 import FilterBar from './FilterBar';
@@ -227,7 +228,7 @@ export default function CusDecWorkspacePage({ portal }) {
   }, [subId]);
 
   const {
-    items, setItems, totalCount,
+    items, setItems, itemsSubId, totalCount,
     loading: listLoading, error: listError, refetch: refetchList,
   } = useCusDecList({
     subId,
@@ -470,6 +471,28 @@ export default function CusDecWorkspacePage({ portal }) {
   const counts = strip?.counts;
   const hasFilters = Object.entries(appliedFilters).some(([k, v]) => k !== 'sort' ? v : v !== 'newest');
 
+  // True only when the loaded list items belong to the same subscription the
+  // strip belongs to. During a subscription switch the strip can resolve before
+  // the list; until the list catches up, itemsSubId still points at the previous
+  // subscription and this is false, so we must not render cards (every card
+  // action would pair the new subId with an old cusDecId) or show the old list's
+  // counts. The URL :subscriptionId param is the memberSubscriptionId, so both
+  // sides are the same id-space. Tab/state-toggle counts come from the strip, not
+  // the list, so they are left alone.
+  const listMatchesStrip = strip != null && itemsSubId === strip.memberSubscriptionId;
+
+  // Containers entry point. Gated by the feature flag, member portal only
+  // (company has no containers route yet), and the server's Acknowledgement-Only
+  // flags. Using `=== false` keeps the button hidden while the strip is still
+  // loading (strip null → undefined → false). The button's subId is read from
+  // `strip.memberSubscriptionId`, so during a subscription switch the previous
+  // strip can never enable the button for the new subscription's id.
+  const containersEnabled =
+    cusDecFeatures.containers &&
+    portal === 'member' &&
+    strip?.onlyForAcknowledgement === false &&
+    strip?.containersBlocked === false;
+
   return (
     <PageTransition>
       <div className="cd-stack">
@@ -611,7 +634,7 @@ export default function CusDecWorkspacePage({ portal }) {
                 </div>
                 <div className="cd-subbar-right">
                   <span className="cd-result-count" aria-live="polite" aria-atomic="true">
-                    {!listLoading && `${totalCount} declaration${totalCount !== 1 ? 's' : ''}`}
+                    {!listLoading && listMatchesStrip && `${totalCount} declaration${totalCount !== 1 ? 's' : ''}`}
                   </span>
                   <div className="cd-sort-field">
                     <label htmlFor="cd-results-sort" className="cd-label">{sortLabel(tab)}</label>
@@ -635,14 +658,7 @@ export default function CusDecWorkspacePage({ portal }) {
                   <div className="cd-list-progress" aria-hidden="true" />
                 )}
 
-                {listLoading && !hasLoadedOnce ? (
-                  /* First load: show skeleton so the area doesn't appear empty */
-                  <ul className="cd-list" aria-busy="true" aria-label="Loading declarations">
-                    {Array.from({ length: PAGE_SIZE }, (_, k) => (
-                      <li key={k} className="cd-list-item"><SkeletonCard /></li>
-                    ))}
-                  </ul>
-                ) : listError && !isGateError(listError?.code) ? (
+                {listError && !isGateError(listError?.code) ? (
                   /* Error state — not animated */
                   <div className="cd-error-state">
                     <EmptyState
@@ -656,6 +672,15 @@ export default function CusDecWorkspacePage({ portal }) {
                       }
                     />
                   </div>
+                ) : (listLoading && !hasLoadedOnce) || !listMatchesStrip ? (
+                  /* First load — or a subscription switch where the strip resolved
+                     before the list (itemsSubId still points at the old sub) — show
+                     the skeleton rather than rendering old cards under the new strip. */
+                  <ul className="cd-list" aria-busy="true" aria-label="Loading declarations">
+                    {Array.from({ length: PAGE_SIZE }, (_, k) => (
+                      <li key={k} className="cd-list-item"><SkeletonCard /></li>
+                    ))}
+                  </ul>
                 ) : listLoading ? (
                   /* Subsequent loads: keep previous items mounted and dimmed */
                   <ul className="cd-list" role="list" aria-busy="true" aria-label="Declarations">
@@ -664,7 +689,9 @@ export default function CusDecWorkspacePage({ portal }) {
                         <CusDecCard
                           item={item}
                           subscriptionType={strip.subscriptionType}
-                          containersBlocked={strip.containersBlocked}
+                          containersEnabled={containersEnabled}
+                          portal={portal}
+                          subId={strip.memberSubscriptionId}
                           busyCardId={busyCardId}
                           highlighted={false}
                           onAcknowledge={handleAcknowledge}
@@ -721,7 +748,9 @@ export default function CusDecWorkspacePage({ portal }) {
                             <CusDecCard
                               item={item}
                               subscriptionType={strip.subscriptionType}
-                              containersBlocked={strip.containersBlocked}
+                              containersEnabled={containersEnabled}
+                              portal={portal}
+                              subId={strip.memberSubscriptionId}
                               busyCardId={busyCardId}
                               highlighted={highlightedCardId === item.cusDecId}
                               onAcknowledge={handleAcknowledge}
@@ -738,7 +767,7 @@ export default function CusDecWorkspacePage({ portal }) {
               </div>
 
               {/* Pagination — rendered outside cd-list-area; min-height above keeps it anchored */}
-              {totalCount > PAGE_SIZE && (
+              {listMatchesStrip && totalCount > PAGE_SIZE && (
                 <div className="cd-pagination-block">
                   <DotPagination
                     page={page}

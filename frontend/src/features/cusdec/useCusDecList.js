@@ -33,6 +33,10 @@ export function buildListParams(subId, tab, trackingState, filters, page, pageSi
 
 export function useCusDecList({ subId, tab, trackingState, filters, page, pageSize = 4, subscriptionType }) {
   const [items, setItems] = useState([]);
+  // Which subId the current items/totalCount belong to. Set in the same success
+  // path as setItems, from the subId the request was made for (not the latest
+  // prop), so callers can detect items that belong to a previous subscription.
+  const [itemsSubId, setItemsSubId] = useState(null);
   const [totalCount, setTotalCount] = useState(0);
   const [containersBlocked, setContainersBlocked] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -42,6 +46,7 @@ export function useCusDecList({ subId, tab, trackingState, filters, page, pageSi
   const load = useCallback(async () => {
     if (!subId) return;
     const reqId = ++reqIdRef.current;
+    const requestedSubId = subId;
     setLoading(true);
     setError(null);
     try {
@@ -49,6 +54,7 @@ export function useCusDecList({ subId, tab, trackingState, filters, page, pageSi
       const result = await getCusDecs(subId, params);
       if (reqId !== reqIdRef.current) return;
       setItems(result?.items ?? []);
+      setItemsSubId(requestedSubId);
       setTotalCount(result?.totalCount ?? 0);
       setContainersBlocked(result?.containersBlocked ?? false);
     } catch (err) {
@@ -61,5 +67,5 @@ export function useCusDecList({ subId, tab, trackingState, filters, page, pageSi
 
   useEffect(() => { load(); }, [load]);
 
-  return { items, setItems, totalCount, setTotalCount, containersBlocked, loading, error, refetch: load };
+  return { items, setItems, itemsSubId, totalCount, setTotalCount, containersBlocked, loading, error, refetch: load };
 }

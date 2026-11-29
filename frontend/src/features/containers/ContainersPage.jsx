@@ -5,7 +5,6 @@ import { Button, Card, EmptyState, PageTransition } from '../../components/ui';
 import DotPagination from '../../components/ui/DotPagination';
 import { usePortalChrome } from '../../components/portal/portalChrome';
 import { useToast } from '../../components/ui/Toast';
-import { useDebounce } from '../../lib/useDebounce';
 import { getStrip, getSubscriptions } from '../cusdec/cusdecApi';
 import { isGateError, gateBlockedInfo } from '../cusdec/errorMessages';
 import { formatDate } from '../cusdec/formatHelpers';
@@ -117,14 +116,56 @@ export default function ContainersPage({ portal }) {
   const [locationInput, setLocationInput] = useState(() => searchParams.get('location') || '');
   const [statusInput,   setStatusInput]   = useState(() => searchParams.get('status')   || '');
 
-  const debouncedSearch   = useDebounce(searchInput,   300);
-  const debouncedLocation = useDebounce(locationInput, 300);
-  const debouncedStatus   = useDebounce(statusInput,   300);
-
   // ── Stable refs (avoid spurious effect deps) ──────────────────────────────
   const setSearchParamsRef = useRef(setSearchParams);
   useLayoutEffect(() => { setSearchParamsRef.current = setSearchParams; });
   const prevSubIdRef = useRef(undefined);
+
+  // ── Filter → URL writer (user edits only) ─────────────────────────────────
+  // The URL is the single source of truth for loading (the list effect reads
+  // the URL params, never these locals). Writes to the URL are produced ONLY
+  // by the user's own keystrokes, via a single debounce timer scheduled inside
+  // handleFilterInput. No effect keyed on the URL (or on setSearchParams) ever
+  // writes, so Back/Forward can never trigger a filter write (B2).
+  //  - inputsRef mirrors the latest typed values for the debounced writer.
+  //  - writeTimerRef holds the single pending write (one timer, so a multi-filter
+  //    Back/Forward can never land as a partial "user edit").
+  //  - lastWrittenRef records what we last pushed to the URL, so the sync-from-URL
+  //    effect can tell our own write landing apart from an external navigation.
+  const inputsRef     = useRef({ search: searchInput, location: locationInput, status: statusInput });
+  const writeTimerRef = useRef(null);
+  const lastWrittenRef = useRef({ search: urlSearch, location: urlLocation, status: urlStatus });
+
+  function cancelPendingWrite() {
+    if (writeTimerRef.current) {
+      clearTimeout(writeTimerRef.current);
+      writeTimerRef.current = null;
+    }
+  }
+
+  function handleFilterInput(key, value) {
+    if (key === 'search')        setSearchInput(value);
+    else if (key === 'location') setLocationInput(value);
+    else                         setStatusInput(value);
+    inputsRef.current = { ...inputsRef.current, [key]: value };
+    cancelPendingWrite();
+    writeTimerRef.current = setTimeout(() => {
+      writeTimerRef.current = null;
+      const vals = inputsRef.current;
+      lastWrittenRef.current = { ...vals };
+      setSearchParamsRef.current((p) => {
+        const next = new URLSearchParams(p);
+        if (vals.search)   next.set('search',   vals.search);   else next.delete('search');
+        if (vals.location) next.set('location', vals.location); else next.delete('location');
+        if (vals.status)   next.set('status',   vals.status);   else next.delete('status');
+        next.set('page', '1');
+        return next;
+      }, { replace: true });
+    }, 300);
+  }
+
+  // Clear the pending write on unmount.
+  useEffect(() => cancelPendingWrite, []);
 
   // ── Strip state ───────────────────────────────────────────────────────────
   const [strip,        setStrip]        = useState(null);
@@ -151,8 +192,18 @@ export default function ContainersPage({ portal }) {
   usePortalChrome({ title: 'Containers' });
 
   // ── Gate handler (stable via ref) ─────────────────────────────────────────
+  // Both the strip load and the list load can report the same gate code for one
+  // subscription. SubscriptionNotFound is the only code that redirects + toasts,
+  // so it is guarded to fire once per visit (B1). The guard resets on subId
+  // change (strip effect below), so a later unavailable subscription — whether a
+  // remount or a param change within this mount — shows the message again. Other
+  // gate codes only call setGateBlocked, which is idempotent state (no toast, no
+  // redirect), so they need no guard and are left unchanged.
+  const notFoundHandledRef = useRef(false);
   const handleGateError = useCallback((code) => {
     if (code === 'SubscriptionNotFound') {
+      if (notFoundHandledRef.current) return;
+      notFoundHandledRef.current = true;
       navigate(pickerLink, { replace: true });
       addToast({ type: 'error', message: "That subscription isn't available." });
     } else if (isGateError(code)) {
@@ -188,6 +239,9 @@ export default function ContainersPage({ portal }) {
     const isSubIdChange = prevSubIdRef.current !== undefined && prevSubIdRef.current !== subId;
     prevSubIdRef.current = subId;
 
+    // Fresh "subscription not available" guard for each subscription (B1).
+    notFoundHandledRef.current = false;
+
     let alive = true;
     setStrip(null);
     setStripLoading(true);
@@ -195,9 +249,12 @@ export default function ContainersPage({ portal }) {
     setGateBlocked(null);
 
     if (isSubIdChange) {
+      cancelPendingWrite();
       setSearchInput('');
       setLocationInput('');
       setStatusInput('');
+      inputsRef.current = { search: '', location: '', status: '' };
+      lastWrittenRef.current = { search: '', location: '', status: '' };
       // Clear all filter URL params; list will reload with clean state
       setSearchParamsRef.current({ page: '1' }, { replace: true });
     }
@@ -225,43 +282,27 @@ export default function ContainersPage({ portal }) {
     return () => { alive = false; };
   }, [subId]);
 
-  // ── Sync debounced input changes to URL ───────────────────────────────────
-  // Skips the first render (inputs just mirrored from URL — no write needed).
-  const mountedRef = useRef(false);
-  const prevDebouncedRef = useRef({ search: urlSearch, location: urlLocation, status: urlStatus });
-  // lastDebouncedRef records the text-filter values most recently written to
-  // the URL by this component.  The URL-sync effect below reads it to tell
-  // "did we write this URL?" from "did Back/Forward change the URL?".
-  const lastDebouncedRef = useRef({ search: urlSearch, location: urlLocation, status: urlStatus });
-  useEffect(() => {
-    if (!mountedRef.current) { mountedRef.current = true; return; }
-    const prev = prevDebouncedRef.current;
-    const curr = { search: debouncedSearch, location: debouncedLocation, status: debouncedStatus };
-    if (prev.search === curr.search && prev.location === curr.location && prev.status === curr.status) return;
-    prevDebouncedRef.current = curr;
-    lastDebouncedRef.current = curr;
-    setSearchParamsRef.current((p) => {
-      const next = new URLSearchParams(p);
-      if (curr.search)   next.set('search',   curr.search);   else next.delete('search');
-      if (curr.location) next.set('location', curr.location); else next.delete('location');
-      if (curr.status)   next.set('status',   curr.status);   else next.delete('status');
-      next.set('page', '1');
-      return next;
-    }, { replace: true });
-  }, [debouncedSearch, debouncedLocation, debouncedStatus]);
-
-  // ── Sync inputs from URL on external navigation (back / forward) ──────────
+  // ── Sync inputs from URL on external navigation (Back / Forward) ──────────
   // When the route stays /containers/:subId, Back/Forward re-renders the same
-  // component instance without reinitialising useState — inputs go stale.
-  // Guard: if the URL now matches what we last wrote via the debounce effect,
-  // skip (avoid snap-back while the user is mid-type).  Otherwise sync.
+  // component instance without reinitialising useState, so the inputs would go
+  // stale. This effect adopts the URL as the source of truth — but only for an
+  // *external* change. It tells external navigation apart from our own write
+  // landing by comparing against lastWrittenRef (what the debounce timer last
+  // pushed): a match means our own write is arriving, so we skip to avoid
+  // clobbering characters the user has typed since. For an external change we
+  // cancel any pending user write (so a stale, half-typed value can never land
+  // after Back) and mirror the URL into the inputs. Setting the inputs here
+  // never schedules a write — only handleFilterInput does — so Back/Forward
+  // (including multi-filter changes) can never be mistaken for a user edit.
   useEffect(() => {
-    const ld = lastDebouncedRef.current;
-    if (urlSearch === ld.search && urlLocation === ld.location && urlStatus === ld.status) return;
+    const lw = lastWrittenRef.current;
+    if (urlSearch === lw.search && urlLocation === lw.location && urlStatus === lw.status) return;
+    cancelPendingWrite();
     setSearchInput(urlSearch);
     setLocationInput(urlLocation);
     setStatusInput(urlStatus);
-    lastDebouncedRef.current = { search: urlSearch, location: urlLocation, status: urlStatus };
+    inputsRef.current = { search: urlSearch, location: urlLocation, status: urlStatus };
+    lastWrittenRef.current = { search: urlSearch, location: urlLocation, status: urlStatus };
   }, [urlSearch, urlLocation, urlStatus]);
 
   // ── Container list load ───────────────────────────────────────────────────
@@ -336,9 +377,12 @@ export default function ContainersPage({ portal }) {
   }
 
   function clearTextFilters() {
+    cancelPendingWrite();
     setSearchInput('');
     setLocationInput('');
     setStatusInput('');
+    inputsRef.current = { search: '', location: '', status: '' };
+    lastWrittenRef.current = { search: '', location: '', status: '' };
     setSearchParamsRef.current((prev) => {
       const next = new URLSearchParams(prev);
       next.delete('search');
@@ -427,7 +471,7 @@ export default function ContainersPage({ portal }) {
                   className="cd-input"
                   placeholder="Container #, CusDec, location…"
                   value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
+                  onChange={(e) => handleFilterInput('search', e.target.value)}
                 />
               </div>
               <div className="ct-filter-block ct-filter-block--location">
@@ -438,7 +482,7 @@ export default function ContainersPage({ portal }) {
                   className="cd-input"
                   placeholder="e.g. ECT"
                   value={locationInput}
-                  onChange={(e) => setLocationInput(e.target.value)}
+                  onChange={(e) => handleFilterInput('location', e.target.value)}
                 />
               </div>
               <div className="ct-filter-block ct-filter-block--status">
@@ -449,7 +493,7 @@ export default function ContainersPage({ portal }) {
                   className="cd-input"
                   placeholder="e.g. RELEASE"
                   value={statusInput}
-                  onChange={(e) => setStatusInput(e.target.value)}
+                  onChange={(e) => handleFilterInput('status', e.target.value)}
                 />
               </div>
               {hasTextFilters && (
