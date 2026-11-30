@@ -1,7 +1,7 @@
 export const cusDecFeatures = {
   detail: true,
   status: true,
-  containers: false,
+  containers: true,
 };
 
 // item.IsExited is present in the list DTO: CusDecDtos.cs:73 / CusDecCard.jsx:102.

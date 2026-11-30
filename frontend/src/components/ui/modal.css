@@ -96,4 +96,12 @@
   .ui-modal--fixed-height {
     height: 94vh;
   }
+  /* 44x44 touch target on small screens. Icon stays 18px and centered; the
+     extra margin-top offset keeps it optically aligned with the title after the
+     box grows 32→44 (base rule uses -2px). */
+  .ui-modal__close {
+    width: 44px;
+    height: 44px;
+    margin-top: -6px;
+  }
 }

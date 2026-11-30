@@ -27,6 +27,7 @@ import MasterSubscriptionsPage from './pages/company/subscriptions/MasterSubscri
 import MasterSubscriptionDetailPage from './pages/company/subscriptions/MasterSubscriptionDetailPage';
 import SubscriptionPickerPage from './features/cusdec/SubscriptionPickerPage';
 import CusDecWorkspacePage from './features/cusdec/CusDecWorkspacePage';
+import ContainersPage from './features/containers/ContainersPage';
 
 // ── Loading screen ──────────────────────────────────────────────────────────
 function LoadingScreen() {
@@ -99,13 +100,13 @@ function AppRoutes() {
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard"     element={<MemberDashboard />} />
         <Route path="cusdecs"       element={<SubscriptionPickerPage portal="member" />} />
-        <Route path="containers"    element={<ComingSoon title="Containers" />} />
+        <Route path="containers"    element={<SubscriptionPickerPage portal="member" feature="containers" />} />
         <Route path="subscriptions" element={<SubscriptionsPage />} />
         <Route path="requests"      element={<RequestsPage />} />
         <Route path="requests/new"  element={<NewRequestPage />} />
         <Route path="requests/:id"  element={<RequestDetailPage />} />
         <Route path="cusdec/:subscriptionId"     element={<CusDecWorkspacePage portal="member" />} />
-        <Route path="containers/:subscriptionId" element={<ComingSoon title="Containers" />} />
+        <Route path="containers/:subscriptionId" element={<ContainersPage portal="member" />} />
         <Route path="notifications" element={<ComingSoon title="Notifications" />} />
         <Route path="support"       element={<ComingSoon title="Support" />} />
         <Route path="profile"       element={<ComingSoon title="Profile" />} />
@@ -116,7 +117,9 @@ function AppRoutes() {
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard"           element={<CompanyDashboard />} />
         <Route path="cusdecs"             element={<SubscriptionPickerPage portal="company" />} />
-        <Route path="cusdec/:subscriptionId" element={<CusDecWorkspacePage portal="company" />} />
+        <Route path="containers"          element={<SubscriptionPickerPage portal="company" feature="containers" />} />
+        <Route path="cusdec/:subscriptionId"     element={<CusDecWorkspacePage portal="company" />} />
+        <Route path="containers/:subscriptionId" element={<ContainersPage portal="company" />} />
         <Route path="members"             element={<ComingSoon title="Members & Subscriptions" />} />
         <Route path="requests"            element={<MasterRequestsPage />} />
         <Route path="requests/:id/plans"  element={<MasterPlanPickerPage />} />

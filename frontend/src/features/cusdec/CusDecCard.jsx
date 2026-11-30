@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import { Check, Ban, Package, FileText, Route, Loader2 } from 'lucide-react';
 import { Pill, Button } from '../../components/ui';
 import { formatDate, formatDatetime } from './formatHelpers';
@@ -53,7 +54,9 @@ function getRowState(item) {
 export default function CusDecCard({
   item,
   subscriptionType,
-  containersBlocked,
+  containersEnabled,
+  portal,
+  subId,
   busyCardId,
   highlighted,
   onAcknowledge,
@@ -106,7 +109,9 @@ export default function CusDecCard({
           item={item}
           isBusy={isBusy}
           anyBusy={anyBusy}
-          containersBlocked={containersBlocked}
+          containersEnabled={containersEnabled}
+          portal={portal}
+          subId={subId}
           onAcknowledge={onAcknowledge}
           onDisclaimRequest={onDisclaimRequest}
           onReopen={onReopen}
@@ -118,10 +123,16 @@ export default function CusDecCard({
 }
 
 function RowActions({
-  item, isBusy, anyBusy, containersBlocked,
+  item, isBusy, anyBusy, containersEnabled, portal, subId,
   onAcknowledge, onDisclaimRequest, onReopen, onOpenModal,
 }) {
+  const navigate = useNavigate();
   const { tab, state, cusDecId } = item;
+
+  // Fresh containers URL — only the cusdec filter, no CusDec list params carried.
+  // Push (not replace) so browser Back returns to the CusDec list.
+  const openContainers = () =>
+    navigate(`/${portal}/containers/${subId}?cusdec=${cusDecId}`);
 
   if (tab === 'tracking' && state === 'new') {
     return (
@@ -163,13 +174,13 @@ function RowActions({
   if (tab === 'tracking' && state === 'inprogress') {
     return (
       <div className="cd-row__action-group">
-        {!containersBlocked && (
+        {containersEnabled && (
           <Button
             size="sm"
             variant="secondary"
             icon={Package}
             disabled={anyBusy}
-            onClick={() => onOpenModal(cusDecId, 'containers')}
+            onClick={openContainers}
           >
             Containers
           </Button>
@@ -199,6 +210,17 @@ function RowActions({
   if (tab === 'completed') {
     return (
       <div className="cd-row__action-group">
+        {containersEnabled && (
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={Package}
+            disabled={anyBusy}
+            onClick={openContainers}
+          >
+            Containers
+          </Button>
+        )}
         <Button
           size="sm"
           variant="secondary"
