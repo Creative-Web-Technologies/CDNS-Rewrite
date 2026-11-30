@@ -21,9 +21,10 @@ const TYPES = [
 
 const PAGE_SIZE = 20;
 
-export default function NotificationsPage() {
+export default function NotificationsPage({ portal = 'member' }) {
   const { addToast } = useToast();
   const { refreshUnread } = usePortalData();
+  const base = `/api/${portal}/notifications`;
 
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
@@ -35,14 +36,14 @@ export default function NotificationsPage() {
     setLoading(true);
     setError(false);
     try {
-      const result = await apiGet(`/api/member/notifications?page=${p}&pageSize=${PAGE_SIZE}`);
+      const result = await apiGet(`${base}?page=${p}&pageSize=${PAGE_SIZE}`);
       setData(result);
     } catch {
       setError(true);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [base]);
 
   useEffect(() => { load(page); }, [page, load]);
 
@@ -51,7 +52,7 @@ export default function NotificationsPage() {
   async function handleMarkAll() {
     setMarking(true);
     try {
-      await apiPost('/api/member/notifications/mark-all-read', {});
+      await apiPost(`${base}/mark-all-read`, {});
       await load(page);
       refreshUnread(); // clear the header bell dot on this same route
       addToast({ type: 'success', message: 'All notifications marked as read.' });

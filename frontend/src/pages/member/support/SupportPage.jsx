@@ -19,7 +19,7 @@ function collectLeaves(node, trail, out) {
   }
 }
 
-export default function SupportPage() {
+export default function SupportPage({ portal = 'member' }) {
   const [tree, setTree] = useState(null);
   const [phone, setPhone] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -35,7 +35,7 @@ export default function SupportPage() {
     setLoading(true);
     setError(false);
     try {
-      const data = await apiGet('/api/member/support');
+      const data = await apiGet(`/api/${portal}/support`);
       setTree(data?.tree ?? null);
       setPhone(data?.phone ?? null);
       setCurrent(data?.tree ?? null);
@@ -46,7 +46,7 @@ export default function SupportPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [portal]);
 
   useEffect(() => { load(); }, [load]);
 

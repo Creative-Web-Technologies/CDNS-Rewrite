@@ -110,9 +110,9 @@ function AppRoutes() {
         <Route path="requests/:id"  element={<RequestDetailPage />} />
         <Route path="cusdec/:subscriptionId"     element={<CusDecWorkspacePage portal="member" />} />
         <Route path="containers/:subscriptionId" element={<ContainersPage portal="member" />} />
-        <Route path="notifications" element={<NotificationsPage />} />
-        <Route path="support"       element={<SupportPage />} />
-        <Route path="profile"       element={<ProfilePage />} />
+        <Route path="notifications" element={<NotificationsPage portal="member" />} />
+        <Route path="support"       element={<SupportPage portal="member" />} />
+        <Route path="profile"       element={<ProfilePage portal="member" />} />
       </Route>
 
       {/* Company Portal */}
@@ -130,9 +130,9 @@ function AppRoutes() {
         <Route path="subscriptions"       element={<MasterSubscriptionsPage />} />
         <Route path="subscriptions/:id"   element={<MasterSubscriptionDetailPage />} />
         <Route path="payments"            element={<ComingSoon title="Payments" />} />
-        <Route path="notifications"       element={<ComingSoon title="Notifications" />} />
-        <Route path="support"             element={<ComingSoon title="Support" />} />
-        <Route path="profile"             element={<ComingSoon title="Profile" />} />
+        <Route path="notifications"       element={<NotificationsPage portal="company" />} />
+        <Route path="support"             element={<SupportPage portal="company" />} />
+        <Route path="profile"             element={<ProfilePage portal="company" />} />
       </Route>
 
       {/* Catch-all */}

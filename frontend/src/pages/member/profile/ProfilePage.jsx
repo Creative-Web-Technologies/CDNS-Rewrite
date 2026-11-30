@@ -36,9 +36,10 @@ const CHANGE_PW_ERRORS = {
   AccountLocked: 'Too many incorrect attempts. Try again in 20 minutes.',
 };
 
-export default function ProfilePage() {
+export default function ProfilePage({ portal = 'member' }) {
   const { addToast } = useToast();
   const { photoVersion, bumpPhotoVersion } = usePortalData();
+  const base = `/api/${portal}/profile`;
 
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -48,13 +49,13 @@ export default function ProfilePage() {
     setLoading(true);
     setError(false);
     try {
-      setProfile(await apiGet('/api/member/profile'));
+      setProfile(await apiGet(base));
     } catch {
       setError(true);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [base]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -85,16 +86,16 @@ export default function ProfilePage() {
   return (
     <PageTransition>
       <div className="profile-grid">
-        <ProfileCard profile={profile} photoVersion={photoVersion} onChanged={load} bumpPhotoVersion={bumpPhotoVersion} addToast={addToast} />
-        <SecurityCard addToast={addToast} />
-        <NotificationEmailCard profile={profile} setProfile={setProfile} addToast={addToast} />
+        <ProfileCard profile={profile} photoVersion={photoVersion} onChanged={load} bumpPhotoVersion={bumpPhotoVersion} addToast={addToast} base={base} />
+        <SecurityCard addToast={addToast} base={base} />
+        <NotificationEmailCard profile={profile} setProfile={setProfile} addToast={addToast} base={base} />
       </div>
     </PageTransition>
   );
 }
 
 // ── Profile details + photo ──────────────────────────────────────────────────
-function ProfileCard({ profile, photoVersion, onChanged, bumpPhotoVersion, addToast }) {
+function ProfileCard({ profile, photoVersion, onChanged, bumpPhotoVersion, addToast, base }) {
   const fileRef = useRef(null);
   const [busy, setBusy] = useState(false);
   // Remember which cache-buster version failed so a newer one is retried
@@ -118,7 +119,7 @@ function ProfileCard({ profile, photoVersion, onChanged, bumpPhotoVersion, addTo
     try {
       const form = new FormData();
       form.append('file', file);
-      await apiUpload('/api/member/profile/photo', form);
+      await apiUpload(`${base}/photo`, form);
       bumpPhotoVersion();
       await onChanged();
       addToast({ type: 'success', message: 'Profile photo updated.' });
@@ -137,7 +138,7 @@ function ProfileCard({ profile, photoVersion, onChanged, bumpPhotoVersion, addTo
   async function onRemove() {
     setBusy(true);
     try {
-      await apiDelete('/api/member/profile/photo');
+      await apiDelete(`${base}/photo`);
       bumpPhotoVersion();
       await onChanged();
       addToast({ type: 'success', message: 'Profile photo removed.' });
@@ -163,7 +164,7 @@ function ProfileCard({ profile, photoVersion, onChanged, bumpPhotoVersion, addTo
         <div className="profile-photo__avatar">
           {imgOk && profile.hasProfileImage ? (
             <img
-              src={`/api/member/profile/photo?v=${photoVersion}`}
+              src={`${base}/photo?v=${photoVersion}`}
               alt=""
               onError={() => setFailedVersion(photoVersion)}
             />
@@ -204,7 +205,7 @@ function ProfileCard({ profile, photoVersion, onChanged, bumpPhotoVersion, addTo
 }
 
 // ── Change password ──────────────────────────────────────────────────────────
-function SecurityCard({ addToast }) {
+function SecurityCard({ addToast, base }) {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -220,7 +221,7 @@ function SecurityCard({ addToast }) {
     if (!canSubmit) return;
     setBusy(true);
     try {
-      await apiPost('/api/member/profile/change-password', { currentPassword: current, newPassword: next });
+      await apiPost(`${base}/change-password`, { currentPassword: current, newPassword: next });
       setCurrent(''); setNext(''); setConfirm('');
       addToast({ type: 'success', message: 'Password changed. Other devices have been signed out.' });
     } catch (err) {
@@ -266,7 +267,7 @@ function SecurityCard({ addToast }) {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const INVALID_EMAIL_MSG = 'Please enter a valid email address.';
 
-function NotificationEmailCard({ profile, setProfile, addToast }) {
+function NotificationEmailCard({ profile, setProfile, addToast, base }) {
   const [value, setValue] = useState(profile.notificationEmail ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -274,7 +275,7 @@ function NotificationEmailCard({ profile, setProfile, addToast }) {
   async function save(email) {
     setBusy(true);
     try {
-      const res = await apiPut('/api/member/profile/notification-email', { email });
+      const res = await apiPut(`${base}/notification-email`, { email });
       setProfile((p) => ({ ...p, notificationEmail: res.notificationEmail, effectiveNotificationEmail: res.effectiveNotificationEmail }));
       setValue(res.notificationEmail ?? '');
       setError('');

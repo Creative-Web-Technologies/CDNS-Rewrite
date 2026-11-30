@@ -5,9 +5,11 @@ using Microsoft.AspNetCore.Mvc;
 namespace Cdns.Api.Controllers;
 
 // Portal-neutral: MemberOrMaster policy, scoped to the current user by the service.
-// Mounted under /api/member for now; the master portal reuses the same service later.
+// Served under both portal prefixes so each portal's pages call /api/{portal}/…;
+// the service scopes by the current user regardless of which prefix was used.
 [ApiController]
 [Route("api/member/notifications")]
+[Route("api/company/notifications")]
 [Authorize(Policy = "MemberOrMaster")]
 public sealed class MemberNotificationsController : ControllerBase
 {

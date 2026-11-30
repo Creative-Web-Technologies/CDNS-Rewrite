@@ -5,8 +5,11 @@ using Microsoft.AspNetCore.Mvc;
 namespace Cdns.Api.Controllers;
 
 // Portal-neutral account settings, scoped to the current user by the service.
+// Served under both portal prefixes so each portal's pages call /api/{portal}/…
+// (the Company header avatar already requests /api/company/profile/photo).
 [ApiController]
 [Route("api/member/profile")]
+[Route("api/company/profile")]
 [Authorize(Policy = "MemberOrMaster")]
 public sealed class MemberProfileController : ControllerBase
 {
