@@ -25,4 +25,10 @@
     <ProjectReference Include="..\Cdns.Infrastructure\Cdns.Infrastructure.csproj" />
   </ItemGroup>
 
+  <!-- Support guided-help trees are read at runtime from the content root. -->
+  <ItemGroup>
+    <Content Update="Support\member_support.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="Support\master_member_support.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
