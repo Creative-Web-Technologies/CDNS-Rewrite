@@ -481,15 +481,14 @@ export default function CusDecWorkspacePage({ portal }) {
   // the list, so they are left alone.
   const listMatchesStrip = strip != null && itemsSubId === strip.memberSubscriptionId;
 
-  // Containers entry point. Gated by the feature flag, member portal only
-  // (company has no containers route yet), and the server's Acknowledgement-Only
-  // flags. Using `=== false` keeps the button hidden while the strip is still
-  // loading (strip null → undefined → false). The button's subId is read from
-  // `strip.memberSubscriptionId`, so during a subscription switch the previous
-  // strip can never enable the button for the new subscription's id.
+  // Containers entry point (Member and Master — both portals have a containers
+  // route). Gated by the feature flag and the server's Acknowledgement-Only /
+  // containersBlocked flags. Using `=== false` keeps the button hidden while the
+  // strip is still loading (strip null → undefined → false). The button's subId
+  // is read from `strip.memberSubscriptionId`, so during a subscription switch
+  // the previous strip can never enable the button for the new subscription's id.
   const containersEnabled =
     cusDecFeatures.containers &&
-    portal === 'member' &&
     strip?.onlyForAcknowledgement === false &&
     strip?.containersBlocked === false;
 

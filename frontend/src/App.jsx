@@ -117,7 +117,9 @@ function AppRoutes() {
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard"           element={<CompanyDashboard />} />
         <Route path="cusdecs"             element={<SubscriptionPickerPage portal="company" />} />
-        <Route path="cusdec/:subscriptionId" element={<CusDecWorkspacePage portal="company" />} />
+        <Route path="containers"          element={<SubscriptionPickerPage portal="company" feature="containers" />} />
+        <Route path="cusdec/:subscriptionId"     element={<CusDecWorkspacePage portal="company" />} />
+        <Route path="containers/:subscriptionId" element={<ContainersPage portal="company" />} />
         <Route path="members"             element={<ComingSoon title="Members & Subscriptions" />} />
         <Route path="requests"            element={<MasterRequestsPage />} />
         <Route path="requests/:id/plans"  element={<MasterPlanPickerPage />} />

@@ -38,6 +38,7 @@ const COMPANY_NAV = {
   primary: [
     { to: '/company/dashboard',     label: 'Dashboard',       Icon: LayoutGrid,     subtitle: 'Company administrator overview.' },
     { to: '/company/cusdecs',       label: 'Company CusDecs', Icon: FileText,       subtitle: 'Declarations for your company.' },
+    { to: '/company/containers',    label: 'Containers',      Icon: Container,      subtitle: "Containers across your company's declarations." },
     { to: '/company/members',       label: 'Members',         Icon: Users,          subtitle: 'Members and subscriptions.' },
     { to: '/company/requests',      label: 'Requests',        Icon: ClipboardList,  subtitle: 'Subscription requests from members.' },
     { to: '/company/subscriptions', label: 'Subscriptions',   Icon: ClipboardCheck, subtitle: 'Subscriptions you have issued.' },

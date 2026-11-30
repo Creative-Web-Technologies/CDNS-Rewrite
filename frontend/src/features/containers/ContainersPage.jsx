@@ -11,6 +11,7 @@ import { formatDate } from '../cusdec/formatHelpers';
 import SubscriptionStrip from '../cusdec/SubscriptionStrip';
 import { getContainerList } from './containersApi';
 import { getDestinationColor } from './destinationColors';
+import ContainerModal from './ContainerModal';
 import '../cusdec/cusdec.css';
 import './containers.css';
 
@@ -36,7 +37,8 @@ function StatusBadge({ status }) {
   );
 }
 
-function ContainerRow({ item }) {
+function ContainerRow({ item, onOpen }) {
+  const label = item.containerNumber || 'container';
   return (
     <article className="ct-row">
       <div className="ct-row__identity">
@@ -66,6 +68,25 @@ function ContainerRow({ item }) {
             </>
           )}
         </div>
+      </div>
+
+      <div className="ct-row__actions">
+        <button
+          type="button"
+          className="ct-row-btn"
+          aria-label={`Track ${label}`}
+          onClick={() => onOpen('track', item)}
+        >
+          Track
+        </button>
+        <button
+          type="button"
+          className="ct-row-btn"
+          aria-label={`Details ${label}`}
+          onClick={() => onOpen('details', item)}
+        >
+          Details
+        </button>
       </div>
     </article>
   );
@@ -185,6 +206,21 @@ export default function ContainersPage({ portal }) {
   const [listRetryKey,     setListRetryKey]     = useState(0);
   const reqIdRef = useRef(0);
 
+  // ── Popup state (local, not in the URL) ───────────────────────────────────
+  // subId is stamped at open time; the modal renders only while popup.subId
+  // matches the current subId, so a subscription switch closes it (no effect).
+  const [popup, setPopup] = useState(null);
+  const openPopup = useCallback((kind, item) => {
+    setPopup({
+      subId,
+      kind,
+      containerId: item.cusDecContainerId,
+      containerNumber: item.containerNumber,
+      cusDecNumber: item.cusDecNumber,
+      cusDecDate: item.cusDecDate,
+    });
+  }, [subId]);
+
   const pickerLink   = `/${portal}/containers`;
   const subsLink     = `/${portal}/subscriptions`;
   const workspaceBase = `/${portal}/containers`;
@@ -213,6 +249,13 @@ export default function ContainersPage({ portal }) {
 
   const handleGateErrorRef = useRef(handleGateError);
   useLayoutEffect(() => { handleGateErrorRef.current = handleGateError; });
+
+  // Stable so ContainerModal's fetch effect (which lists onGate as a dep) does
+  // not re-run on unrelated parent re-renders.
+  const handlePopupGate = useCallback((code) => {
+    setPopup(null);
+    handleGateError(code);
+  }, [handleGateError]);
 
   // ── Redirect if no valid subId ─────────────────────────────────────────────
   useEffect(() => {
@@ -440,6 +483,7 @@ export default function ContainersPage({ portal }) {
             subscriptions={subscriptions}
             portal={portal}
             workspaceBase={workspaceBase}
+            onSwitch={() => setPopup(null)}
           />
         )}
 
@@ -619,7 +663,7 @@ export default function ContainersPage({ portal }) {
                 <ul className="ct-list" role="list" aria-label="Containers">
                   {items.map((item) => (
                     <li key={item.cusDecContainerId}>
-                      <ContainerRow item={item} />
+                      <ContainerRow item={item} onOpen={openPopup} />
                     </li>
                   ))}
                 </ul>
@@ -639,6 +683,15 @@ export default function ContainersPage({ portal }) {
             )}
           </>
         )}
+
+        {/* Container popup — always rendered so focus returns to the opener and
+            the exit animation plays. `open` is derived from popup.subId inside. */}
+        <ContainerModal
+          popup={popup}
+          subId={subId}
+          onClose={() => setPopup(null)}
+          onGate={handlePopupGate}
+        />
       </div>
     </PageTransition>
   );

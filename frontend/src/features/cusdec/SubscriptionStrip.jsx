@@ -6,7 +6,7 @@ function stripAckSuffix(name) {
   return name?.replace(/\s*\(Acknowledgement Only\)\s*/i, '').trim() || name || '';
 }
 
-export default function SubscriptionStrip({ strip, subscriptions, portal, workspaceBase }) {
+export default function SubscriptionStrip({ strip, subscriptions, portal, workspaceBase, onSwitch }) {
   const navigate = useNavigate();
   const days = daysUntil(strip.expiryDate);
   const base = workspaceBase ?? `/${portal}/cusdec`;
@@ -14,6 +14,7 @@ export default function SubscriptionStrip({ strip, subscriptions, portal, worksp
   function handleSwitch(e) {
     const id = e.target.value;
     if (id && id !== String(strip.memberSubscriptionId)) {
+      onSwitch?.();
       navigate(`${base}/${id}`);
     }
   }

@@ -123,10 +123,10 @@
 }
 
 /* ── Container row ────────────────────────────────────────────────────────── */
-/* 3 columns: identity | reference | info                                      */
+/* 4 columns: identity | reference | info | actions                            */
 .ct-row {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) minmax(0, 1.2fr);
+  grid-template-columns: 220px minmax(0, 1fr) minmax(0, 1.2fr) auto;
   gap: 16px;
   align-items: start;
   padding: 12px 18px;
@@ -254,27 +254,333 @@
   flex-shrink: 0;
 }
 
-/* ── Responsive ───────────────────────────────────────────────────────────── */
-@media (max-width: 860px) {
+/* Actions column: Track + Details buttons */
+.ct-row__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  align-self: center;
+}
+.ct-row-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.ct-row-btn:hover {
+  background: var(--bg);
+  border-color: color-mix(in srgb, var(--ink) 24%, transparent);
+}
+.ct-row-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* ── Container popup (ContainerModal) ─────────────────────────────────────── */
+/* Header: container number (mono) + copy button */
+.ctm-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ctm-title__num {
+  font-family: var(--mono);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ctm-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.ctm-copy:hover { background: var(--primary-soft); color: var(--primary); border-color: var(--primary-soft); }
+.ctm-copy:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.ctm-copied {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+/* Header chips sit inside the Modal header block, under the subtitle text (they
+   ride in the subtitle slot). Phrasing-level span + flex so they wrap onto a
+   second line below the reference line and stay valid inside the subtitle <p>. */
+.ctm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.ctm-chips .cdm-skel--pill { width: 92px; }
+
+/* Mono inline value (e.g. B/L number) — wrap long values, never scroll */
+.ctm-mono { font-family: var(--mono); overflow-wrap: anywhere; }
+
+/* Details body aligns to top, consistent padding (no large empty area) */
+.ctm-detail { justify-content: flex-start; }
+
+/* ── Summary tiles: white surface on the tinted body, hairline border, compact ─ */
+/* 1 col on small phones, 2 up to tablet, 3 at wide modal widths. */
+.ctm-detail .cdm-stat-tiles { grid-template-columns: 1fr; }
+@container cdm-detail (min-width: 400px) {
+  .ctm-detail .cdm-stat-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container cdm-detail (min-width: 700px) {
+  .ctm-detail .cdm-stat-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.ctm-detail .cdm-stat-tile {
+  background: var(--surface);
+  min-height: 0;
+  gap: 4px;
+  padding: 8px 12px;
+}
+
+/* ── Card field grid: label stacked above value, cells laid out in columns ──── */
+/* 1 col < 360px, 2 col narrow, 4 col at wide modal width. Never 3 cols, so a
+   4-field card is never split with one field alone on a row. */
+.ctm-field-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px 20px;
+  margin: 0;
+}
+@container cdm-detail (min-width: 360px) {
+  .ctm-field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container cdm-detail (min-width: 700px) {
+  .ctm-field-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.ctm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.ctm-field__label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ctm-field__value {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+  margin: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* ── Tracking tab ──────────────────────────────────────────────────────────── */
+.ctm-track {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.ctm-track-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.ctm-track-summary__latest {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ctm-track-summary__count {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ctm-track-group { display: flex; flex-direction: column; }
+.ctm-track-group__day {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+.ctm-track-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  position: relative;
+}
+.ctm-track-list::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  background: var(--line);
+}
+.ctm-event {
+  position: relative;
+  display: flex;
+  gap: 14px;
+  padding-bottom: 16px;
+}
+.ctm-event:last-child { padding-bottom: 0; }
+.ctm-event__dot {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  margin-top: 3px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--line);
+  box-shadow: 0 0 0 3px var(--surface);
+}
+.ctm-event__dot--latest {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+.ctm-event__dot--skel { background: var(--line); border-color: var(--line); }
+.ctm-event__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.ctm-event__main-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ctm-event__main {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  min-width: 0;
+}
+.ctm-event__tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+.ctm-event__time {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.ctm-event__code {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ── Popup mobile (viewport-keyed; the shared Modal goes full-screen ≤600px) ── */
+/* Copy button gets a ≥44px touch target on phones (visual icon unchanged). */
+@media (max-width: 600px) {
+  .ctm-copy { width: 44px; height: 44px; }
+}
+
+/* ── Popup mobile (container-keyed, so it tracks the modal body width) ──────── */
+/* Tracking: on phone-width bodies the time drops under the description (stays
+   small + muted); the day label and Latest tag are untouched. */
+@container cdm-detail (max-width: 480px) {
+  .ctm-event__main-row { flex-direction: column; align-items: flex-start; gap: 2px; }
+}
+
+/* ── Containers list responsive ─────────────────────────────────────────────── */
+/* Long container numbers wrap instead of forcing horizontal scroll at 320px. */
+.ct-row__number { overflow-wrap: anywhere; }
+
+/* 600–899px: identity + ref share a row, info and actions each span full width
+   (mirrors the CusDec list's house layout at this breakpoint). */
+@media (max-width: 899px) {
   .ct-row {
     grid-template-columns: 1fr 1fr;
-    grid-template-rows: auto auto;
+    grid-template-areas:
+      "identity ref"
+      "info     info"
+      "actions  actions";
+    gap: 12px 16px;
   }
-  .ct-row__identity { grid-column: 1; }
-  .ct-row__ref      { grid-column: 2; }
-  .ct-row__info     { grid-column: 1 / -1; }
+  .ct-row__identity { grid-area: identity; }
+  .ct-row__ref      { grid-area: ref; align-self: start; }
+  .ct-row__info     { grid-area: info; }
+  .ct-row__actions  {
+    grid-area: actions;
+    justify-self: stretch;
+    align-self: auto;
+    justify-content: flex-start;
+  }
 }
-@media (max-width: 540px) {
+
+/* ≤599px: fully stacked. Track + Details become two equal-width buttons at the
+   bottom of the row (≥44px tall) — the CusDec list's full-width 2-col action
+   grid is the house standard here, not a kebab, so we follow it. Filters stack
+   full width; the chip + Clear buttons already wrap via their flex containers. */
+@media (max-width: 599px) {
   .ct-row {
     grid-template-columns: 1fr;
+    grid-template-areas:
+      "identity"
+      "ref"
+      "info"
+      "actions";
+    gap: 10px;
+    padding: 14px 16px;
   }
-  .ct-row__identity,
-  .ct-row__ref,
-  .ct-row__info { grid-column: 1; }
-  .ct-filterbar { flex-direction: column; }
+  .ct-row__actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    width: 100%;
+  }
+  .ct-row-btn { min-height: 44px; }
+
+  .ct-filterbar { flex-direction: column; align-items: stretch; }
   .ct-filter-block--search,
   .ct-filter-block--location,
   .ct-filter-block--status { max-width: none; }
+  .cd-clear-btn { align-self: flex-start; }
 }
 
 /* ── Pagination block ─────────────────────────────────────────────────────── */
