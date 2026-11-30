@@ -1,0 +1,143 @@
+.support-stack { display: flex; flex-direction: column; gap: 16px; }
+
+/* Search */
+.support-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.support-search__icon { position: absolute; left: 14px; color: var(--muted); pointer-events: none; }
+.support-search__input {
+  width: 100%;
+  padding: 11px 38px 11px 40px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+}
+.support-search__input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.support-search__clear {
+  position: absolute;
+  right: 10px;
+  display: inline-flex;
+  padding: 4px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  border-radius: 6px;
+}
+.support-search__clear:hover { background: var(--primary-soft); color: var(--primary); }
+
+/* Guided flow */
+.support-flow { padding: 20px; }
+.support-flow__nav { display: flex; gap: 8px; margin-bottom: 14px; }
+.support-flow__navbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--primary);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+.support-flow__navbtn:hover { background: var(--primary-soft); }
+
+.support-flow__q, .support-answer__q {
+  margin: 0 0 14px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.5;
+}
+
+.support-options { display: flex; flex-direction: column; gap: 8px; }
+.support-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  padding: 13px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.support-option:hover { border-color: var(--primary); background: var(--primary-soft); }
+.support-option svg { color: var(--muted); flex: none; }
+
+.support-answer { }
+.support-answer__body { font-size: 14px; line-height: 1.65; color: var(--ink); }
+.support-answer__body strong { font-weight: 700; }
+.support-answer__body p { margin: 0 0 10px; }
+.support-answer__body p:last-child { margin-bottom: 0; }
+.support-answer__body ul,
+.support-answer__body ol { margin: 8px 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; }
+.support-answer__body li { padding-left: 2px; }
+
+/* Search results */
+.support-results { display: flex; flex-direction: column; }
+.support-result {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  padding: 14px 20px;
+  border: none;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  cursor: pointer;
+  position: relative;
+}
+.support-result:first-child { border-top: none; }
+.support-result:hover { background: var(--primary-soft); }
+.support-result__label { font-size: 14px; font-weight: 600; color: var(--ink); padding-right: 24px; }
+.support-result__trail { font-size: 12px; color: var(--muted); }
+.support-result__chev { position: absolute; right: 18px; top: 16px; color: var(--muted); }
+
+/* Contact card */
+.support-contact__row { display: flex; align-items: center; gap: 14px; }
+.support-contact__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--primary-soft);
+  color: var(--primary);
+  flex: none;
+}
+.support-contact__title { font-size: 14px; font-weight: 700; color: var(--ink); }
+.support-contact__text { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.support-contact__text a { color: var(--primary); font-weight: 600; }
+
+/* Loading / state */
+.support-skeletons { display: flex; flex-direction: column; gap: 10px; padding: 20px; }
+.support-skeleton {
+  height: 46px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(90deg, var(--line) 25%, rgba(225, 234, 239, 0.4) 37%, var(--line) 63%);
+  background-size: 400% 100%;
+  animation: support-shimmer 1.4s ease infinite;
+}
+@keyframes support-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .support-skeleton { animation: none; }
+}
+.support-state { padding: 28px 20px; }

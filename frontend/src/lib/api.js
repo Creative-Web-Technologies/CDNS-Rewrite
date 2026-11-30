@@ -73,3 +73,9 @@ export function apiDelete(url, body) {
       : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
 }
+
+// Multipart upload (e.g. a profile photo). No Content-Type header: the browser
+// sets the multipart boundary. Shares the 401 handling and error shape above.
+export function apiUpload(url, formData) {
+  return request(url, { method: 'POST', body: formData });
+}

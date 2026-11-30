@@ -28,6 +28,9 @@ import MasterSubscriptionDetailPage from './pages/company/subscriptions/MasterSu
 import SubscriptionPickerPage from './features/cusdec/SubscriptionPickerPage';
 import CusDecWorkspacePage from './features/cusdec/CusDecWorkspacePage';
 import ContainersPage from './features/containers/ContainersPage';
+import NotificationsPage from './pages/member/notifications/NotificationsPage';
+import SupportPage from './pages/member/support/SupportPage';
+import ProfilePage from './pages/member/profile/ProfilePage';
 
 // ── Loading screen ──────────────────────────────────────────────────────────
 function LoadingScreen() {
@@ -107,9 +110,9 @@ function AppRoutes() {
         <Route path="requests/:id"  element={<RequestDetailPage />} />
         <Route path="cusdec/:subscriptionId"     element={<CusDecWorkspacePage portal="member" />} />
         <Route path="containers/:subscriptionId" element={<ContainersPage portal="member" />} />
-        <Route path="notifications" element={<ComingSoon title="Notifications" />} />
-        <Route path="support"       element={<ComingSoon title="Support" />} />
-        <Route path="profile"       element={<ComingSoon title="Profile" />} />
+        <Route path="notifications" element={<NotificationsPage />} />
+        <Route path="support"       element={<SupportPage />} />
+        <Route path="profile"       element={<ProfilePage />} />
       </Route>
 
       {/* Company Portal */}
