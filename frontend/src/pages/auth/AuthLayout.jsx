@@ -15,6 +15,7 @@
  */
 import heroImg from '../../assets/hero.png';
 import customsLogo from '../../assets/Sri_Lanka_Customs_logo.svg';
+import HarbourScene from './HarbourScene';
 import './AuthLayout.css';
 
 function LogoCrest() {
@@ -23,7 +24,31 @@ function LogoCrest() {
   );
 }
 
-export default function AuthLayout({ children }) {
+export default function AuthLayout({ children, variant }) {
+  if (variant === 'login') {
+    return (
+      <div className="auth-shell auth-shell--login">
+        <section className="auth-left auth-login-left" aria-label="CDNS introduction">
+          <div className="auth-login-hero-copy">
+            <img src="/Customslogo.png" alt="Sri Lanka Customs" className="auth-login-logo" />
+            <h1>Every declaration, from ship to gate.</h1>
+            <p>
+              The Customer Document Notification System keeps your company up to
+              date on every CusDec and container as it moves through Customs.
+            </p>
+          </div>
+          <HarbourScene />
+        </section>
+        <main className="auth-right auth-login-right">
+          <div className="auth-login-content">{children}</div>
+          <p className="auth-login-footer">
+            Customer Document Notification System · Sri Lanka Customs
+          </p>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="auth-shell">
       <div className="auth-left" aria-hidden="true">

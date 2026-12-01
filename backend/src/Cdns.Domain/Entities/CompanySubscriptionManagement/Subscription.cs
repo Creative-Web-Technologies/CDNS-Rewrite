@@ -18,6 +18,8 @@ public class Subscription
 
     public bool IsDeleted { get; set; }
 
+    public bool IsDefault { get; set; }
+
     public int SubscriptionActionTypeEnum { get; set; }
 
     public int SubscriptionStatusEnum { get; set; }

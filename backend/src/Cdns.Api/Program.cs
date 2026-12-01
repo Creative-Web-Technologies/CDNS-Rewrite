@@ -2,9 +2,11 @@ using Cdns.Infrastructure;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Persistence.Seed;
 using Cdns.Infrastructure.Security;
+using Cdns.Application.Security;
 using Cdns.Api.Configuration;
 using Cdns.Api.Middleware;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
 
@@ -13,8 +15,33 @@ var jwtSettings = JwtSettings.FromConfiguration(builder.Configuration);
 
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
-builder.Services.AddControllers();
+builder.Services.AddControllersWithViews();
+builder.Services.Configure<ApiBehaviorOptions>(options =>
+{
+    options.InvalidModelStateResponseFactory = context =>
+    {
+        var errors = context.ModelState
+            .Where(entry => entry.Value?.Errors.Count > 0)
+            .ToDictionary(
+                entry => entry.Key,
+                entry => entry.Value!.Errors.Select(error => error.ErrorMessage).ToArray());
+        return new BadRequestObjectResult(new
+        {
+            success = false,
+            message = "One or more validation errors occurred.",
+            errors
+        });
+    };
+});
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "X-CSRF-TOKEN";
+    options.Cookie.Name = "cdns.csrf";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+});
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddHttpClient<ICloudflareTurnstileVerifier, CloudflareTurnstileVerifier>();
 builder.Services.AddSingleton(jwtSettings);
 builder.Services.AddSingleton<LoginAttemptTracker>();
 builder.Services.AddCors(options =>
@@ -22,7 +49,8 @@ builder.Services.AddCors(options =>
     options.AddPolicy("Frontend", policy =>
         policy.WithOrigins("http://localhost:5173")
               .AllowAnyHeader()
-              .AllowAnyMethod());
+              .AllowAnyMethod()
+              .AllowCredentials());
 });
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -45,6 +73,12 @@ builder.Services
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
+
+app.Logger.LogInformation(
+    "Configuration loaded for {Environment}; JwtIssuer={JwtIssuer}; MemberSubscriptionSecretConfigured={SecretConfigured}",
+    app.Environment.EnvironmentName,
+    app.Configuration["Jwt:Issuer"],
+    !string.IsNullOrWhiteSpace(app.Configuration["Cdns:MemberSubscriptionSecret"]));
 
 if (app.Environment.IsDevelopment())
 {

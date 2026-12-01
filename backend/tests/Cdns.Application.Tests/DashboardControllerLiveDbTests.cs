@@ -1,0 +1,68 @@
+using System.Text.Json;
+using Cdns.Api.Controllers;
+using Cdns.Application.Dashboard;
+using Cdns.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Cdns.Application.Tests;
+
+public class DashboardControllerLiveDbTests
+{
+    private readonly ITestOutputHelper _output;
+
+    public DashboardControllerLiveDbTests(ITestOutputHelper output)
+    {
+        _output = output;
+    }
+
+    [Fact]
+    public async Task Verify_LiveDb_DashboardEndpoints()
+    {
+        var optionsBuilder = new DbContextOptionsBuilder<CdnsDbContext>();
+        optionsBuilder.UseNpgsql("Host=localhost;Port=5432;Database=cdns_dev;Username=postgres;Password=12345")
+                      .UseSnakeCaseNamingConvention();
+
+        using var db = new CdnsDbContext(optionsBuilder.Options);
+        var controller = new DashboardController(db);
+
+        // 1. Subscription Status
+        var subResult = await controller.GetSubscriptionStatus();
+        var subOk = Assert.IsType<OkObjectResult>(subResult.Result);
+        var subDto = Assert.IsType<SubscriptionStatusDto>(subOk.Value);
+        _output.WriteLine($"Subscription Status: {JsonSerializer.Serialize(subDto)}");
+        Assert.True(subDto.All > 0);
+        Assert.True(subDto.Active > 0);
+        Assert.True(subDto.Pending > 0);
+        Assert.True(subDto.Expired > 0);
+
+        // 2. Member Details
+        var memberResult = await controller.GetMemberDetails();
+        var memberOk = Assert.IsType<OkObjectResult>(memberResult.Result);
+        var memberDto = Assert.IsType<MemberDetailsDto>(memberOk.Value);
+        _output.WriteLine($"Member Details: {JsonSerializer.Serialize(memberDto)}");
+        Assert.True(memberDto.TotalMembers > 0);
+        Assert.True(memberDto.CompanyMembers > 0);
+        Assert.True(memberDto.OtherMembers > 0);
+
+        // 3. CusDec Acknowledgement
+        var cusdecResult = await controller.GetCusDecAcknowledgement();
+        var cusdecOk = Assert.IsType<OkObjectResult>(cusdecResult.Result);
+        var cusdecDto = Assert.IsType<CusDecAcknowledgementDto>(cusdecOk.Value);
+        _output.WriteLine($"CusDec Acknowledgement: {JsonSerializer.Serialize(cusdecDto)}");
+        Assert.True(cusdecDto.TotalCusDecs > 0);
+        Assert.True(cusdecDto.AcknowledgedCusDecs > 0);
+        Assert.True(cusdecDto.DisclaimedCusDecs > 0);
+
+        // 4. Sync Status
+        var syncResult = await controller.GetSyncStatus();
+        var syncOk = Assert.IsType<OkObjectResult>(syncResult.Result);
+        var syncList = Assert.IsAssignableFrom<IEnumerable<SyncStatusItemDto>>(syncOk.Value);
+        _output.WriteLine($"Sync Status: {JsonSerializer.Serialize(syncList)}");
+        Assert.NotEmpty(syncList);
+    }
+}
+

@@ -20,10 +20,10 @@ public sealed class JwtSettings
 
     public static JwtSettings FromConfiguration(IConfiguration configuration)
     {
-        var secret = ReadRequired(configuration, "Jwt:Secret", "JWT_SECRET");
-        var issuer = ReadRequired(configuration, "Jwt:Issuer", "JWT_ISSUER");
-        var audience = ReadRequired(configuration, "Jwt:Audience", "JWT_AUDIENCE");
-        var expiryValue = ReadRequired(configuration, "Jwt:ExpiryMinutes", "JWT_EXPIRY_MINUTES");
+        var secret = ReadRequired(configuration, "Jwt:Secret");
+        var issuer = ReadRequired(configuration, "Jwt:Issuer");
+        var audience = ReadRequired(configuration, "Jwt:Audience");
+        var expiryValue = ReadRequired(configuration, "Jwt:ExpiryMinutes");
 
         if (!int.TryParse(expiryValue, NumberStyles.None, CultureInfo.InvariantCulture, out var expiryMinutes)
             || expiryMinutes < 1)
@@ -39,17 +39,12 @@ public sealed class JwtSettings
         return new JwtSettings(secret, issuer, audience, expiryMinutes);
     }
 
-    private static string ReadRequired(IConfiguration configuration, string configurationKey, string environmentKey)
+    private static string ReadRequired(IConfiguration configuration, string configurationKey)
     {
         var value = configuration[configurationKey];
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            value = configuration[environmentKey];
-        }
-
         return !string.IsNullOrWhiteSpace(value)
             ? value
             : throw new InvalidOperationException(
-                $"Configuration value '{configurationKey}' or environment variable '{environmentKey}' is required.");
+                $"Configuration value '{configurationKey}' is required.");
     }
 }

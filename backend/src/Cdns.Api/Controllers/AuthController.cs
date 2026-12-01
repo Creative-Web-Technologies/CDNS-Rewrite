@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text;
 using Cdns.Api.Configuration;
 using Cdns.Api.Middleware;
+using Cdns.Application.Security;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
 using Microsoft.AspNetCore.Authorization;
@@ -18,12 +19,21 @@ namespace Cdns.Api.Controllers;
 public sealed class AuthController(
     CdnsDbContext db,
     IPasswordHasher passwordHasher,
+    ICloudflareTurnstileVerifier turnstileVerifier,
     JwtSettings jwtSettings,
     LoginAttemptTracker loginAttemptTracker) : ControllerBase
 {
     [HttpPost("login")]
-    public async Task<IActionResult> Login([FromBody] LoginRequest request)
+    public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken ct)
     {
+        if (!await turnstileVerifier.VerifyAsync(
+                request.TurnstileToken,
+                GetClientIpAddress(),
+                ct))
+        {
+            return BadRequest(new { message = "Human verification failed." });
+        }
+
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
         var matchingUsers = await db.User
             .Include(candidate => candidate.Employee)
@@ -116,6 +126,8 @@ public sealed class LoginRequest
 
     [Required]
     public string Password { get; init; } = string.Empty;
+
+    public string TurnstileToken { get; init; } = string.Empty;
 }
 
 public sealed record LoginResponse(string Token, DateTimeOffset ExpiresAt);

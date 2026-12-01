@@ -1,5 +1,8 @@
-# .env — never commit secrets
-.env
+# ASP.NET local-development configuration
+appsettings.Development.json
+appsettings.*.json
+!appsettings.*.example.json
+*.user
 
 ## ── .NET ──────────────────────────────────────────────────────────────────────
 # Build outputs
@@ -31,6 +34,7 @@
 coverage/
 *.coverage
 *.coveragexml
+**/App_Data/ProfileImages/
 
 # Published output
 publish/
