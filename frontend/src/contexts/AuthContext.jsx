@@ -3,7 +3,7 @@ import { apiGet, apiPost, setUnauthorizedHandler } from '../lib/api';
 import { AuthContext } from './AuthContext.js';
 
 export function AuthProvider({ children }) {
-  // user = { userName, firstName, lastName, memberType, portal } | null
+  // user = { userName, firstName, lastName, memberType, portal, hasProfileImage } | null
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 

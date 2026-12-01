@@ -72,7 +72,7 @@ function formatDate(date) {
 
 // ── Component ───────────────────────────────────────────────────────────────
 export default function PortalLayout({ portal }) {
-  const { user, logout } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -88,15 +88,28 @@ export default function PortalLayout({ portal }) {
   const setChromeStable = useCallback((next) => setChrome(next ?? {}), []);
 
   // Unread notifications drive the header bell dot. Refetched on navigation so
-  // reading them on the notifications page clears the dot.
+  // reading them on the notifications page clears the dot — and on demand via
+  // refreshUnread() for same-route actions (mark-all-read).
   const [unread, setUnread] = useState(0);
-  useEffect(() => {
-    let alive = true;
+  const refreshUnread = useCallback(() => {
     apiGet(`/api/${portalKey}/notifications/unread-count`)
-      .then((d) => { if (alive) setUnread(d?.unread ?? 0); })
-      .catch(() => { if (alive) setUnread(0); });
-    return () => { alive = false; };
-  }, [portalKey, location.pathname]);
+      .then((d) => setUnread(d?.unread ?? 0))
+      .catch(() => setUnread(0));
+  }, [portalKey]);
+  useEffect(() => { refreshUnread(); }, [refreshUnread, location.pathname]);
+
+  // Cache-buster for the avatar image; bumped after a photo upload/delete so the
+  // header avatar reloads without a full navigation. We remember which version
+  // failed to load so a later version is retried (derived, no effect needed).
+  const [photoVersion, setPhotoVersion] = useState(0);
+  // Bump the cache-buster and re-fetch the user so the header avatar's
+  // hasProfileImage gate reflects an upload/delete without a full navigation.
+  const bumpPhotoVersion = useCallback(() => {
+    setPhotoVersion((v) => v + 1);
+    refreshUser();
+  }, [refreshUser]);
+  const [failedPhotoVersion, setFailedPhotoVersion] = useState(null);
+  const avatarOk = failedPhotoVersion !== photoVersion;
 
   // Avatar menu (Profile / Logout).
   const [menuOpen, setMenuOpen] = useState(false);
@@ -209,7 +222,7 @@ export default function PortalLayout({ portal }) {
 
   return (
     <ToastProvider>
-    <PortalChromeContext.Provider value={{ setChrome: setChromeStable }}>
+    <PortalChromeContext.Provider value={{ setChrome: setChromeStable, refreshUnread, photoVersion, bumpPhotoVersion }}>
       <a className="pl-skip" href="#main-content">Skip to content</a>
       <div className="pl-shell">
         {/* ── Icon rail (desktop) OR mobile top bar ── */}
@@ -303,7 +316,14 @@ export default function PortalLayout({ portal }) {
                 aria-label="Account menu"
                 onClick={() => setMenuOpen((o) => !o)}
               >
-                {initialsOf(user)}
+                {user?.hasProfileImage && avatarOk ? (
+                  <img
+                    src={`/api/${portalKey}/profile/photo?v=${photoVersion}`}
+                    alt=""
+                    className="pl-rail__avatar-img"
+                    onError={() => setFailedPhotoVersion(photoVersion)}
+                  />
+                ) : initialsOf(user)}
               </button>
               {menuOpen && (
                 <div className="pl-rail__menu" role="menu">

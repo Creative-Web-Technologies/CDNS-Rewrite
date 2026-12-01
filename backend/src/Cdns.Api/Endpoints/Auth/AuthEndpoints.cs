@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Cdns.Application.Auth;
+using Cdns.Application.Interfaces;
 using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -30,7 +31,7 @@ public static class AuthEndpoints
         });
 
         // Returns the current user's profile; 401 if no valid session
-        auth.MapGet("/me", async (ClaimsPrincipal principal, CdnsDbContext db, CancellationToken ct) =>
+        auth.MapGet("/me", async (ClaimsPrincipal principal, CdnsDbContext db, IProfileImageStorage photos, CancellationToken ct) =>
         {
             var memberIdStr = principal.FindFirstValue(ClaimTypes.NameIdentifier);
             if (!long.TryParse(memberIdStr, out var memberId))
@@ -51,7 +52,10 @@ public static class AuthEndpoints
                 firstName = memberUser.Member.FirstName,
                 lastName = memberUser.Member.LastName,
                 memberType = memberUser.MemberType.ToString(),
-                portal
+                portal,
+                // Lets the header avatar skip requesting the photo endpoint (and the
+                // resulting 404) when the member has no managed image on file.
+                hasProfileImage = photos.IsManaged(memberId, memberUser.Member.ProfileImage)
             });
         }).RequireAuthorization();
 

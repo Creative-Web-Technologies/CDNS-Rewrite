@@ -54,6 +54,39 @@ if (string.IsNullOrWhiteSpace(builder.Configuration["Cdns:MemberSubscriptionSecr
 
 var app = builder.Build();
 
+// Fail fast if profile image storage can't be used — a bad path means every
+// photo upload fails at runtime. Resolve a relative path against the content
+// root (matching FileSystemProfileImageStorage), ensure the folder exists, and
+// prove it is writable with a probe file. In production this must point at a
+// persistent volume (see README / appsettings.Development.example.json).
+{
+    var configuredPath = app.Configuration["Cdns:Storage:ProfileImagesPath"];
+    if (string.IsNullOrWhiteSpace(configuredPath))
+        configuredPath = "uploads/profile-images";
+
+    var resolvedPath = Path.IsPathRooted(configuredPath)
+        ? configuredPath
+        : Path.Combine(app.Environment.ContentRootPath, configuredPath);
+
+    try
+    {
+        Directory.CreateDirectory(resolvedPath);
+        var probe = Path.Combine(resolvedPath, $".write-test-{Guid.NewGuid():N}");
+        await File.WriteAllTextAsync(probe, string.Empty);
+        File.Delete(probe);
+        app.Logger.LogInformation("Profile image storage is ready at {ResolvedPath}", resolvedPath);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogCritical(ex,
+            "Profile image storage path '{ConfiguredPath}' (resolved to '{ResolvedPath}') is not usable. " +
+            "Set 'Cdns:Storage:ProfileImagesPath' to a writable folder — a persistent volume in production.",
+            configuredPath, resolvedPath);
+        throw new InvalidOperationException(
+            $"Profile image storage path is not writable: {resolvedPath}", ex);
+    }
+}
+
 // ForwardedHeaders — must run before all middleware that reads IsHttps / RemoteIpAddress.
 // Development: keep loopback defaults only (safe locally).
 // Other environments: replace defaults with explicitly configured IPs / CIDRs from appsettings:

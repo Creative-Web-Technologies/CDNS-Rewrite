@@ -132,6 +132,8 @@
 }
 .pl-rail__avatar:hover { box-shadow: 0 0 0 3px var(--primary-soft); }
 .pl-rail__avatar:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.pl-rail__avatar { overflow: hidden; padding: 0; }
+.pl-rail__avatar-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
 .pl-rail__menu {
   position: absolute;
