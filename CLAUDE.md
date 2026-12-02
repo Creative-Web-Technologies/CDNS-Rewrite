@@ -22,3 +22,491 @@ instruction to "verify on a fresh database" or "confirm against seeded rows".
 7. Never install Playwright, Puppeteer or any browser automation, and never
    download a browser. Verify UI work with build, lint and API calls only.
 8. Never commit, push, or change branches unless I ask.
+
+---
+
+## ASYCUDA → Postgres sync: architecture reference
+
+This section was written on 2026-11-26 from reading the code on branch
+`feature/asycuda-sync-cusdec` and querying the local databases read-only. The
+**Current status** section goes out of date quickly. Re-check it with the
+commands at the end of this section before you rely on it.
+
+The legacy system this replaces is the separate repo `cdnsmaster` (on this
+machine: `C:\Users\chirath\Desktop\cdnsmaster`). Legacy sync code lives in
+`AsycudaDataSyncWindowsService/DataSyncService.cs`, and the legacy SQL Server
+procedures live in `Core_Db/StoredProcedures/DataSyncModule/*.sql`.
+
+### Where things live
+
+| Concern | File |
+|---|---|
+| Cycle orchestration and watermark | `backend/src/Cdns.Worker/Worker.cs` (`RunSyncCycleAsync`) |
+| Oracle extraction (all tables) | `backend/src/Cdns.Infrastructure/ExternalServices/AsycudaSyncService.cs` |
+| Extraction interface | `backend/src/Cdns.Application/Interfaces/IAsycudaSyncService.cs` |
+| DTOs | `backend/src/Cdns.Application/DTOs/Sync/*SyncRow.cs` |
+| Processors (C# → Postgres function) | `backend/src/Cdns.Infrastructure/Sync/*SyncProcessor.cs` |
+| DI registration | `backend/src/Cdns.Infrastructure/DependencyInjection.cs` |
+| Committed function SQL (reference copies) | `backend/src/Cdns.Infrastructure/Persistence/Sql/Functions/*.sql` |
+| Functions as actually deployed | inlined in migrations `20261123093850_AddSyncCusDecFunction`, `20261124071911_AddSyncCusDecItemFunction` |
+| Scratch / uncommitted function SQL | `backend/sync_cus_dec_updated_v2.sql`, `backend/sync_cus_dec_container.sql`, `backend/sync_cus_dec_container_status.sql` |
+| Unique keys | `Persistence/Configurations/Cusdec/*Configuration.cs` + migration `20261113034925_AddUniqueConstraintsToCusdecSyncTables` |
+| Tests (run against a real Postgres) | `backend/tests/Cdns.Infrastructure.Tests/Sync/*Tests.cs` |
+
+The `.sql` files under `Persistence/Sql/Functions/` are **not** loaded at runtime
+or embedded in the build. Migrations deploy the functions with
+`migrationBuilder.Sql(@"...")`. If you change a function, keep the reference
+`.sql` file and a new migration in sync by hand.
+
+### The sync cycle
+
+`Worker.ExecuteAsync` runs `RunSyncCycleAsync` and then waits 10 minutes
+(`SyncInterval`). Each cycle works like this:
+
+- **One shared watermark for the whole cycle**, not one per table. There is a
+  single `task_schedule_app_details` row with
+  `AppId = 3f2a9c1e-6b7d-4e3a-9f0a-5d8c4b1e2a77` and
+  `AppName = "AsycudaCusDecSync"`. Its `LastRunDateTime` is the start of the
+  window for every table. Never change that GUID: changing it resets the
+  watermark.
+- `runStartTime = DateTimeOffset.UtcNow` is captured at the start, and
+  `since = LastRunDateTime?.UtcDateTime ?? runStartTime - 26h`.
+- The steps run in order. Today they are `GetChangedCusDecsAsync` →
+  `CusDecSyncProcessor`, then `GetChangedCusDecItemsAsync` →
+  `CusDecItemSyncProcessor`.
+- **There is no shared transaction.** Each processor makes one
+  `ExecuteSqlRawAsync("SELECT sync_x(@p_rows, @p_now)")` call, and that call
+  commits on its own. If a later step fails, earlier steps stay committed. This
+  is safe because every function is an idempotent upsert and the next cycle
+  re-reads the same window.
+- **The watermark advances only if the whole cycle succeeds.** On success it
+  sets `LastRunDateTime = runStartTime`, `IsSuccess = true` and
+  `Errors = null`. On any exception it sets `IsSuccess = false` and
+  `Errors = ex.ToString()`, and leaves `LastRunDateTime` unchanged. If the cycle
+  is cancelled during shutdown, it returns without saving anything.
+- Each Oracle method sets its own `endDate = DateTime.Now`, reads **every page
+  into memory**, and then calls its processor **once** with the full list. The
+  result is one large JSON payload per table per cycle. Legacy called the
+  procedure once per page.
+
+### The pattern every table follows
+
+1. **Oracle extraction.** The query is windowed on
+   `OP_DATE_TIME BETWEEN :startDate AND :endDate` and paginated with
+   `OFFSET :offset ROWS FETCH NEXT :pageSize ROWS ONLY`. It loops until a page
+   comes back short. If a row fails to map, it is logged and skipped; it does
+   not fail the cycle.
+2. **DTO.** A plain class in `Cdns.Application/DTOs/Sync`.
+3. **Processor.** It returns early when `rows.Count == 0`. Otherwise it
+   serializes the rows with `System.Text.Json` (default PascalCase property
+   names) and passes `p_rows` as `jsonb` and `p_now` (`DateTime.UtcNow`) to the
+   function. `sync_cus_dec` takes `p_now` as `timestamp without time zone`; the
+   other functions take `timestamptz`.
+   **The SQL reads fields as `elem->>'PascalName'`. If you rename a DTO
+   property, that column silently becomes NULL.**
+4. **Postgres function.** Every function has the same structure:
+   ```sql
+   WITH source AS (SELECT ..., ord FROM jsonb_array_elements(p_rows) WITH ORDINALITY AS t(elem, ord)),
+   deduped  AS (SELECT DISTINCT ON (<business key>) * FROM source ORDER BY <business key>, ord DESC),
+   resolved AS (SELECT d.*, parent.id ... FROM deduped d LEFT JOIN <parent> ...)
+   INSERT INTO <table> (...) SELECT ... FROM resolved
+   ON CONFLICT (<business key>) DO UPDATE SET <narrow, legacy-matching column list>,
+       <parent_fk> = COALESCE(<table>.<parent_fk>, EXCLUDED.<parent_fk>),
+       last_sync_date = EXCLUDED.last_sync_date;
+   -- then: reconciliation UPDATE for this table's children (see below)
+   ```
+   - The dedup is required. If a batch contains the same key twice, Postgres
+     fails with `ON CONFLICT DO UPDATE command cannot affect row a second time`.
+   - `ord DESC` keeps the **last** occurrence in the batch.
+     **Exception:** `sync_cus_dec_item` uses `ord ASC`, which keeps the
+     **first** occurrence. No commit message or comment explains why. Treat it
+     as unexplained, not as a deliberate rule.
+   - The `COALESCE(existing, EXCLUDED)` on the parent foreign key means an
+     upsert never un-links a child that was already linked.
+
+### Linking children to parents (two layers)
+
+A child row can arrive before its parent, so each link is resolved in two
+places:
+
+1. **Inline:** the child's own function does a `LEFT JOIN` to the parent at
+   insert/update time. If the parent isn't there yet, the foreign key is NULL.
+2. **Reconciliation:** the **parent's** function, after its own upsert, runs a
+   table-wide `UPDATE` that fills in children whose foreign key is still NULL.
+
+The reconciliation block goes in the **parent's** function, not the child's.
+Commit `f24f409` explains why: when it lived in the child's function, an
+orphaned child was never re-linked once the parent arrived. When you add a new
+child table, add its reconciliation block to the parent's function.
+
+| Child column | Inline join (in the child's function) | Reconciled from | Match on |
+|---|---|---|---|
+| `cus_dec_items.cus_dec_id` (+ `cus_dec_global_identity`) | `sync_cus_dec_item`: `LEFT JOIN cus_decs` | `sync_cus_dec` (committed + migrated) | `cus_dec_external_system_number` |
+| `cus_dec_containers.cus_dec_id` (+ `cus_dec_global_identity`) | `sync_cus_dec_container`: `LEFT JOIN cus_decs` | `sync_cus_dec`, **scratch v2 only** (`backend/sync_cus_dec_updated_v2.sql`) | `cus_dec_external_system_number` |
+| `cus_dec_container_statuses.cus_dec_container_id` | `sync_cus_dec_container_status`: `LEFT JOIN cus_dec_containers` | `sync_cus_dec_container` (scratch only) | `(cus_dec_external_system_number, container_number = cus_dec_containers.container)` |
+
+Container reconciliation in `sync_cus_dec` (scratch v2):
+```sql
+UPDATE cus_dec_containers cdc
+SET cus_dec_id = cd.cus_dec_id,
+    cus_dec_global_identity = cd.global_identity
+FROM cus_decs cd
+WHERE cdc.cus_dec_id IS NULL
+  AND cdc.cus_dec_external_system_number = cd.cus_dec_external_system_number;
+```
+Container-status reconciliation in `sync_cus_dec_container` (scratch):
+```sql
+UPDATE cus_dec_container_statuses ccs
+SET cus_dec_container_id = cdc.cus_dec_container_id
+FROM cus_dec_containers cdc
+WHERE ccs.cus_dec_container_id IS NULL
+  AND ccs.cus_dec_external_system_number = cdc.cus_dec_external_system_number
+  AND ccs.container_number = cdc.container;
+```
+Things to know about reconciliation:
+- It runs only when the parent's processor is called with **at least one
+  row**, because of the processor's `rows.Count == 0` early return. When it does
+  run, it covers the whole table, so any later non-empty parent batch fixes
+  older orphans.
+- `(cus_dec_external_system_number, container)` is **not unique** in
+  `cus_dec_containers`; the unique key is `(…, container_key)`. See open issue 2.
+
+### Per-table reference
+
+#### CusDec → `cus_decs`
+- **Oracle** (`GetChangedCusDecsAsync`, page size 3000): reads
+  `awunadm.sad_general_Segment g`, filtered with
+  `EXISTS (UN_ASYBRK_TRACK k JOIN UN_ASYBRK_IED e … e.BINDER_ID = 'B_asysad' AND k.OP_DATE_TIME in window)`,
+  sorted `ORDER BY g.INSTANCEID`. That sort is stable as long as INSTANCEID is
+  unique per row in that table.
+- **Mapping quirks kept from legacy:**
+  - For `IM` (import), consignee/supplier names come from the Consignee/Exporter
+    columns. For `EX` (export), they are swapped.
+  - If `ConsigneeTinNumber` is empty, it falls back to `Exporter_TIN`.
+  - `CusDecDate` is set from `Reg_Date`.
+  - `DeclarantCompanyName`, `BlNumber`, `NoOfItems` and `Exporter` are always
+    NULL, because legacy never populated them (see the comment in
+    `AsycudaSyncService.MapRow`).
+- **Function** `sync_cus_dec(jsonb, timestamp)`:
+  - Key: `cus_dec_external_system_number`.
+  - Company lookup:
+    `companies.tin_number = LEFT(tin, 9) ORDER BY company_id LIMIT 1`, done with
+    `LEFT JOIN LATERAL`.
+  - On conflict it updates only `release_date`, `declarant_company_id`,
+    `consignee_company_id`, `declarant_company_name`,
+    `consignee_company_name`, `supplier_company_name` and
+    `last_sync_date_time`. This matches the legacy `SyncCusDec.sql`
+    `WHEN MATCHED` clause.
+  - It then reconciles items (committed) and, in scratch v2, containers.
+- **Tests:** 5 in `CusDecSyncProcessorTests`:
+  - two Worker watermark tests (advances on success; does not advance on failure)
+  - insert
+  - update touches only the legacy field set
+  - TIN-to-company lookup using a 12-character TIN truncated to 9
+
+  No test sends duplicate keys within one batch.
+
+#### CusDecItem → `cus_dec_items`
+- **Oracle** (`GetChangedCusDecItemsAsync`, page size 500): reads `SAD_ITEM`,
+  inner-joined to `SAD_GENERAL_SEGMENT` and inner-joined to
+  `SAD_SUPPLEMENTARY_UNIT` on `(INSTANCEID, KEY_ITM_NBR)`. It uses the same
+  `B_asysad` EXISTS window. It sorts `ORDER BY sgs.INSTANCEID` **only**.
+  - That sort is not unique per row, so pagination is unstable: rows can be
+    skipped or duplicated at page boundaries. This is the same as legacy and
+    has **not** been fixed yet.
+  - Because of the INNER JOIN, items with no supplementary-unit row are
+    dropped. This is also the same as legacy.
+- **Function** `sync_cus_dec_item(jsonb, timestamptz)`:
+  - Key: `(cus_dec_external_system_number, cus_dec_item_number)`. Dedup uses
+    `ord ASC`.
+  - On conflict it updates `unit_price`, `bl_number`, the COALESCE'd foreign
+    keys, and `last_sync_date`. Legacy's `WHEN MATCHED` set only `UnitPrice`
+    and `BlNumber`.
+- **Tests:** 4 in `CusDecItemSyncProcessorTests`:
+  - insert as an orphan
+  - update touches only `unit_price` and `bl_number`
+  - inline parent resolution
+  - an orphan is reconciled by a later `sync_cus_dec`
+
+#### CusDecContainer → `cus_dec_containers`
+- **Oracle** (`GetChangedCusDecContainersAsync`, page size 1000): reads
+  `SAD_CONTAINERS sc`, inner-joined to `SAD_GENERAL_SEGMENT`, left-joined to
+  `CONTAINER_PASS cp ON cp.SAD_INS = sgs.INSTANCEID AND cp.CTN_NBR = sc.IDT`,
+  using the same `B_asysad` EXISTS window. A container can have several
+  container-pass rows, so they are ranked:
+  ```sql
+  ROW_NUMBER() OVER (PARTITION BY sc.INSTANCEID, sc.KEY_RNK
+                     ORDER BY cp.CPN_DAT DESC NULLS LAST, cp.CPN_NBR DESC NULLS LAST) AS Pass_Rank
+  ... WHERE Pass_Rank = 1 ORDER BY Instance_Id, Container_Key
+  ```
+  This keeps exactly one row (the latest pass) per `(INSTANCEID, KEY_RNK)`, and
+  the final sort is unique, so pagination is stable.
+- **Mapping:**
+
+  | Target | Oracle source |
+  |---|---|
+  | `ContainerKey` | `KEY_RNK` |
+  | `Container` | `sc.IDT` |
+  | `Type` | `sc.TYP` |
+  | `Vessel` | `cp.VESSEL` |
+  | `ArrivalDate` | `cp.SEA_ARR` |
+  | `Location` | `cp.CHN_COD` |
+  | `CurrentStatus` | **`cp.DESTINATION`** (legacy-identical; see the design rule) |
+  | `ContainerPassNumber` | `cp.CPN_NBR`, or 0 if NULL |
+
+  The DTO has no `Size` or `Voyage` fields, and the function never reads or
+  writes those columns.
+- **Function** `sync_cus_dec_container(jsonb, timestamptz)` (scratch):
+  - Key: `(cus_dec_external_system_number, container_key)`.
+  - On conflict it updates `location`, `current_status`, `arrival_date`,
+    `vessel`, `container_pass_number`, the COALESCE'd foreign keys and
+    `last_sync_date`.
+  - `container`, `type` and `global_identity` are set on insert only.
+  - It then reconciles container statuses.
+- **Tests:** 5 in `CusDecContainerSyncProcessorTests`:
+  - insert (`size` and `voyage` stay NULL)
+  - update touches only the narrow field set (`container` and `type` are not
+    overwritten)
+  - inline `cus_dec_id` resolution
+  - an orphan container is reconciled by `sync_cus_dec`
+  - an orphan status is reconciled by `sync_cus_dec_container`
+
+#### CusDecContainerStatus → `cus_dec_container_statuses`
+- **Two independent Oracle flows** write into this one table. Both run through
+  `RunContainerStatusQueryAsync` (page size 3000), one after the other on the
+  same connection. Their results are concatenated, **container-pass rows first
+  and dispatch rows second**.
+  - **Container-pass flow:** reads `UN_ASYCTN_TRACK uat`, joined to
+    `UN_ASYCTN_IED uai` (`BINDER_ID = 'B_ContainerPass'`), then
+    `CONTAINER_PASS cp ON cp.INSTANCE_ID = uai.INSTANCE_ID`, then
+    `SAD_GENERAL_SEGMENT ON sgs.INSTANCEID = cp.SAD_INS`. The container number
+    is `cp.CTN_NBR`.
+  - **Dispatch flow:** reads `UN_ASYCDN_TRACK`, joined to `UN_ASYCDN_IED`
+    (`BINDER_ID = 'B_CDN'`), then `CARGO_DISPATCH_TAB cadt`, then
+    `CUSDEC_DISPATCH_TAB cdt`. It joins to `SAD_GENERAL_SEGMENT` on
+    `(SAD_COD, SAD_YEA, SAD_SER, SAD_NBR)` =
+    `(IDE_CUO_COD, DEC_REF_YER, IDE_REG_SER, IDE_REG_NBR)`. The container
+    number is `cadt.CTN_NBR`.
+  - Both flows window on `uat.OP_DATE_TIME`, **not** on the `B_asysad` track
+    that the other tables use.
+  - Both flows sort `ORDER BY INSTANCEID, IED_ID, DOC_VER`, which is better than
+    legacy's `ORDER BY INSTANCEID`. However, one dispatch event (one
+    IED_ID/DOC_VER) can cover several containers, so that sort is still not
+    unique in the dispatch flow. See open issue 7.
+- **Mapping:**
+
+  | Target | Oracle source |
+  |---|---|
+  | `Status` | `STATUS` |
+  | `Description` | `OP_NAME` |
+  | `StatusDateTime` | `CLOSED_DATE_TIME` |
+  | `ExternalSystemNumber` | `IED_ID` |
+  | `ContainerStatusNumber` | `DOC_VER` |
+
+- **Function** `sync_cus_dec_container_status(jsonb, timestamptz)` (scratch):
+  - Key: **`(external_system_number, container_status_number, container_number)`**.
+  - Inline join:
+    ```sql
+    LEFT JOIN cus_dec_containers cdc
+        ON cdc.cus_dec_external_system_number = d.cus_dec_external_system_number
+       AND cdc.container = d.container_number
+    ```
+  - On conflict it updates `status`, `description`, `status_date_time`,
+    `cus_dec_external_system_number`, the COALESCE'd `cus_dec_container_id`,
+    and `last_sync_date`. Updating `cus_dec_external_system_number` on
+    conflict is a small deviation: legacy's `WHEN MATCHED` set only
+    Status/Description/StatusDateTime/LastSyncDate.
+  - Within one batch, dispatch rows come after container-pass rows, so
+    `ord DESC` means **a dispatch row wins** a same-key collision in the batch.
+- **Unique index (important):**
+  - The committed `CusDecContainerStatusConfiguration` has
+    `HasIndex(x => new { x.ExternalSystemNumber, x.ContainerStatusNumber }).IsUnique()`.
+    Migration `20261113034925` creates it as
+    `ix_cus_dec_container_statuses_external_system_number_container` on
+    **2 columns**, and that 2-column index is what exists in `cdns_dev`.
+  - The scratch function's 3-column `ON CONFLICT` needs a matching 3-column
+    unique index, and the old 2-column index must be dropped. Otherwise rows
+    that share an event but have different containers violate the old index.
+  - That 3-column index exists **only** in `cdns_container_verify`, as
+    `ix_cus_dec_container_statuses_ext_sys_num_status_num_container`. It was
+    created by hand; no migration or EF configuration creates it.
+  - If you apply the scratch function to `cdns_dev` as it stands, it fails at
+    runtime with `42P10: there is no unique or exclusion constraint matching
+    the ON CONFLICT specification`.
+  - To make this real you need three changes: update the EF configuration,
+    add a new migration that drops the 2-column index and creates the 3-column
+    one, and regenerate the snapshot. **Ask the user first (rule 3).**
+  - `container_number` is nullable, and unique indexes treat NULLs as distinct
+    by default. A status row with a NULL container number would therefore never
+    match on conflict, and would be inserted again every cycle. Consider
+    `NULLS NOT DISTINCT` (Postgres 15+; dev is 18, CI is 17). Whether Oracle
+    ever returns a NULL `CTN_NBR` here has not been checked.
+- **Tests:** 4 in `CusDecContainerStatusSyncProcessorTests`:
+  - insert as an orphan
+  - update of status fields
+  - inline container resolution
+  - `KeepsDistinctRows_WhenSameEventCoversDifferentContainers`. This is the
+    data-loss regression test, and it **only passes on a database that has the
+    3-column index.**
+
+### Governing design rule for this rewrite
+
+**Business behaviour and field mappings stay identical to legacy, even where
+they look odd. Only genuine technical bugs get fixed.** Do not "correct" a
+mapping without the user's explicit agreement.
+
+Legacy oddities that are kept on purpose:
+- `CusDecContainer.CurrentStatus` comes from Oracle `CONTAINER_PASS.DESTINATION`.
+- `DeclarantCompanyName`, `BlNumber`, `NoOfItems` and `Exporter` on CusDec are
+  never populated.
+- The IM/EX consignee/supplier swap.
+- The `LEFT(tin, 9)` company match.
+- Narrow `ON CONFLICT` update sets.
+- Items without a supplementary-unit row are dropped.
+- Container-status rows from two flows share one table with no discriminator.
+
+Legacy technical bugs that were found (paths are in `cdnsmaster`) and how each
+was handled:
+
+| # | Legacy bug | Where (legacy) | Rewrite handling |
+|---|---|---|---|
+| 1 | The watermark advanced even when the run had errors: `UpdateLastSyncDateTime()` is called in both the error and success branches. | `DataSyncService.cs` `Start()`, lines 43-51 | **Fixed** in `Worker.RunSyncCycleAsync`. |
+| 2 | Duplicate-row selection was non-deterministic: `ROW_NUMBER() OVER (PARTITION BY … ORDER BY (SELECT NULL))`. | `SyncCusDecItem.sql`, `SyncCusDecContainer.sql`, `SyncCusDecContainerStatus.sql` | **Fixed:** `DISTINCT ON … ORDER BY ord`, which is deterministic within a batch. For containers, the real choice is made in Oracle by ranking on `CPN_DAT DESC, CPN_NBR DESC`. |
+| 3 | `SyncCusDec` didn't dedup its batch, so a duplicate external number in one batch made the MERGE fail. | `SyncCusDec.sql` | **Fixed** (commit `41d71cb`). |
+| 4 | Reconciliation timing was fragile. Child foreign keys were fixed inside the child's own procedure (`SyncCusDecContainer.sql` lines 111-115, `SyncCusDecContainerStatus.sql` lines 85-89) and in an end-of-run `DataSyncPostRun`. The container `CusDecGlobalIdentity` backfill only touched rows where `LastSyncDate` was today (`SyncCusDecContainer.sql` lines 105-109). | see left | **Fixed:** inline `LEFT JOIN` plus reconciliation in the parent's function (items: committed; containers and statuses: scratch). There is no `DataSyncPostRun` equivalent. |
+| 5 | Pagination was unstable: `ORDER BY INSTANCEID` over rows that aren't unique per INSTANCEID. | every legacy Oracle query | **Fixed** for containers (ranked, unique sort). **Partly** fixed for statuses (see open issue 7). **Not fixed** for items. |
+| 6 | Data loss from an under-specified unique key. The container-status key `(ExternalSystemNumber, ContainerStatusNumber)` kept only one container, chosen arbitrarily, when one dispatch event covered several containers. | `SyncCusDecContainerStatus.sql` | **Fixed in scratch only** (3-column key). Needs a migration; see above. |
+| 7 | Every container update overwrote `Voyage` with NULL; nothing ever populated it. | `SyncCusDecContainer.sql` line 51 | **Fixed:** `size` and `voyage` are never touched. |
+
+### Known limitation, deliberately not fixed
+
+- **Cross-flow ID collision in `cus_dec_container_statuses`.** `IED_ID` and
+  `DOC_VER` come from two different Oracle track tables (`UN_ASYCTN_*` for
+  container-pass, `UN_ASYCDN_*` for dispatch). If the numeric ranges ever
+  overlap, a row from one flow can overwrite an unrelated row from the other.
+  No discriminator column exists, the same as legacy. This is documented in
+  `CusDecContainerStatusSyncRow.cs` and `sync_cus_dec_container_status.sql`.
+  Revisit only if it is actually observed.
+
+### Open issues found on 2026-11-26 (not decided; ask before changing)
+
+1. **Legacy `GetDispatchContainers()` was not ported.**
+   - Legacy writes a second set of rows into `CusDecContainer` from
+     `CUSDEC_DISPATCH_TAB` + `CARGO_DISPATCH_TAB` (`DataSyncService.cs` lines
+     839-972, calling the same `SyncCusDecContainer` procedure).
+   - Its mapping: `ContainerKey = cadt.INSTANCE_ID`,
+     `CurrentStatus = cadt.PRT_ULD`, `Location = LRY_CLN`, `Vessel = EXVESSEL`,
+     `ArrivalDate = CDN_DAT`, `ContainerPassNumber = CDN_NBR`.
+   - The rewrite only ports the SAD_CONTAINERS/CONTAINER_PASS source. Under the
+     design rule above, this is a gap unless it is intentionally dropped.
+     Nothing in the repo says it was.
+2. **A multi-match in the container-status inline join would stall the whole
+   sync.**
+   - The join `cus_dec_containers ON (ext, container)` is not on a unique key.
+   - If two container rows share `(ext, container)`, one status row turns into
+     two rows with the same conflict key. Postgres then raises
+     `21000: ON CONFLICT DO UPDATE command cannot affect row a second time`.
+   - That error fails the whole call, so the cycle fails and the watermark
+     never advances; every later cycle retries the same window and fails again.
+   - This becomes very likely if issue 1 is ported, because the same container
+     number would then exist under two different `container_key` values.
+   - A safer option: `LEFT JOIN LATERAL (… ORDER BY cus_dec_container_id LIMIT 1)`,
+     the same approach as the company lookup.
+   - The reconciliation `UPDATE … FROM` does not error on a multi-match; it
+     just picks an arbitrary row.
+3. **The watermark lookback differs from legacy, and the Worker comment
+   describes it wrongly.**
+   - Legacy's `GetLastSyncDate()` returns `lastRunDateTime.AddHours(-26)` on
+     **every** run (`DataSyncService.cs` line 207), so each legacy run re-reads
+     26 hours of overlap.
+   - The rewrite uses the 26-hour lookback only when there is no previous run.
+   - The Worker comment says this "matches legacy's own fallback window", which
+     is not accurate.
+   - The narrower window can miss Oracle rows that are committed late or have
+     backdated `OP_DATE_TIME` values.
+4. **Timezones are mixed in the Oracle window.**
+   - `since` is formatted from a **UTC** wall clock (`LastRunDateTime.UtcDateTime`).
+   - `endDate` is the **local** `DateTime.Now`.
+   - Legacy used local time for both.
+   - On a +05:30 host this widens the window start by 5.5 hours (extra overlap,
+     no gap).
+   - The timezone of Oracle's `OP_DATE_TIME` has not been verified.
+5. **Timestamps without an offset are cast with `::timestamptz`.**
+   - This applies to `arrival_date` and `status_date_time`.
+   - Oracle `DateTime` values have `Kind = Unspecified`, so they are serialized
+     without an offset, and Postgres reads them in the session `TimeZone`.
+   - The local server uses `Asia/Colombo`. A UTC-configured server would shift
+     these values by 5.5 hours.
+6. **Reconciliation is skipped for a table when its parent's batch is empty**,
+   because of the processor's `rows.Count == 0` early return.
+7. **Dispatch-flow status pagination needs `CTN_NBR` as a tie-breaker.**
+   `(INSTANCEID, IED_ID, DOC_VER)` is not unique when one event covers several
+   containers.
+8. **CusDecItem pagination is still unstable** (see legacy bug 5), and its dedup
+   uses `ord ASC` with no recorded reason.
+9. **The local `cdns_test` database is stale.**
+   - It only has migrations up to `20261117061425` and none of the sync
+     functions, so the sync tests fail against it on the default connection.
+   - CI (`.github/workflows/ci.yml`) runs `dotnet ef database update` on a fresh
+     `cdns_test` using **committed migrations only**. The container and status
+     tests will therefore fail in CI until a migration adds those functions and
+     the 3-column index.
+10. **The scratch SQL was applied to `cdns_container_verify` with a non-UTF-8
+    client encoding.** Em-dashes in the comments are stored as `â€”`; the
+    logic is unaffected. Apply future SQL as UTF-8; migrations already do this.
+
+### Current status (as of 2026-11-26)
+
+| Table | Function in git | Migration | In `cdns_dev` | In `cdns_container_verify` | Wired in `Worker.cs` | Tests |
+|---|---|---|---|---|---|---|
+| CusDec | committed (`sync_cus_dec.sql`, which reconciles **items only**) | yes (`…093850`, re-created in `…071911`) | yes, identical to the committed SQL | yes, but the **scratch v2** version (also reconciles containers) | **yes** | 5, passing |
+| CusDecItem | committed | yes (`…071911`) | yes | yes | **yes** | 4, passing |
+| CusDecContainer | **untracked scratch** `backend/sync_cus_dec_container.sql` | **no** | **no** | yes (hand-applied) | **no** (processor registered in DI; DI change uncommitted) | 5, passing on verify DB only |
+| CusDecContainerStatus | **untracked scratch** `backend/sync_cus_dec_container_status.sql` | **no** (and needs the 3-column index) | **no** (has the 2-column index) | yes (hand-applied, with a hand-made 3-column index) | **no** | 4, passing on verify DB only |
+
+Other facts as of 2026-11-26:
+- `cdns_dev` `__EFMigrationsHistory` ends at
+  `20261124071911_AddSyncCusDecItemFunction`. `cdns_container_verify` has the
+  same migration history; its extra functions and index are not recorded there.
+- The Oracle extraction methods and DTOs for containers and statuses, the
+  interface additions, the two new processors and their tests are all
+  uncommitted (some modified, some untracked).
+- `cdns_dev` had 0 rows in all four tables and no `task_schedule_app_details`
+  row, so there is no evidence of a sync cycle having run against it.
+- All 18 Sync tests passed against `cdns_container_verify` on 2026-11-26.
+- `cdns_container_verify` is the throwaway verification database for the
+  container work. It has **not** been dropped yet, which is the final step
+  under rule 6. Only drop it when the user says to.
+
+To wire containers in properly, the expected order is:
+1. Get user approval for a migration.
+2. Update the EF configuration to the 3-column index.
+3. Add a migration that inlines the three scratch functions (`sync_cus_dec` v2,
+   `sync_cus_dec_container`, `sync_cus_dec_container_status`) and swaps the
+   index.
+4. Update the reference `.sql` files under `Persistence/Sql/Functions/`.
+5. In `Worker.RunSyncCycleAsync`, add container and then container-status
+   steps **after** CusDec and Item, so inline joins resolve within the same
+   cycle.
+
+Also settle open issues 1 and 2 first.
+
+### Re-verifying status (read-only)
+
+```bash
+# What is committed vs scratch
+git status --short backend/
+# Which functions exist where (default_transaction_read_only=on is a safety guard)
+PGOPTIONS="-c default_transaction_read_only=on" psql -h localhost -U <user> -d cdns_dev -c \
+  "SELECT proname FROM pg_proc WHERE proname LIKE 'sync_%';" \
+  -c 'SELECT migration_id FROM "__EFMigrationsHistory" ORDER BY 1;' \
+  -c "SELECT indexdef FROM pg_indexes WHERE tablename='cus_dec_container_statuses';"
+# Run sync tests against a throwaway DB, never cdns_dev
+CDNS_TEST_CONNECTION="Host=localhost;Port=5432;Database=<throwaway>;Username=...;Password=..." \
+  dotnet test backend/tests/Cdns.Infrastructure.Tests --filter "FullyQualifiedName~Sync"
+```
+Notes:
+- The EF history table uses snake_case: the column is `migration_id`, not
+  `MigrationId`.
+- `psql.exe` is at `C:\Program Files\PostgreSQL\18\bin` and is not on PATH.
+- Database credentials are in the repo-root `.env`.

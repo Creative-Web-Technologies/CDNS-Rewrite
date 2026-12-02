@@ -94,6 +94,16 @@ public class CusDecSyncProcessorTests
         {
             return Task.FromResult<IReadOnlyList<CusDecItemSyncRow>>(Array.Empty<CusDecItemSyncRow>());
         }
+
+        public Task<IReadOnlyList<CusDecContainerSyncRow>> GetChangedCusDecContainersAsync(DateTime since, CancellationToken cancellationToken)
+        {
+            return Task.FromResult<IReadOnlyList<CusDecContainerSyncRow>>(Array.Empty<CusDecContainerSyncRow>());
+        }
+
+        public Task<IReadOnlyList<CusDecContainerStatusSyncRow>> GetChangedCusDecContainerStatusesAsync(DateTime since, CancellationToken cancellationToken)
+        {
+            return Task.FromResult<IReadOnlyList<CusDecContainerStatusSyncRow>>(Array.Empty<CusDecContainerStatusSyncRow>());
+        }
     }
 
         [Fact]

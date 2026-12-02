@@ -281,4 +281,229 @@ public class AsycudaSyncService : IAsycudaSyncService
 
     return results;
 }
+
+    public async Task<IReadOnlyList<CusDecContainerSyncRow>> GetChangedCusDecContainersAsync(DateTime since, CancellationToken cancellationToken)
+    {
+        var results = new List<CusDecContainerSyncRow>();
+        const int pageSize = 1000;
+        var pageNumber = 1;
+        var endDate = DateTime.Now;
+
+        await using var connection = new OracleConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+
+        var hasMore = true;
+        while (hasMore)
+        {
+            var offset = (pageNumber - 1) * pageSize;
+
+            // pass_rank picks the single most-recent CONTAINER_PASS row per container
+            // (by actual pass date, CPN_DAT) instead of legacy's arbitrary
+            // ORDER BY (SELECT NULL) tie-break. This also makes paging stable, since
+            // each (Instance_Id, Container_Key) pair is already unique before paging.
+            const string query = @"
+                SELECT *
+                FROM (
+                    SELECT ranked.*
+                    FROM (
+                        SELECT
+                            sc.INSTANCEID AS Instance_Id,
+                            sc.IDT AS Container_Number,
+                            sc.KEY_RNK AS Container_Key,
+                            sc.TYP AS Container_Type,
+                            cp.VESSEL AS Vessel,
+                            cp.SEA_ARR AS Arrival_Time,
+                            cp.CHN_COD AS Location,
+                            cp.DESTINATION AS Destination,
+                            cp.CPN_NBR AS Cpn_Nbr,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY sc.INSTANCEID, sc.KEY_RNK
+                                ORDER BY cp.CPN_DAT DESC NULLS LAST, cp.CPN_NBR DESC NULLS LAST
+                            ) AS Pass_Rank
+                        FROM AWUNADM.SAD_CONTAINERS sc
+                        INNER JOIN AWUNADM.SAD_GENERAL_SEGMENT sgs ON sgs.INSTANCEID = sc.INSTANCEID
+                        LEFT JOIN AWUNADM.CONTAINER_PASS cp ON cp.SAD_INS = sgs.INSTANCEID AND cp.CTN_NBR = sc.IDT
+                        WHERE
+                            EXISTS (
+                                SELECT *
+                                FROM awunadm.UN_ASYBRK_TRACK k
+                                JOIN awunadm.UN_ASYBRK_IED e ON e.ied_id = k.ied_id
+                                WHERE
+                                    sgs.instanceid = e.instance_id AND
+                                    k.OP_DATE_TIME >= TO_DATE(:startDate, 'YYYY-MM-DD HH24:MI:SS') AND
+                                    k.OP_DATE_TIME <= TO_DATE(:endDate, 'YYYY-MM-DD HH24:MI:SS') AND
+                                    e.BINDER_ID = 'B_asysad'
+                            )
+                    ) ranked
+                    WHERE Pass_Rank = 1
+                    ORDER BY Instance_Id, Container_Key
+                )
+                OFFSET :offset ROWS FETCH NEXT :pageSize ROWS ONLY";
+
+            await using var command = new OracleCommand(query, connection);
+            command.Parameters.Add("startDate", since.ToString("yyyy-MM-dd HH:mm:ss"));
+            command.Parameters.Add("endDate", endDate.ToString("yyyy-MM-dd HH:mm:ss"));
+            command.Parameters.Add("offset", offset);
+            command.Parameters.Add("pageSize", pageSize);
+
+            var rowsThisPage = 0;
+            await using var reader = (OracleDataReader)await command.ExecuteReaderAsync(cancellationToken);
+
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                rowsThisPage++;
+                try
+                {
+                    results.Add(new CusDecContainerSyncRow
+                    {
+                        CusDecExternalSystemNumber = Convert.ToInt64(reader["Instance_Id"]),
+                        ContainerKey = Convert.ToInt32(reader["Container_Key"]),
+                        Container = GetString(reader, "Container_Number"),
+                        Location = GetString(reader, "Location"),
+                        CurrentStatus = GetString(reader, "Destination"),
+                        Type = GetString(reader, "Container_Type"),
+                        Vessel = GetString(reader, "Vessel"),
+                        ArrivalDate = GetNullableDateTime(reader, "Arrival_Time"),
+                        ContainerPassNumber = GetNullableInt(reader, "Cpn_Nbr") ?? 0,
+                        GlobalIdentity = Guid.NewGuid(),
+                    });
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Skipping a CusDecContainer row from Oracle due to a mapping error.");
+                }
+            }
+
+            hasMore = rowsThisPage == pageSize;
+            pageNumber++;
+        }
+
+        return results;
+    }
+
+    public async Task<IReadOnlyList<CusDecContainerStatusSyncRow>> GetChangedCusDecContainerStatusesAsync(DateTime since, CancellationToken cancellationToken)
+    {
+        var results = new List<CusDecContainerStatusSyncRow>();
+
+        await using var connection = new OracleConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+
+        // Fed by two independent Oracle sources that both write into the same table —
+        // see CusDecContainerStatusSyncRow's doc comment for the known cross-flow
+        // ID-collision limitation carried over from legacy.
+        const string containerPassQuery = @"
+            SELECT *
+            FROM (
+                SELECT
+                    sgs.INSTANCEID AS Instance_Id,
+                    cp.CTN_NBR AS Container_Number,
+                    uat.STATUS AS Status,
+                    uat.CLOSED_DATE_TIME AS Closed_Date_Time,
+                    uat.OP_NAME AS Op_Name,
+                    uat.IED_ID AS Ied_Id,
+                    uat.DOC_VER AS Doc_Ver
+                FROM AWUNADM.UN_ASYCTN_TRACK uat
+                INNER JOIN AWUNADM.UN_ASYCTN_IED uai ON uai.IED_ID = uat.IED_ID
+                INNER JOIN AWUNADM.CONTAINER_PASS cp ON cp.INSTANCE_ID = uai.INSTANCE_ID
+                INNER JOIN AWUNADM.SAD_GENERAL_SEGMENT sgs ON sgs.INSTANCEID = cp.SAD_INS
+                WHERE uat.OP_DATE_TIME >= TO_DATE(:startDate, 'YYYY-MM-DD HH24:MI:SS')
+                    AND uat.OP_DATE_TIME <= TO_DATE(:endDate, 'YYYY-MM-DD HH24:MI:SS') AND uai.BINDER_ID = 'B_ContainerPass'
+                ORDER BY sgs.INSTANCEID, uat.IED_ID, uat.DOC_VER
+            )
+            OFFSET :offset ROWS FETCH NEXT :pageSize ROWS ONLY";
+
+        const string dispatchQuery = @"
+            SELECT *
+            FROM (
+                WITH base_data AS (
+                    SELECT
+                        uat.IED_ID,
+                        uat.STATUS,
+                        uat.CLOSED_DATE_TIME,
+                        uat.OP_NAME,
+                        uat.DOC_VER,
+                        uai.INSTANCE_ID,
+                        cadt.CTN_NBR,
+                        cdt.SAD_COD, cdt.SAD_YEA, cdt.SAD_SER, cdt.SAD_NBR
+                    FROM AWUNADM.UN_ASYCDN_TRACK uat
+                    JOIN AWUNADM.UN_ASYCDN_IED uai ON uai.IED_ID = uat.IED_ID
+                    JOIN AWUNADM.CARGO_DISPATCH_TAB cadt ON cadt.INSTANCE_ID = uai.INSTANCE_ID
+                    JOIN AWUNADM.CUSDEC_DISPATCH_TAB cdt ON cdt.INSTANCE_ID = cadt.INSTANCE_ID
+                    WHERE uat.OP_DATE_TIME BETWEEN TO_DATE(:startDate, 'YYYY-MM-DD HH24:MI:SS')
+                                              AND TO_DATE(:endDate, 'YYYY-MM-DD HH24:MI:SS') AND uai.BINDER_ID = 'B_CDN'
+                )
+                SELECT
+                    sgs.INSTANCEID AS Instance_Id,
+                    base_data.CTN_NBR AS Container_Number,
+                    base_data.STATUS AS Status,
+                    base_data.CLOSED_DATE_TIME AS Closed_Date_Time,
+                    base_data.OP_NAME AS Op_Name,
+                    base_data.IED_ID AS Ied_Id,
+                    base_data.DOC_VER AS Doc_Ver
+                FROM base_data
+                JOIN AWUNADM.SAD_GENERAL_SEGMENT sgs
+                  ON base_data.SAD_COD = sgs.IDE_CUO_COD
+                 AND base_data.SAD_YEA = sgs.DEC_REF_YER
+                 AND base_data.SAD_SER = sgs.IDE_REG_SER
+                 AND base_data.SAD_NBR = sgs.IDE_REG_NBR
+                ORDER BY sgs.INSTANCEID, base_data.IED_ID, base_data.DOC_VER
+            )
+            OFFSET :offset ROWS FETCH NEXT :pageSize ROWS ONLY";
+
+        results.AddRange(await RunContainerStatusQueryAsync(connection, containerPassQuery, since, cancellationToken, "container-pass"));
+        results.AddRange(await RunContainerStatusQueryAsync(connection, dispatchQuery, since, cancellationToken, "dispatch"));
+
+        return results;
+    }
+
+    private async Task<List<CusDecContainerStatusSyncRow>> RunContainerStatusQueryAsync(
+        OracleConnection connection, string query, DateTime since, CancellationToken cancellationToken, string flowName)
+    {
+        var results = new List<CusDecContainerStatusSyncRow>();
+        const int pageSize = 3000;
+        var pageNumber = 1;
+        var endDate = DateTime.Now;
+
+        var hasMore = true;
+        while (hasMore)
+        {
+            var offset = (pageNumber - 1) * pageSize;
+
+            await using var command = new OracleCommand(query, connection);
+            command.Parameters.Add("startDate", since.ToString("yyyy-MM-dd HH:mm:ss"));
+            command.Parameters.Add("endDate", endDate.ToString("yyyy-MM-dd HH:mm:ss"));
+            command.Parameters.Add("offset", offset);
+            command.Parameters.Add("pageSize", pageSize);
+
+            var rowsThisPage = 0;
+            await using var reader = (OracleDataReader)await command.ExecuteReaderAsync(cancellationToken);
+
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                rowsThisPage++;
+                try
+                {
+                    results.Add(new CusDecContainerStatusSyncRow
+                    {
+                        CusDecExternalSystemNumber = Convert.ToInt64(reader["Instance_Id"]),
+                        ContainerNumber = GetString(reader, "Container_Number"),
+                        Status = GetString(reader, "Status"),
+                        Description = GetString(reader, "Op_Name"),
+                        StatusDateTime = GetNullableDateTime(reader, "Closed_Date_Time"),
+                        ExternalSystemNumber = Convert.ToInt64(reader["Ied_Id"]),
+                        ContainerStatusNumber = Convert.ToInt32(reader["Doc_Ver"]),
+                    });
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Skipping a CusDecContainerStatus row from the {Flow} flow due to a mapping error.", flowName);
+                }
+            }
+
+            hasMore = rowsThisPage == pageSize;
+            pageNumber++;
+        }
+
+        return results;
+    }
 }

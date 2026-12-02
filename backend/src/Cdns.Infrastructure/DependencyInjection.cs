@@ -65,6 +65,8 @@ public static class DependencyInjection
         services.AddScoped<IAsycudaSyncService, AsycudaSyncService>();
         services.AddScoped<CusDecSyncProcessor>();
         services.AddScoped<CusDecItemSyncProcessor>();
+        services.AddScoped<CusDecContainerSyncProcessor>();
+        services.AddScoped<CusDecContainerStatusSyncProcessor>();
 
         return services;
     }
