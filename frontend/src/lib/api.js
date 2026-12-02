@@ -34,9 +34,10 @@ async function request(url, options) {
 
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    const error = new Error(data.message || `HTTP ${res.status}`);
+    const error = new Error(data.message || data.title || `HTTP ${res.status}`);
     error.status = res.status;
-    error.code = data.code;
+    // Surface code from both plain { code } bodies and ProblemDetails { extensions: { code } }
+    error.code = data.code ?? data.extensions?.code;
     error.field = data.field;
     throw error;
   }
@@ -71,4 +72,10 @@ export function apiDelete(url, body) {
       ? {}
       : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
+}
+
+// Multipart upload (e.g. a profile photo). No Content-Type header: the browser
+// sets the multipart boundary. Shares the 401 handling and error shape above.
+export function apiUpload(url, formData) {
+  return request(url, { method: 'POST', body: formData });
 }

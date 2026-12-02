@@ -620,11 +620,12 @@ namespace Cdns.Infrastructure.Migrations
                     b.HasKey("CompanyMemberMappingId")
                         .HasName("pk_company_member_mappings");
 
-                    b.HasIndex("CompanyId")
-                        .HasDatabaseName("ix_company_member_mappings_company_id");
-
                     b.HasIndex("MemberId")
                         .HasDatabaseName("ix_company_member_mappings_member_id");
+
+                    b.HasIndex("CompanyId", "MemberId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_company_member_mappings_company_id_member_id");
 
                     b.ToTable("company_member_mappings", (string)null);
                 });
@@ -993,6 +994,68 @@ namespace Cdns.Infrastructure.Migrations
                     b.ToTable("subscription_requests", (string)null);
                 });
 
+            modelBuilder.Entity("Cdns.Domain.Entities.CusdecTables.ContainerStatusMapping", b =>
+                {
+                    b.Property<int>("ContainerStatusMappingId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("container_status_mapping_id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("ContainerStatusMappingId"));
+
+                    b.Property<string>("AsycudaDescription")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("asycuda_description");
+
+                    b.Property<string>("AsycudaDescriptionKey")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasColumnName("asycuda_description_key")
+                        .HasComputedColumnSql("lower(btrim(asycuda_description))", true);
+
+                    b.Property<string>("AsycudaStatus")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("asycuda_status");
+
+                    b.Property<string>("AsycudaStatusKey")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasColumnName("asycuda_status_key")
+                        .HasComputedColumnSql("lower(btrim(asycuda_status))", true);
+
+                    b.Property<string>("CdnsDescription")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("cdns_description");
+
+                    b.Property<string>("CdnsStatus")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("cdns_status");
+
+                    b.Property<bool>("IsShow")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_show");
+
+                    b.HasKey("ContainerStatusMappingId")
+                        .HasName("pk_container_status_mappings");
+
+                    b.HasIndex("AsycudaStatusKey", "AsycudaDescriptionKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_container_status_mappings_asycuda_status_key_asycuda_descri");
+
+                    b.ToTable("container_status_mappings", (string)null);
+                });
+
             modelBuilder.Entity("Cdns.Domain.Entities.CusdecTables.CusDec", b =>
                 {
                     b.Property<long>("CusDecId")
@@ -1018,7 +1081,7 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnName("can_not_process_by_id");
 
                     b.Property<DateTime?>("CanNotProcessMarkDateTime")
-                        .HasColumnType("timestamp without time zone")
+                        .HasColumnType("timestamp with time zone")
                         .HasColumnName("can_not_process_mark_date_time");
 
                     b.Property<string>("CanNotProcessReason")
@@ -1036,7 +1099,7 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnName("can_process_by_id");
 
                     b.Property<DateTime?>("CanProcessMarkDateTime")
-                        .HasColumnType("timestamp without time zone")
+                        .HasColumnType("timestamp with time zone")
                         .HasColumnName("can_process_mark_date_time");
 
                     b.Property<string>("Channel")
@@ -1049,7 +1112,7 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnName("consignee_claimed_by_id");
 
                     b.Property<DateTime?>("ConsigneeClaimedDateTime")
-                        .HasColumnType("timestamp without time zone")
+                        .HasColumnType("timestamp with time zone")
                         .HasColumnName("consignee_claimed_date_time");
 
                     b.Property<int?>("ConsigneeCompanyId")
@@ -1061,12 +1124,20 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("consignee_company_name");
 
+                    b.Property<long?>("ConsigneeCompletedById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("consignee_completed_by_id");
+
+                    b.Property<DateTime?>("ConsigneeCompletedDateTime")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consignee_completed_date_time");
+
                     b.Property<long?>("ConsigneeDisclaimedById")
                         .HasColumnType("bigint")
                         .HasColumnName("consignee_disclaimed_by_id");
 
                     b.Property<DateTime?>("ConsigneeDisclaimedDateTime")
-                        .HasColumnType("timestamp without time zone")
+                        .HasColumnType("timestamp with time zone")
                         .HasColumnName("consignee_disclaimed_date_time");
 
                     b.Property<string>("ConsigneeTinNumber")
@@ -1075,7 +1146,7 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnName("consignee_tin_number");
 
                     b.Property<DateTime?>("CusDecDate")
-                        .HasColumnType("timestamp without time zone")
+                        .HasColumnType("timestamp with time zone")
                         .HasColumnName("cus_dec_date");
 
                     b.Property<long>("CusDecExternalSystemNumber")
@@ -1097,7 +1168,7 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnName("declarant_claimed_by_id");
 
                     b.Property<DateTime?>("DeclarantClaimedDateTime")
-                        .HasColumnType("timestamp without time zone")
+                        .HasColumnType("timestamp with time zone")
                         .HasColumnName("declarant_claimed_date_time");
 
                     b.Property<int?>("DeclarantCompanyId")
@@ -1109,12 +1180,20 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("declarant_company_name");
 
+                    b.Property<long?>("DeclarantCompletedById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("declarant_completed_by_id");
+
+                    b.Property<DateTime?>("DeclarantCompletedDateTime")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("declarant_completed_date_time");
+
                     b.Property<long?>("DeclarantDisclaimedById")
                         .HasColumnType("bigint")
                         .HasColumnName("declarant_disclaimed_by_id");
 
                     b.Property<DateTime?>("DeclarantDisclaimedDateTime")
-                        .HasColumnType("timestamp without time zone")
+                        .HasColumnType("timestamp with time zone")
                         .HasColumnName("declarant_disclaimed_date_time");
 
                     b.Property<string>("DeclarantTinNumber")
@@ -1154,7 +1233,7 @@ namespace Cdns.Infrastructure.Migrations
 
                     b.Property<DateTime>("LastSyncDateTime")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp without time zone")
+                        .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_sync_date_time")
                         .HasDefaultValueSql("now()");
 
@@ -1183,15 +1262,15 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnName("ready_to_process_mark_by_id");
 
                     b.Property<DateTime?>("ReadyToProcessMarkDateTime")
-                        .HasColumnType("timestamp without time zone")
+                        .HasColumnType("timestamp with time zone")
                         .HasColumnName("ready_to_process_mark_date_time");
 
                     b.Property<DateTime?>("RegistrationDate")
-                        .HasColumnType("timestamp without time zone")
+                        .HasColumnType("timestamp with time zone")
                         .HasColumnName("registration_date");
 
                     b.Property<DateTime?>("ReleaseDate")
-                        .HasColumnType("timestamp without time zone")
+                        .HasColumnType("timestamp with time zone")
                         .HasColumnName("release_date");
 
                     b.Property<string>("SupplierCompanyName")
@@ -1202,15 +1281,49 @@ namespace Cdns.Infrastructure.Migrations
                     b.HasKey("CusDecId")
                         .HasName("pk_cus_decs");
 
-                    b.HasIndex("ConsigneeCompanyId")
-                        .HasDatabaseName("IX_CusDec_ConsigneeCompanyId");
-
                     b.HasIndex("CusDecExternalSystemNumber")
                         .IsUnique()
                         .HasDatabaseName("ix_cus_decs_cus_dec_external_system_number");
 
-                    b.HasIndex("DeclarantCompanyId")
-                        .HasDatabaseName("IX_CusDec_DeclarantCompanyId");
+                    b.HasIndex(new[] { "ConsigneeCompanyId", "ConsigneeCompletedDateTime" }, "IX_CusDec_Consignee_Completed")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_cus_decs_consignee_company_id_consignee_completed_date_time")
+                        .HasFilter("consignee_claimed_by_id IS NOT NULL AND consignee_disclaimed_by_id IS NULL AND consignee_completed_date_time IS NOT NULL");
+
+                    b.HasIndex(new[] { "ConsigneeCompanyId", "ConsigneeDisclaimedDateTime" }, "IX_CusDec_Consignee_Disclaimed")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_cus_decs_consignee_company_id_consignee_disclaimed_date_time")
+                        .HasFilter("consignee_disclaimed_by_id IS NOT NULL");
+
+                    b.HasIndex(new[] { "ConsigneeCompanyId", "CusDecDate" }, "IX_CusDec_Consignee_InProgress")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_cus_decs_consignee_company_id_cus_dec_date")
+                        .HasFilter("consignee_claimed_by_id IS NOT NULL AND consignee_disclaimed_by_id IS NULL AND consignee_completed_date_time IS NULL");
+
+                    b.HasIndex(new[] { "ConsigneeCompanyId", "CusDecDate" }, "IX_CusDec_Consignee_New")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_cus_decs_consignee_company_id_cus_dec_date1")
+                        .HasFilter("consignee_claimed_by_id IS NULL AND consignee_disclaimed_by_id IS NULL");
+
+                    b.HasIndex(new[] { "DeclarantCompanyId", "DeclarantCompletedDateTime" }, "IX_CusDec_Declarant_Completed")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_cus_decs_declarant_company_id_declarant_completed_date_time")
+                        .HasFilter("declarant_claimed_by_id IS NOT NULL AND declarant_disclaimed_by_id IS NULL AND declarant_completed_date_time IS NOT NULL");
+
+                    b.HasIndex(new[] { "DeclarantCompanyId", "DeclarantDisclaimedDateTime" }, "IX_CusDec_Declarant_Disclaimed")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_cus_decs_declarant_company_id_declarant_disclaimed_date_time")
+                        .HasFilter("declarant_disclaimed_by_id IS NOT NULL");
+
+                    b.HasIndex(new[] { "DeclarantCompanyId", "CusDecDate" }, "IX_CusDec_Declarant_InProgress")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_cus_decs_declarant_company_id_cus_dec_date")
+                        .HasFilter("declarant_claimed_by_id IS NOT NULL AND declarant_disclaimed_by_id IS NULL AND declarant_completed_date_time IS NULL");
+
+                    b.HasIndex(new[] { "DeclarantCompanyId", "CusDecDate" }, "IX_CusDec_Declarant_New")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_cus_decs_declarant_company_id_cus_dec_date1")
+                        .HasFilter("declarant_claimed_by_id IS NULL AND declarant_disclaimed_by_id IS NULL");
 
                     b.ToTable("cus_decs", (string)null);
                 });
@@ -1360,8 +1473,8 @@ namespace Cdns.Infrastructure.Migrations
                     b.HasKey("CusDecContainerStatusId")
                         .HasName("pk_cus_dec_container_statuses");
 
-                    b.HasIndex("CusDecContainerId")
-                        .HasDatabaseName("ix_cus_dec_container_statuses_cus_dec_container_id");
+                    b.HasIndex("CusDecContainerId", "StatusDateTime")
+                        .HasDatabaseName("ix_cus_dec_container_statuses_cus_dec_container_id_status_date");
 
                     b.HasIndex("ExternalSystemNumber", "ContainerStatusNumber")
                         .IsUnique()
@@ -1428,8 +1541,8 @@ namespace Cdns.Infrastructure.Migrations
                     b.HasKey("CusDecInspectStatusId")
                         .HasName("pk_cus_dec_inspect_statuses");
 
-                    b.HasIndex("CusDecId")
-                        .HasDatabaseName("ix_cus_dec_inspect_statuses_cus_dec_id");
+                    b.HasIndex("CusDecId", "StatusDateTime")
+                        .HasDatabaseName("ix_cus_dec_inspect_statuses_cus_dec_id_status_date_time");
 
                     b.HasIndex("ExternalSystemNumber", "CusDecExternalSystemNumber", "TableName", "Status")
                         .IsUnique()
@@ -1884,8 +1997,8 @@ namespace Cdns.Infrastructure.Migrations
                     b.HasKey("CusDecStatusId")
                         .HasName("pk_cus_dec_statuses");
 
-                    b.HasIndex("CusDecId")
-                        .HasDatabaseName("ix_cus_dec_statuses_cus_dec_id");
+                    b.HasIndex("CusDecId", "StatusDateTime")
+                        .HasDatabaseName("ix_cus_dec_statuses_cus_dec_id_status_date_time");
 
                     b.HasIndex("ExternalSystemNumber", "CusDecStatusNumber", "CusDecExternalSystemNumber", "TableName")
                         .IsUnique()
@@ -2417,6 +2530,9 @@ namespace Cdns.Infrastructure.Migrations
 
                     b.HasKey("MemberNotificationId")
                         .HasName("pk_member_notifications");
+
+                    b.HasIndex("CusDecId")
+                        .HasDatabaseName("ix_member_notifications_cus_dec_id");
 
                     b.HasIndex("MemberId", "IsDeleted", "IsSeen", "NotificationDateTime")
                         .HasDatabaseName("ix_member_notifications_member_id_is_deleted_is_seen_notificat");
@@ -3202,6 +3318,12 @@ namespace Cdns.Infrastructure.Migrations
 
             modelBuilder.Entity("Cdns.Domain.Entities.MemberSignupTables.MemberNotification", b =>
                 {
+                    b.HasOne("Cdns.Domain.Entities.CusdecTables.CusDec", null)
+                        .WithMany()
+                        .HasForeignKey("CusDecId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_member_notifications_cus_decs_cus_dec_id");
+
                     b.HasOne("Cdns.Domain.Entities.MemberSignupTables.Member", "Member")
                         .WithMany()
                         .HasForeignKey("MemberId")

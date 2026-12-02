@@ -1,0 +1,81 @@
+.notif-stack { display: flex; flex-direction: column; gap: 16px; }
+
+.notif-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.notif-toolbar__count {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* List */
+.notif-list { display: flex; flex-direction: column; }
+.notif-group__label {
+  padding: 12px 20px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.notif-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--line);
+}
+.notif-row:first-child { border-top: none; }
+.notif-row--unread { background: var(--primary-soft); }
+
+/* Type icon — its colour is the only cue for the notification type. */
+.notif-row__icon { flex: none; margin-top: 1px; color: var(--muted); }
+.notif-row__icon--info { color: var(--primary); }
+.notif-row__icon--success { color: var(--pill-green-fg); }
+.notif-row__icon--warning { color: var(--pill-amber-fg); }
+.notif-row__icon--danger { color: var(--pill-red-fg); }
+
+.notif-row__body { flex: 1 1 auto; min-width: 0; }
+.notif-row__title { font-size: 14px; font-weight: 600; color: var(--ink); }
+.notif-row__msg { margin-top: 2px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.notif-row__time { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); }
+
+/* Unread indicator — rendered only when !isSeen. */
+.notif-row__unread {
+  flex: none;
+  align-self: center;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+/* Loading / state */
+.notif-skeletons { display: flex; flex-direction: column; }
+.notif-skeleton {
+  height: 56px;
+  margin: 0 20px;
+  border-top: 1px solid var(--line);
+  background: linear-gradient(90deg, var(--line) 25%, rgba(225, 234, 239, 0.4) 37%, var(--line) 63%);
+  background-size: 400% 100%;
+  animation: notif-shimmer 1.4s ease infinite;
+  border-radius: 6px;
+  margin-top: 10px;
+  margin-bottom: 10px;
+}
+@keyframes notif-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notif-skeleton { animation: none; }
+}
+
+.notif-state { padding: 28px 20px; }

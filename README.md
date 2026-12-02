@@ -184,6 +184,22 @@ In staging and production, supply it as an environment variable instead — neve
 Cdns__MemberSubscriptionSecret=<staging-or-prod-value>
 ```
 
+**Profile image storage: `Cdns:Storage:ProfileImagesPath`**
+
+Profile photos are stored on a server folder (never under a web root). A non-secret
+default of `uploads/profile-images` ships in `appsettings.json`; a relative path is
+resolved against the API's content root. On startup the API verifies the folder
+resolves and is writable, and **refuses to start** (with a clear critical log) if it
+is not.
+
+In production, point this at a **persistent volume** — the default resolves inside
+the app directory and would be lost on redeploy/scale-out, and multiple instances
+need shared storage:
+
+```
+Cdns__Storage__ProfileImagesPath=/var/lib/cdns/profile-images
+```
+
 **Cdns.Worker (if you run the worker service)**
 
 Repeat for the Worker project:

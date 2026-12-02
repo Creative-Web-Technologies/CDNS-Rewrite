@@ -10,11 +10,20 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Cdns.Application.Features.Signup;
+using Cdns.Application.Feature.Container;
+using Cdns.Application.Feature.Cusdec;
 using Cdns.Application.Feature.Dashboard;
 using Cdns.Application.Feature.Subscriptions;
+using Cdns.Application.Feature.Notifications;
+using Cdns.Application.Feature.Profile;
+using Cdns.Application.Feature.Support;
 using Cdns.Infrastructure.Services;
+using Cdns.Infrastructure.Services.Cusdec;
 using Cdns.Infrastructure.Services.Dashboard;
+using Cdns.Infrastructure.Services.Notifications;
+using Cdns.Infrastructure.Services.Profile;
 using Cdns.Infrastructure.Services.Subscriptions;
+using Cdns.Infrastructure.Services.Support;
 using Cdns.Infrastructure.Sync;
 
 
@@ -51,8 +60,6 @@ public static class DependencyInjection
         services.AddScoped<ILoginService, LoginService>();
         services.AddScoped<IMasterActivationService, MasterActivationService>();
         services.AddScoped<IPasswordResetService, PasswordResetService>();
-        services.AddScoped<IAsycudaSyncService, AsycudaSyncService>();
-        services.AddScoped<CusDecSyncProcessor>();
         services.AddScoped<IMemberDashboardService, MemberDashboardService>();
         services.AddScoped<ICompanyDashboardService, CompanyDashboardService>();
         services.AddScoped<IMemberSubscriptionService, MemberSubscriptionService>();
@@ -60,6 +67,7 @@ public static class DependencyInjection
 
         services.AddSingleton<IBusinessClock, ColomboBusinessClock>();
         services.AddScoped<IMemberSubscriptionKeyService, MemberSubscriptionKeyService>();
+        services.AddScoped<ISubscriptionAccessService, SubscriptionAccessService>();
         services.AddScoped<IMasterSubscriptionRequestService, MasterSubscriptionRequestService>();
         services.AddScoped<IMasterSubscriptionService, MasterSubscriptionService>();
         services.AddScoped<IAsycudaSyncService, AsycudaSyncService>();
@@ -67,6 +75,16 @@ public static class DependencyInjection
         services.AddScoped<CusDecItemSyncProcessor>();
         services.AddScoped<CusDecContainerSyncProcessor>();
         services.AddScoped<CusDecContainerStatusSyncProcessor>();
+        services.AddScoped<CusDecSubscriptionScope>();
+        services.AddScoped<ICusDecService, CusDecService>();
+        services.AddScoped<IContainerService, ContainerService>();
+
+        // Member-portal "other sections": notifications, support, settings.
+        services.AddScoped<INotificationService, NotificationService>();
+        services.AddSingleton<SupportContentCache>();
+        services.AddScoped<ISupportService, SupportService>();
+        services.AddSingleton<IProfileImageStorage, FileSystemProfileImageStorage>();
+        services.AddScoped<IProfileService, ProfileService>();
 
         return services;
     }

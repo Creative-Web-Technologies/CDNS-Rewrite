@@ -4,10 +4,13 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutGrid, FileText, Container, BadgeCheck, ClipboardList, Bell,
   LifeBuoy, UserRound, CreditCard, Users, LogOut, Search, Settings, ClipboardCheck,
+  EllipsisVertical,
 } from 'lucide-react';
 import { apiGet } from '../../lib/api';
 import { useAuth } from '../../contexts/useAuth';
+import { useMediaQuery } from '../../lib/useMediaQuery';
 import { PortalChromeContext } from './portalChrome';
+import { ToastProvider } from '../ui/Toast';
 import './PortalLayout.css';
 
 // Sri Lanka Customs crest shipped in /public (the official emblem PNG).
@@ -35,6 +38,7 @@ const COMPANY_NAV = {
   primary: [
     { to: '/company/dashboard',     label: 'Dashboard',       Icon: LayoutGrid,     subtitle: 'Company administrator overview.' },
     { to: '/company/cusdecs',       label: 'Company CusDecs', Icon: FileText,       subtitle: 'Declarations for your company.' },
+    { to: '/company/containers',    label: 'Containers',      Icon: Container,      subtitle: "Containers across your company's declarations." },
     { to: '/company/members',       label: 'Members',         Icon: Users,          subtitle: 'Members and subscriptions.' },
     { to: '/company/requests',      label: 'Requests',        Icon: ClipboardList,  subtitle: 'Subscription requests from members.' },
     { to: '/company/subscriptions', label: 'Subscriptions',   Icon: ClipboardCheck, subtitle: 'Subscriptions you have issued.' },
@@ -68,7 +72,7 @@ function formatDate(date) {
 
 // ── Component ───────────────────────────────────────────────────────────────
 export default function PortalLayout({ portal }) {
-  const { user, logout } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -84,15 +88,28 @@ export default function PortalLayout({ portal }) {
   const setChromeStable = useCallback((next) => setChrome(next ?? {}), []);
 
   // Unread notifications drive the header bell dot. Refetched on navigation so
-  // reading them on the notifications page clears the dot.
+  // reading them on the notifications page clears the dot — and on demand via
+  // refreshUnread() for same-route actions (mark-all-read).
   const [unread, setUnread] = useState(0);
-  useEffect(() => {
-    let alive = true;
+  const refreshUnread = useCallback(() => {
     apiGet(`/api/${portalKey}/notifications/unread-count`)
-      .then((d) => { if (alive) setUnread(d?.unread ?? 0); })
-      .catch(() => { if (alive) setUnread(0); });
-    return () => { alive = false; };
-  }, [portalKey, location.pathname]);
+      .then((d) => setUnread(d?.unread ?? 0))
+      .catch(() => setUnread(0));
+  }, [portalKey]);
+  useEffect(() => { refreshUnread(); }, [refreshUnread, location.pathname]);
+
+  // Cache-buster for the avatar image; bumped after a photo upload/delete so the
+  // header avatar reloads without a full navigation. We remember which version
+  // failed to load so a later version is retried (derived, no effect needed).
+  const [photoVersion, setPhotoVersion] = useState(0);
+  // Bump the cache-buster and re-fetch the user so the header avatar's
+  // hasProfileImage gate reflects an upload/delete without a full navigation.
+  const bumpPhotoVersion = useCallback(() => {
+    setPhotoVersion((v) => v + 1);
+    refreshUser();
+  }, [refreshUser]);
+  const [failedPhotoVersion, setFailedPhotoVersion] = useState(null);
+  const avatarOk = failedPhotoVersion !== photoVersion;
 
   // Avatar menu (Profile / Logout).
   const [menuOpen, setMenuOpen] = useState(false);
@@ -110,6 +127,41 @@ export default function PortalLayout({ portal }) {
       document.removeEventListener('keydown', onEsc);
     };
   }, [menuOpen]);
+
+  // Mobile nav menu.
+  const isMobile = useMediaQuery('(max-width: 768px)');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileMenuTriggerRef = useRef(null);
+  const mobileNavRef = useRef(null);
+  const mobileMenuWasOpen = useRef(false);
+
+  useEffect(() => {
+    if (mobileMenuWasOpen.current && !mobileMenuOpen) {
+      mobileMenuTriggerRef.current?.focus();
+    }
+    mobileMenuWasOpen.current = mobileMenuOpen;
+  }, [mobileMenuOpen]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return undefined;
+    function onDocClick(e) {
+      if (
+        mobileNavRef.current && !mobileNavRef.current.contains(e.target) &&
+        mobileMenuTriggerRef.current && !mobileMenuTriggerRef.current.contains(e.target)
+      ) {
+        setMobileMenuOpen(false);
+      }
+    }
+    function onEsc(e) { if (e.key === 'Escape') setMobileMenuOpen(false); }
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onEsc);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onEsc);
+    };
+  }, [mobileMenuOpen]);
+
+  useEffect(() => { setMobileMenuOpen(false); }, [location.pathname]);
 
   // Rail tooltip — a single, body-portaled label positioned to the right of the
   // hovered/focused icon, so no clipping parent can crop it and only one shows
@@ -129,6 +181,9 @@ export default function PortalLayout({ portal }) {
     await logout();
     navigate('/login');
   }
+
+  // Default compact (tighter margins) on all pages; dashboards opt out via compactHeader: false.
+  const isCompactHeader = chrome.compactHeader !== false;
 
   // Captured once when the shell mounts — stable across re-renders.
   const [now] = useState(() => new Date());
@@ -153,11 +208,93 @@ export default function PortalLayout({ portal }) {
     </NavLink>
   );
 
+  const renderMobileItem = ({ to, label, Icon }) => (
+    <NavLink
+      key={to}
+      to={to}
+      className={({ isActive }) => `pl-mobile-nav__item${isActive ? ' is-active' : ''}`}
+      onClick={() => setMobileMenuOpen(false)}
+    >
+      <Icon size={18} aria-hidden="true" />
+      <span>{label}</span>
+    </NavLink>
+  );
+
   return (
-    <PortalChromeContext.Provider value={{ setChrome: setChromeStable }}>
+    <ToastProvider>
+    <PortalChromeContext.Provider value={{ setChrome: setChromeStable, refreshUnread, photoVersion, bumpPhotoVersion }}>
       <a className="pl-skip" href="#main-content">Skip to content</a>
       <div className="pl-shell">
-        {/* ── Icon rail ── */}
+        {/* ── Icon rail (desktop) OR mobile top bar ── */}
+        {isMobile ? (
+          <header className="pl-mobile-bar">
+            <div className="pl-mobile-bar__left">
+              <NavLink to={`/${portalKey}/dashboard`} className="pl-mobile-bar__logo" aria-label="Sri Lanka Customs — home">
+                <img src={crest} alt="" width={28} height={28} />
+              </NavLink>
+              <span className="pl-mobile-bar__title">{title}</span>
+            </div>
+            <div className="pl-mobile-bar__right">
+              <button type="button" className="pl-iconbtn" aria-label="Search">
+                <Search size={18} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="pl-iconbtn"
+                aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
+                onClick={() => navigate(`/${portalKey}/notifications`)}
+              >
+                <Bell size={18} aria-hidden="true" />
+                {unread > 0 && <span className="pl-iconbtn__dot" aria-hidden="true" />}
+              </button>
+              <div className="pl-mobile-nav-wrap">
+                <button
+                  ref={mobileMenuTriggerRef}
+                  type="button"
+                  className="pl-iconbtn"
+                  aria-label="Menu"
+                  aria-haspopup="true"
+                  aria-expanded={mobileMenuOpen}
+                  aria-controls={mobileMenuOpen ? 'pl-mobile-nav' : undefined}
+                  onClick={() => setMobileMenuOpen((o) => !o)}
+                >
+                  <EllipsisVertical size={18} aria-hidden="true" />
+                </button>
+                {mobileMenuOpen && (
+                  <nav
+                    id="pl-mobile-nav"
+                    className="pl-mobile-nav"
+                    ref={mobileNavRef}
+                    aria-label="Navigation"
+                  >
+                    <div className="pl-mobile-nav__section">
+                      {nav.primary.map(renderMobileItem)}
+                    </div>
+                    <div className="pl-mobile-nav__divider" />
+                    <div className="pl-mobile-nav__section">
+                      {nav.bottom.map(renderMobileItem)}
+                    </div>
+                    <div className="pl-mobile-nav__divider" />
+                    <div className="pl-mobile-nav__account">
+                      <span className="pl-mobile-nav__account-name">{user?.firstName} {user?.lastName}</span>
+                      <span className="pl-mobile-nav__account-sub">{user?.userName}</span>
+                    </div>
+                    <div className="pl-mobile-nav__section">
+                      <button
+                        type="button"
+                        className="pl-mobile-nav__item pl-mobile-nav__item--danger"
+                        onClick={handleLogout}
+                      >
+                        <LogOut size={18} aria-hidden="true" />
+                        <span>Log out</span>
+                      </button>
+                    </div>
+                  </nav>
+                )}
+              </div>
+            </div>
+          </header>
+        ) : (
         <aside className="pl-rail" aria-label="Primary">
           <NavLink to={`/${portalKey}/dashboard`} className="pl-rail__crest" aria-label="Sri Lanka Customs — home">
             <img src={crest} alt="" width={32} height={32} />
@@ -179,7 +316,14 @@ export default function PortalLayout({ portal }) {
                 aria-label="Account menu"
                 onClick={() => setMenuOpen((o) => !o)}
               >
-                {initialsOf(user)}
+                {user?.hasProfileImage && avatarOk ? (
+                  <img
+                    src={`/api/${portalKey}/profile/photo?v=${photoVersion}`}
+                    alt=""
+                    className="pl-rail__avatar-img"
+                    onError={() => setFailedPhotoVersion(photoVersion)}
+                  />
+                ) : initialsOf(user)}
               </button>
               {menuOpen && (
                 <div className="pl-rail__menu" role="menu">
@@ -204,12 +348,13 @@ export default function PortalLayout({ portal }) {
             </div>
           </div>
         </aside>
+        )}
 
         {/* ── Main column ── */}
         <div className="pl-main">
-          <header className="pl-header">
+          <header className={`pl-header${isCompactHeader ? ' pl-header--compact' : ''}`}>
             <div className="pl-header__titles">
-              <span className="pl-header__date">{formatDate(now)}</span>
+              {chrome.showDate && <span className="pl-header__date">{formatDate(now)}</span>}
               <h1 className="pl-header__title">{title}</h1>
               {subtitle && <p className="pl-header__subtitle">{subtitle}</p>}
             </div>
@@ -244,5 +389,6 @@ export default function PortalLayout({ portal }) {
         document.body,
       )}
     </PortalChromeContext.Provider>
+    </ToastProvider>
   );
 }
