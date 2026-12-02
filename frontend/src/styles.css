@@ -1002,6 +1002,9 @@ input::placeholder {
   min-height: 32px;
 }
 .employee-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
   margin-top: 33px;
 }
 .employee-list .record-card {

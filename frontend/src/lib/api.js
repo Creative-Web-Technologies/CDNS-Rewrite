@@ -1,10 +1,16 @@
-// Shared fetch client for the portals. Authenticated calls carry the admin JWT
-// and throw an Error carrying { status, code, field } on a non-2xx response.
+// Shared fetch client for the portals. Every call sends the session cookie
+// (credentials: 'include') and throws an Error carrying { status, code, field }
+// on a non-2xx response, so callers can branch on the server's error shape.
 
 // Calls that must NOT trigger the global 401 redirect: the auth probe (/me is
 // expected to 401 when logged out and is handled by AuthContext) and login
 // (a 401 there means bad credentials, surfaced on the login form itself).
-const UNAUTHORIZED_EXEMPT = ['/api/auth/me', '/api/auth/login'];
+const UNAUTHORIZED_EXEMPT = [
+  '/api/auth/me',
+  '/api/auth/login',
+  '/api/admin/auth/login',
+];
+const LOGIN_ENDPOINTS = ['/api/auth/login', '/api/admin/auth/login'];
 const AUTH_TOKEN_KEY = 'cdns_admin_token';
 
 // AuthContext registers a handler here so a 401 can clear the in-memory user
@@ -17,7 +23,9 @@ export function setUnauthorizedHandler(handler) {
 function handleUnauthorized(url) {
   if (UNAUTHORIZED_EXEMPT.some((path) => url.startsWith(path))) return;
 
-  // Clear the current user, then return to the login route.
+  // Clear the current user, then send the browser to /login. The full
+  // navigation also resets any stale app state tied to the expired session.
+  clearAuthToken();
   if (onUnauthorized) onUnauthorized();
   if (window.location.pathname !== '/login') {
     window.location.assign('/login');
@@ -42,7 +50,7 @@ export function clearAuthToken() {
 async function request(url, options, responseType = 'json') {
   const headers = new Headers(options.headers);
   const token = getAuthToken();
-  if (token && !url.startsWith('/api/auth/login')) {
+  if (token && !LOGIN_ENDPOINTS.some((path) => url.startsWith(path))) {
     headers.set('Authorization', `Bearer ${token}`);
   }
 
@@ -54,8 +62,7 @@ async function request(url, options, responseType = 'json') {
   }
 
   if (!res.ok) {
-    const payload = await res.json().catch(() => ({}));
-    const data = payload && typeof payload === 'object' ? payload : {};
+    const data = await res.json().catch(() => ({}));
     const validationMessages =
       data.errors && typeof data.errors === 'object'
         ? Object.values(data.errors).flat().filter((message) => typeof message === 'string')
@@ -64,7 +71,8 @@ async function request(url, options, responseType = 'json') {
       data.message || validationMessages[0] || data.title || `HTTP ${res.status}`,
     );
     error.status = res.status;
-    error.code = data.code;
+    // Surface code from both plain { code } bodies and ProblemDetails { extensions: { code } }
+    error.code = data.code ?? data.extensions?.code;
     error.field = data.field;
     throw error;
   }
@@ -123,7 +131,13 @@ export function apiMutation(url, method, body) {
   });
 }
 
+// Multipart upload (e.g. a profile photo). No Content-Type header: the browser
+// sets the multipart boundary. Include the Admin API antiforgery token.
 export function apiUpload(url, formData) {
+  if (!url.startsWith('/api/admin/')) {
+    return request(url, { method: 'POST', body: formData });
+  }
+
   return apiGet('/api/admin/security/antiforgery').then(({ token }) => {
     if (typeof token !== 'string' || token.length === 0) {
       throw new Error('The server did not provide an anti-forgery token.');

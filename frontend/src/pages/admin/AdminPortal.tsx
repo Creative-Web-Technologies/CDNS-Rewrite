@@ -17,6 +17,7 @@ import {
   Sun,
   SunMoon,
   UserRound,
+  type LucideIcon,
 } from "lucide-react";
 import {
   Asset,
@@ -45,6 +46,7 @@ import DisclaimedCusDecsPage from "./DisclaimedCusDecsPage";
 import MemberDetailsPage from "./MemberDetailsPage";
 import CompanyDetailsPage from "./CompanyDetailsPage";
 import AdminProfilePage from "./AdminProfilePage";
+import { getAdminPageIcon } from "./adminNavigationIcons";
 import {
   exportCsv,
   formatDateTime,
@@ -353,29 +355,6 @@ const resourcePages: Record<string, ResourceDefinition> = {
     canEdit: true,
     canDelete: true,
   },
-  settings: {
-    title: "System Settings",
-    endpoint: "/api/admin/portal/settings",
-    columns: [
-      { key: "code", label: "Setting" },
-      { key: "fromName", label: "From name" },
-      { key: "fromAddress", label: "From address" },
-      { key: "smtpUri", label: "SMTP server" },
-      { key: "smtpPort", label: "Port" },
-    ],
-    fields: [
-      { key: "code", label: "Setting code" },
-      { key: "fromName", label: "From name" },
-      { key: "fromAddress", label: "From address", type: "email" },
-      { key: "smtpUsername", label: "SMTP username" },
-      { key: "smtpPassword", label: "SMTP password", type: "password" },
-      { key: "smtpUri", label: "SMTP server" },
-      { key: "smtpPort", label: "SMTP port", type: "number" },
-    ],
-    canCreate: true,
-    canEdit: true,
-    canDelete: false,
-  },
   profile: {
     title: "Profile / Theme / Preferences",
     endpoint: "/api/admin/portal/profile",
@@ -444,118 +423,101 @@ const resourcePages: Record<string, ResourceDefinition> = {
   },
 };
 
-const navigation = [
+const navigation: {
+  id: string;
+  path: string;
+  label: string;
+  Icon: LucideIcon;
+}[] = [
   {
     id: "163",
     path: "/admin",
     label: "Home Dashboard",
-    icon: "/assets/a6ed2441-b2cd-433d-a6cc-f57a7cea9c20.svg",
-    iconAlt: "",
+    Icon: getAdminPageIcon("Home Dashboard"),
   },
   {
     id: "164",
     path: "/processing/pending",
     label: "Ready to Process",
-    icon: "/assets/cf9a0ea1-92c5-4ec8-a31a-40d1a3b6da63.svg",
-    iconAlt: "",
+    Icon: getAdminPageIcon("Ready to Process"),
   },
   {
     id: "165",
     path: "/admin/rules",
     label: "Ready to Process Setting",
-    icon: "/assets/72c024a6-ae3e-4bdc-8686-eee2a4eb1906.svg",
-    iconAlt: "",
+    Icon: getAdminPageIcon("Ready to Process Setting"),
   },
   {
     id: "166",
     path: "/directorates",
     label: "Directorate",
-    icon: "/assets/7cb3928f-a938-404b-b529-4b9a2dbcded7.svg",
-    iconAlt: "",
+    Icon: getAdminPageIcon("Directorate"),
   },
   {
     id: "172",
     path: "/employees",
     label: "Employee",
-    icon: "/assets/37d106c9-436d-4445-a243-68bea6868c48.svg",
-    iconAlt: "",
+    Icon: getAdminPageIcon("Employee"),
   },
   {
     id: "167",
     path: "/office-codes",
     label: "Office Code",
-    icon: "/assets/395468bd-8b2d-4668-8d13-3c766dff2e46.svg",
-    iconAlt: "",
+    Icon: getAdminPageIcon("Office Code"),
   },
   {
     id: "175",
     path: "/admin/subscriptions",
     label: "Subscription",
-    icon: "/assets/2ba02f2e-0424-4057-b52e-1535082a4e2e.svg",
-    iconAlt: "",
+    Icon: getAdminPageIcon("Subscription"),
   },
   {
     id: "179",
     path: "/admin/security-groups",
     label: "Security Group",
-    icon: "/assets/4d4b1888-fec9-4e8f-bf43-692ee374a1a9.svg",
-    iconAlt: "",
+    Icon: getAdminPageIcon("Security Group"),
   },
   {
     id: "180",
     path: "/admin/user-group-mappings",
     label: "User Group Mapping",
-    icon: "/assets/ab9ea131-c8b8-41b2-8fc3-d2d0d91234e7.svg",
-    iconAlt: "",
+    Icon: getAdminPageIcon("User Group Mapping"),
   },
   {
     id: "181",
     path: "/admin/group-access",
     label: "Group Access Control",
-    icon: "/assets/6581676d-d014-46e5-a473-15b5de7ced7c.svg",
-    iconAlt: "",
+    Icon: getAdminPageIcon("Group Access Control"),
   },
   {
     id: "171",
     path: "/admin/reports/member-login",
     label: "Member Login Details",
-    icon: "/assets/bac203d0-ece7-4c71-9804-0fe13bcd1806.svg",
-    iconAlt: "",
+    Icon: getAdminPageIcon("Member Login Details"),
   },
   {
     id: "172",
     path: "/admin/reports/subscriptions",
     label: "Subscription Details",
-    icon: "/assets/f3672330-fb90-44b9-8e7b-e63960cafa80.svg",
-    iconAlt: "",
+    Icon: getAdminPageIcon("Subscription Details"),
   },
   {
     id: "173",
     path: "/admin/reports/disclaimed",
     label: "Disclaimed CusDecs",
-    icon: "/assets/35138c94-e27e-46c9-90ff-81f0d5ff9861.svg",
-    iconAlt: "",
+    Icon: getAdminPageIcon("Disclaimed CusDecs"),
   },
   {
     id: "174",
     path: "/admin/reports/members",
     label: "Member Details",
-    icon: "/assets/f30e802f-93a5-4836-a5a9-32471cb9129d.svg",
-    iconAlt: "",
+    Icon: getAdminPageIcon("Member Details"),
   },
   {
     id: "176",
     path: "/admin/companies",
     label: "Company Details",
-    icon: "/assets/816499ab-12e8-4813-b3bf-da342dce890f.svg",
-    iconAlt: "",
-  },
-  {
-    id: "179",
-    path: "/admin/settings",
-    label: "System Settings",
-    icon: "/assets/f30e802f-93a5-4836-a5a9-32471cb9129d.svg",
-    iconAlt: "",
+    Icon: getAdminPageIcon("Company Details"),
   },
 ];
 
@@ -940,17 +902,20 @@ function Sidebar({
           </button>
           {mobileMenuOpen && (
             <nav id="pl-mobile-nav" className="pl-mobile-nav" aria-label="Navigation">
-              {navigation.map((item) => (
-                <Link
-                  key={item.path}
-                  to={toPublicRoute(item.path)}
-                  className={`pl-mobile-nav__item${isNavigationActive(item.path, route) ? " is-active" : ""}`}
-                  onClick={() => setMobileMenuOpen(false)}
-                >
-                  <img src={item.icon} alt="" width={18} height={18} aria-hidden="true" />
-                  <span>{item.label}</span>
-                </Link>
-              ))}
+              {navigation.map((item) => {
+                const Icon = item.Icon;
+                return (
+                  <Link
+                    key={item.path}
+                    to={toPublicRoute(item.path)}
+                    className={`pl-mobile-nav__item${isNavigationActive(item.path, route) ? " is-active" : ""}`}
+                    onClick={() => setMobileMenuOpen(false)}
+                  >
+                    <Icon size={18} aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
               <div className="pl-mobile-nav__divider" />
               <section className="pl-mobile-nav__theme" aria-label="Theme preference">
                 <h2>
@@ -1013,37 +978,30 @@ function Sidebar({
 
   return (
     <>
-    <aside className="sidebar pl-rail" aria-label="Admin sidebar">
+    <aside className="sidebar" aria-label="Admin sidebar">
       <Link to="/admin" className="brand pl-rail__crest" aria-label="CDNS dashboard">
         <Asset name="imgSriLankaCustomsLogo3" screen={163} alt="" />
       </Link>
       <nav className="pl-rail__nav" aria-label="Main navigation">
-        {navigation.map((item) => (
-          <Link
-            to={toPublicRoute(item.path)}
-            key={item.path}
-            className={`nav-item pl-rail__item ${isNavigationActive(item.path, route) ? "selected is-active" : ""}`}
-            aria-label={item.label}
-            aria-current={isNavigationActive(item.path, route) ? "page" : undefined}
-            onMouseEnter={(event) => showTip(event, item.label)}
-            onMouseLeave={hideTip}
-            onFocus={(event) => showTip(event, item.label)}
-            onBlur={hideTip}
-            onClick={hideTip}
-          >
-            <img
-              className="nav-icon"
-              src={item.icon}
-              alt={item.iconAlt}
-              width={20}
-              height={20}
-              loading="lazy"
-              decoding="async"
-              aria-hidden="true"
-              data-nav-icon
-            />
-          </Link>
-        ))}
+        {navigation.map((item) => {
+          const Icon = item.Icon;
+          return (
+            <Link
+              to={toPublicRoute(item.path)}
+              key={item.path}
+              className={`nav-item pl-rail__item ${isNavigationActive(item.path, route) ? "selected is-active" : ""}`}
+              aria-label={item.label}
+              aria-current={isNavigationActive(item.path, route) ? "page" : undefined}
+              onMouseEnter={(event) => showTip(event, item.label)}
+              onMouseLeave={hideTip}
+              onFocus={(event) => showTip(event, item.label)}
+              onBlur={hideTip}
+              onClick={hideTip}
+            >
+              <Icon className="nav-icon" size={20} aria-hidden="true" />
+            </Link>
+          );
+        })}
       </nav>
       <div className="sidebar-utilities">
         <div className="pl-rail__theme-wrap" ref={themeMenuRef}>
@@ -3017,102 +2975,96 @@ function ResourcePage({
           </section>
         )
       ) : isEmployeesPage ? (
-        <div
-          className="employee-table-wrap card"
-          role="region"
-          aria-label="Employee records"
-          tabIndex={0}
-        >
-          <table className="employee-table">
-            <thead>
-              <tr>
-                <th scope="col">First name</th>
-                <th scope="col">Last name</th>
-                <th scope="col">Directorate</th>
-                <th scope="col">Email address</th>
-                <th scope="col">Employee code</th>
-                <th scope="col">Status</th>
-                <th scope="col">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleRows.map((row) => {
-                const status = String(row.status ?? "No account");
-                const statusClass =
-                  status === "Active"
-                    ? "active"
-                    : status === "Suspended"
-                      ? "suspended"
-                      : status === "No account"
-                        ? "no-account"
-                        : "pending";
-                return (
-                  <tr key={row.id}>
-                    <td>{displayValue(row.firstName, "firstName")}</td>
-                    <td>{displayValue(row.lastName, "lastName")}</td>
-                    <td>{displayValue(row.department, "department")}</td>
-                    <td>{displayValue(row.email, "email")}</td>
-                    <td>{displayValue(row.code, "code")}</td>
-                    <td>
-                      <span className={`employee-status ${statusClass}`}>
-                        {status}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="employee-table-actions">
-                        {canEdit && (
-                          <Button
-                            tone="blue"
-                            onClick={() => {
-                              navigate(
-                                toPublicRoute(
-                                  `${baseRoute}/edit/${encodeURIComponent(String(row.id))}`,
-                                ),
-                              );
-                            }}
-                          >
-                            Edit
-                          </Button>
-                        )}
-                        {canManage && row.hasAccount === true && (
-                          <Button
-                            className="employee-reset-button"
-                            onClick={() => {
-                              setResetPassword("");
-                              setResetPasswordError("");
-                              setPasswordResetTarget(row);
-                            }}
-                          >
-                            Reset Password
-                          </Button>
-                        )}
-                        {canManage && row.hasAccount === true && (
-                          <Button
-                            tone="amber"
-                            onClick={() => {
-                              setActionReason("");
-                              setActionError("");
-                              setPendingAction({ row, kind: "toggle" });
-                            }}
-                          >
-                            {row.active ? "Suspend" : "Activate"}
-                          </Button>
-                        )}
-                        {canDelete && (
-                          <Button
-                            tone="danger"
-                            onClick={() => setConfirming(row)}
-                          >
-                            Delete
-                          </Button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <div className="employee-list" role="list" aria-label="Employee records">
+          {visibleRows.map((row) => {
+            const status = String(row.status ?? "No account");
+            const statusClass =
+              status === "Active"
+                ? "active"
+                : status === "Suspended"
+                  ? "suspended"
+                  : status === "No account"
+                    ? "no-account"
+                    : "pending";
+            return (
+              <article className="record-card" role="listitem" key={row.id}>
+                <div className="record-top employee-top">
+                  <div className="employee-names">
+                    <Detail label="FIRST NAME">
+                      <strong>{displayValue(row.firstName, "firstName")}</strong>
+                    </Detail>
+                    <Detail label="LAST NAME">
+                      <strong>{displayValue(row.lastName, "lastName")}</strong>
+                    </Detail>
+                  </div>
+                  <div className="record-actions">
+                    {canEdit && (
+                      <Button
+                        tone="blue"
+                        onClick={() => {
+                          navigate(
+                            toPublicRoute(
+                              `${baseRoute}/edit/${encodeURIComponent(String(row.id))}`,
+                            ),
+                          );
+                        }}
+                      >
+                        Edit
+                      </Button>
+                    )}
+                    {canManage && row.hasAccount === true && (
+                      <Button
+                        className="employee-reset-button"
+                        onClick={() => {
+                          setResetPassword("");
+                          setResetPasswordError("");
+                          setPasswordResetTarget(row);
+                        }}
+                      >
+                        Reset Password
+                      </Button>
+                    )}
+                    {canManage && row.hasAccount === true && (
+                      <Button
+                        tone="amber"
+                        onClick={() => {
+                          setActionReason("");
+                          setActionError("");
+                          setPendingAction({ row, kind: "toggle" });
+                        }}
+                      >
+                        {row.active ? "Suspend" : "Activate"}
+                      </Button>
+                    )}
+                    {canDelete && (
+                      <Button
+                        tone="danger"
+                        onClick={() => setConfirming(row)}
+                      >
+                        Delete
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                <div className="record-details">
+                  <Detail label="DIRECTORATE">
+                    <strong>{displayValue(row.department, "department")}</strong>
+                  </Detail>
+                  <Detail label="EMAIL ADDRESS">
+                    <strong>{displayValue(row.email, "email")}</strong>
+                  </Detail>
+                  <Detail label="EMPLOYEE CODE">
+                    <strong>{displayValue(row.code, "code")}</strong>
+                  </Detail>
+                  <Detail label="STATUS">
+                    <span className={`employee-status ${statusClass}`}>
+                      {status}
+                    </span>
+                  </Detail>
+                </div>
+              </article>
+            );
+          })}
         </div>
       ) : isOfficeCodesPage ? (
         <div

@@ -5,6 +5,7 @@ using System.Net;
 using System.Security.Claims;
 using Cdns.Api.Authorization;
 using Cdns.Domain.Entities.AdminPortal;
+using Cdns.Domain.Entities.Company;
 using Cdns.Domain.Entities.CompanySubscriptionManagement;
 using Cdns.Domain.Entities.CusdecTables;
 using Cdns.Domain.Entities.MemberLoginTables;

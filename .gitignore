@@ -4,6 +4,9 @@ appsettings.*.json
 !appsettings.*.example.json
 *.user
 
+# appsettings.Development.json — contains real local connection strings, never commit
+**/appsettings.Development.json
+
 ## ── .NET ──────────────────────────────────────────────────────────────────────
 # Build outputs
 [Bb]in/
@@ -59,3 +62,6 @@ Thumbs.db
 ## ── Misc ──────────────────────────────────────────────────────────────────────
 *.bak
 *.orig
+
+## ── Uploaded files (profile images, etc.) — server storage, never committed ──
+backend/src/Cdns.Api/uploads/

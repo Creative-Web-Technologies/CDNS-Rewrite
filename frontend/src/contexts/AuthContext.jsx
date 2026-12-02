@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   apiGet,
+  apiPost,
   clearAuthToken,
   getAuthToken,
   setUnauthorizedHandler,
@@ -8,7 +9,7 @@ import {
 import { AuthContext } from './AuthContext.js';
 
 export function AuthProvider({ children }) {
-  // The API returns { id, email, roles } for the authenticated admin.
+  // user = { userName, firstName, lastName, memberType, portal, hasProfileImage } | null
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -20,13 +21,9 @@ export function AuthProvider({ children }) {
   }, []);
 
   const refreshUser = useCallback(async () => {
-    if (!getAuthToken()) {
-      setUser(null);
-      return null;
-    }
-
     try {
-      const data = await apiGet('/api/auth/me');
+      const endpoint = getAuthToken() ? '/api/admin/auth/me' : '/api/auth/me';
+      const data = await apiGet(endpoint);
       setUser(data);
       return data;
     } catch {
@@ -40,6 +37,7 @@ export function AuthProvider({ children }) {
   }, [refreshUser]);
 
   const logout = useCallback(async () => {
+    try { await apiPost('/api/auth/logout', {}); } catch { /* best-effort */ }
     clearAuthToken();
     setUser(null);
   }, []);

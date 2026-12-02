@@ -15,7 +15,7 @@ using Microsoft.IdentityModel.Tokens;
 namespace Cdns.Api.Controllers;
 
 [ApiController]
-[Route("api/auth")]
+[Route("api/admin/auth")]
 public sealed class AuthController(
     CdnsDbContext db,
     IPasswordHasher passwordHasher,
@@ -34,14 +34,13 @@ public sealed class AuthController(
             return BadRequest(new { message = "Human verification failed." });
         }
 
-        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
+        var normalizedUserName = request.UserName.Trim().ToLowerInvariant();
         var matchingUsers = await db.User
             .Include(candidate => candidate.Employee)
-            .Where(candidate => candidate.Employee.Email != null
-                && candidate.Employee.Email.ToLower() == normalizedEmail)
+            .Where(candidate => candidate.UserName.ToLower() == normalizedUserName)
             .OrderBy(candidate => candidate.EmployeeId)
             .Take(2)
-            .ToListAsync();
+            .ToListAsync(ct);
         var user = matchingUsers.Count == 1 ? matchingUsers[0] : null;
 
         if (user?.Password is null
@@ -83,7 +82,7 @@ public sealed class AuthController(
         var claims = new List<Claim>
         {
             new("sub", user.EmployeeId.ToString()),
-            new("email", user.Employee.Email!)
+            new("email", user.Employee.Email ?? user.UserName)
         };
         claims.AddRange(roles.Select(role => new Claim("role", role)));
 
@@ -107,6 +106,8 @@ public sealed class AuthController(
         {
             id = User.FindFirstValue("sub"),
             email = User.FindFirstValue("email"),
+            userName = User.FindFirstValue("email"),
+            portal = "Admin",
             roles = User.FindAll("role").Select(claim => claim.Value).ToArray()
         });
     }
@@ -121,8 +122,8 @@ public sealed class LoginRequest
 {
     [Required]
     [EmailAddress]
-    [StringLength(100)]
-    public string Email { get; init; } = string.Empty;
+    [StringLength(200)]
+    public string UserName { get; init; } = string.Empty;
 
     [Required]
     public string Password { get; init; } = string.Empty;

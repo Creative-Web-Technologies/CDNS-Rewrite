@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { Button, Field, PageTitle } from "../../components";
 import { apiGet, apiMutation } from "../../lib/api.js";
+import { getAdminPageIcon } from "./adminNavigationIcons";
 
 type PermissionFunction = {
   functionIds: number[];
@@ -41,31 +42,6 @@ type GroupAccessResponse = {
   groups: AccessGroup[];
   modules: AccessModule[];
 };
-
-const sidebarIconByPage: Record<string, string> = {
-  home: "/assets/a6ed2441-b2cd-433d-a6cc-f57a7cea9c20.svg",
-  "ready to process": "/assets/cf9a0ea1-92c5-4ec8-a31a-40d1a3b6da63.svg",
-  "ready to process setting": "/assets/72c024a6-ae3e-4bdc-8686-eee2a4eb1906.svg",
-  directorate: "/assets/7cb3928f-a938-404b-b529-4b9a2dbcded7.svg",
-  employee: "/assets/37d106c9-436d-4445-a243-68bea6868c48.svg",
-  "office code": "/assets/395468bd-8b2d-4668-8d13-3c766dff2e46.svg",
-  subscription: "/assets/2ba02f2e-0424-4057-b52e-1535082a4e2e.svg",
-  "security group": "/assets/4d4b1888-fec9-4e8f-bf43-692ee374a1a9.svg",
-  "user group mapping": "/assets/ab9ea131-c8b8-41b2-8fc3-d2d0d91234e7.svg",
-  "group access": "/assets/6581676d-d014-46e5-a473-15b5de7ced7c.svg",
-  "member login details": "/assets/bac203d0-ece7-4c71-9804-0fe13bcd1806.svg",
-  "subscription details": "/assets/816499ab-12e8-4813-b3bf-da342dce890f.svg",
-  "disclaimed cusdecs": "/assets/816499ab-12e8-4813-b3bf-da342dce890f.svg",
-  "company details": "/assets/ab9ea131-c8b8-41b2-8fc3-d2d0d91234e7.svg",
-  "member details": "/assets/ab9ea131-c8b8-41b2-8fc3-d2d0d91234e7.svg",
-};
-
-function getSidebarIcon(pageName: string): string {
-  return (
-    sidebarIconByPage[pageName.trim().toLocaleLowerCase()] ??
-    "/assets/816499ab-12e8-4813-b3bf-da342dce890f.svg"
-  );
-}
 
 function isGroupAccessResponse(value: unknown): value is GroupAccessResponse {
   if (!value || typeof value !== "object") return false;
@@ -513,6 +489,7 @@ export default function GroupAccessControlPage({
                               <div className="gac-tree__children">
                                 {menu.items.map((item) => {
                                   const pagePermissionIds = itemIds(item);
+                                  const PageIcon = getAdminPageIcon(item.name);
                                   const pageChosen = pagePermissionIds.filter((id) =>
                                     selectedIds.includes(id),
                                   ).length;
@@ -538,12 +515,7 @@ export default function GroupAccessControlPage({
                                           onChange={() => updateSelection(pagePermissionIds)}
                                         />
                                         <span className="gac-tree__kind gac-tree__kind--page" aria-hidden="true">
-                                          <img
-                                            src={getSidebarIcon(item.name)}
-                                            alt=""
-                                            width={18}
-                                            height={18}
-                                          />
+                                          <PageIcon size={18} />
                                         </span>
                                         <span className="gac-tree__name">{item.name}</span>
                                         <span className="gac-tree__count">
@@ -576,12 +548,7 @@ export default function GroupAccessControlPage({
                                               }
                                             />
                                             <span className="gac-tree__kind gac-tree__kind--action" aria-hidden="true">
-                                              <img
-                                                src={getSidebarIcon(item.name)}
-                                                alt=""
-                                                width={18}
-                                                height={18}
-                                              />
+                                              <PageIcon size={18} />
                                             </span>
                                             <span className="gac-tree__name">
                                               {permission.name}

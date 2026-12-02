@@ -1,59 +1,59 @@
+using Cdns.Api.Authentication;
+using Cdns.Api.Configuration;
+using Cdns.Api.Endpoints.Auth;
+using Cdns.Api.Endpoints.Dev;
+using Cdns.Api.Filters;
+using Cdns.Api.Middleware;
+using Cdns.Application.Interfaces;
 using Cdns.Infrastructure;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Persistence.Seed;
 using Cdns.Infrastructure.Security;
-using Cdns.Application.Security;
-using Cdns.Api.Configuration;
-using Cdns.Api.Middleware;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
-var jwtSettings = JwtSettings.FromConfiguration(builder.Configuration);
 
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
-builder.Services.AddControllersWithViews();
-builder.Services.Configure<ApiBehaviorOptions>(options =>
-{
-    options.InvalidModelStateResponseFactory = context =>
-    {
-        var errors = context.ModelState
-            .Where(entry => entry.Value?.Errors.Count > 0)
-            .ToDictionary(
-                entry => entry.Key,
-                entry => entry.Value!.Errors.Select(error => error.ErrorMessage).ToArray());
-        return new BadRequestObjectResult(new
-        {
-            success = false,
-            message = "One or more validation errors occurred.",
-            errors
-        });
-    };
-});
-builder.Services.AddAntiforgery(options =>
-{
-    options.HeaderName = "X-CSRF-TOKEN";
-    options.Cookie.Name = "cdns.csrf";
-    options.Cookie.HttpOnly = true;
-    options.Cookie.SameSite = SameSiteMode.Strict;
-});
-builder.Services.AddInfrastructure(builder.Configuration);
-builder.Services.AddHttpClient<ICloudflareTurnstileVerifier, CloudflareTurnstileVerifier>();
-builder.Services.AddSingleton(jwtSettings);
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentUser, CurrentUser>();
+builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<LoginAttemptTracker>();
+builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
+var jwtSettings = JwtSettings.FromConfiguration(builder.Configuration);
+builder.Services.AddSingleton(jwtSettings);
+
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("Frontend", policy =>
+    options.AddPolicy("AllowVite", policy =>
+    {
         policy.WithOrigins("http://localhost:5173")
               .AllowAnyHeader()
               .AllowAnyMethod()
-              .AllowCredentials());
+              .AllowCredentials();
+    });
 });
-builder.Services
-    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+
+builder.Services.AddAuthentication(options =>
+    {
+        options.DefaultAuthenticateScheme = "MemberOrAdmin";
+        options.DefaultChallengeScheme = "MemberOrAdmin";
+    })
+    .AddPolicyScheme("MemberOrAdmin", "Member cookie or Admin bearer token", options =>
+    {
+        options.ForwardDefaultSelector = context =>
+            context.Request.Headers.Authorization.ToString().StartsWith(
+                "Bearer ",
+                StringComparison.OrdinalIgnoreCase)
+                ? JwtBearerDefaults.AuthenticationScheme
+                : SessionCookieAuthHandler.SchemeName;
+    })
+    .AddScheme<AuthenticationSchemeOptions, SessionCookieAuthHandler>(
+        SessionCookieAuthHandler.SchemeName, _ => { })
     .AddJwtBearer(options =>
     {
         options.MapInboundClaims = false;
@@ -66,19 +66,106 @@ builder.Services
             ValidateIssuerSigningKey = true,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.Secret)),
             ValidateLifetime = true,
-            RoleClaimType = "role",
-            NameClaimType = "email"
+            ClockSkew = TimeSpan.FromSeconds(30),
+            NameClaimType = "email",
+            RoleClaimType = "role"
         };
     });
-builder.Services.AddAuthorization();
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("MemberOnly", p => p.RequireClaim("MemberType", "Member"));
+    options.AddPolicy("MasterOnly", p => p.RequireClaim("MemberType", "CompanyMasterMember"));
+    // Shared CusDec page: either role. The service applies the role-specific
+    // ownership scope; this policy only requires an authenticated member of a known type.
+    options.AddPolicy("MemberOrMaster", p => p.RequireClaim("MemberType", "Member", "CompanyMasterMember"));
+});
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "X-CSRF-TOKEN";
+    options.Cookie.Name = "cdns.csrf";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+});
+builder.Services.AddControllers(options =>
+    options.Filters.Add<NullCharacterQueryStringFilter>());
+
+// Fail fast if required secrets are absent — a missing secret means every subscription endpoint returns 500.
+if (string.IsNullOrWhiteSpace(builder.Configuration["Cdns:MemberSubscriptionSecret"]))
+    throw new InvalidOperationException(
+        "Configuration key 'Cdns:MemberSubscriptionSecret' is required. " +
+        "Add it to appsettings.Development.json locally (see appsettings.Development.example.json) " +
+        "or supply it as the 'Cdns__MemberSubscriptionSecret' environment variable in staging/production.");
 
 var app = builder.Build();
 
-app.Logger.LogInformation(
-    "Configuration loaded for {Environment}; JwtIssuer={JwtIssuer}; MemberSubscriptionSecretConfigured={SecretConfigured}",
-    app.Environment.EnvironmentName,
-    app.Configuration["Jwt:Issuer"],
-    !string.IsNullOrWhiteSpace(app.Configuration["Cdns:MemberSubscriptionSecret"]));
+// Fail fast if profile image storage can't be used — a bad path means every
+// photo upload fails at runtime. Resolve a relative path against the content
+// root (matching FileSystemProfileImageStorage), ensure the folder exists, and
+// prove it is writable with a probe file. In production this must point at a
+// persistent volume (see README / appsettings.Development.example.json).
+{
+    var configuredPath = app.Configuration["Cdns:Storage:ProfileImagesPath"];
+    if (string.IsNullOrWhiteSpace(configuredPath))
+        configuredPath = "uploads/profile-images";
+
+    var resolvedPath = Path.IsPathRooted(configuredPath)
+        ? configuredPath
+        : Path.Combine(app.Environment.ContentRootPath, configuredPath);
+
+    try
+    {
+        Directory.CreateDirectory(resolvedPath);
+        var probe = Path.Combine(resolvedPath, $".write-test-{Guid.NewGuid():N}");
+        await File.WriteAllTextAsync(probe, string.Empty);
+        File.Delete(probe);
+        app.Logger.LogInformation("Profile image storage is ready at {ResolvedPath}", resolvedPath);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogCritical(ex,
+            "Profile image storage path '{ConfiguredPath}' (resolved to '{ResolvedPath}') is not usable. " +
+            "Set 'Cdns:Storage:ProfileImagesPath' to a writable folder — a persistent volume in production.",
+            configuredPath, resolvedPath);
+        throw new InvalidOperationException(
+            $"Profile image storage path is not writable: {resolvedPath}", ex);
+    }
+}
+
+// ForwardedHeaders — must run before all middleware that reads IsHttps / RemoteIpAddress.
+// Development: keep loopback defaults only (safe locally).
+// Other environments: replace defaults with explicitly configured IPs / CIDRs from appsettings:
+//   Proxy:KnownProxies  — array of IP address strings
+//   Proxy:KnownNetworks — array of CIDR strings (e.g. "10.0.0.0/8")
+var fwdOptions = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+};
+
+if (!app.Environment.IsDevelopment())
+{
+    fwdOptions.KnownProxies.Clear();
+    fwdOptions.KnownIPNetworks.Clear();
+
+    foreach (var proxy in app.Configuration.GetSection("Proxy:KnownProxies").Get<string[]>() ?? [])
+        if (System.Net.IPAddress.TryParse(proxy, out var ip))
+            fwdOptions.KnownProxies.Add(ip);
+
+    foreach (var cidr in app.Configuration.GetSection("Proxy:KnownNetworks").Get<string[]>() ?? [])
+        if (System.Net.IPNetwork.TryParse(cidr, out var network))
+            fwdOptions.KnownIPNetworks.Add(network);
+}
+
+app.UseForwardedHeaders(fwdOptions);
+
+app.UseCors("AllowVite");
+
+app.UseRouting();
+app.UseMiddleware<FailedLoginRateLimitMiddleware>();
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapControllers();
 
 if (app.Environment.IsDevelopment())
 {
@@ -86,21 +173,18 @@ if (app.Environment.IsDevelopment())
     var db = scope.ServiceProvider.GetRequiredService<CdnsDbContext>();
     var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
     await AuthSeedData.SeedAsync(db, hasher);
+    await MemberPortalSeedData.SeedAsync(db);
 
     app.MapOpenApi();
+
+    // Development-only maintenance endpoints (e.g. subscription key backfill).
+    // Not registered at all outside Development.
+    app.MapDevSubscriptionEndpoints();
 }
 
-if (!app.Environment.IsDevelopment())
-{
-    app.UseHttpsRedirection();
-}
+app.UseHttpsRedirection();
 
-app.UseCors("Frontend");
-app.UseMiddleware<FailedLoginRateLimitMiddleware>();
-app.UseAuthentication();
-app.UseAuthorization();
-
-app.MapControllers();
 app.MapHealthChecks("/health");
+app.MapAuthEndpoints();
 
 app.Run();

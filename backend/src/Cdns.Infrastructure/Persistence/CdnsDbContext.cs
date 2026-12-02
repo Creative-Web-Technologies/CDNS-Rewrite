@@ -50,16 +50,19 @@ public class CdnsDbContext : DbContext
 
     //Cusdec Tables
     public DbSet<CusDecStatusMapping> CusDecStatusMappings => Set<CusDecStatusMapping>();
+    public DbSet<ContainerStatusMapping> ContainerStatusMappings => Set<ContainerStatusMapping>();
     public DbSet<CusDec> CusDecs => Set<CusDec>();
     public DbSet<CusDecContainer> CusDecContainers => Set<CusDecContainer>();
     public DbSet<CusDecContainerStatus> CusDecContainerStatuses => Set<CusDecContainerStatus>(); 
     public DbSet<CusDecItem> CusDecItems => Set<CusDecItem>();
     public DbSet<CusDecStatus> CusDecStatuses => Set<CusDecStatus>();
+    public DbSet<CusDecInspectStatus> CusDecInspectStatuses => Set<CusDecInspectStatus>();
     public DbSet<CusDecInspection> CusDecInspections => Set<CusDecInspection>();
     public DbSet<CusDecTax> CusDecTaxes => Set<CusDecTax>();
     public DbSet<CusDecReadyToProcessSetting> CusDecReadyToProcessSettings => Set<CusDecReadyToProcessSetting>();
     public DbSet<ReadyToProcessConsignee> ReadyToProcessConsignees => Set<ReadyToProcessConsignee>();
     public DbSet<CusDecInspectionMapping> CusDecInspectionMappings => Set<CusDecInspectionMapping>();
+    public DbSet<CusDecInspectionSectionTab> CusDecInspectionSectionTabs => Set<CusDecInspectionSectionTab>();
     public DbSet<CusDecInspectionSectionTabStatusMapping> CusDecInspectionSectionTabStatusMappings => Set<CusDecInspectionSectionTabStatusMapping>();
     public DbSet<CusDecPaymentSummary> CusDecPaymentSummaries => Set<CusDecPaymentSummary>();
     

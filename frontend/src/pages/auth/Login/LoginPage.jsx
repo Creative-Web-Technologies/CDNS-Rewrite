@@ -3,10 +3,10 @@ import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { AlertCircle, ArrowRight, Eye, EyeOff, Info, Lock, ArrowLeft, WifiOff } from 'lucide-react';
 import AuthShell, { AuthLogoRow } from '../AuthShell';
-import TurnstileWidget from '../TurnstileWidget';
 import { apiPost, clearAuthToken, setAuthToken } from '../../../lib/api';
 import { useAuth } from '../../../contexts/useAuth';
 import { checkPassword } from '../../../utils/passwordPolicy';
+import TurnstileWidget from '../TurnstileWidget';
 import shipSvg from '../../../assets/svg/ship.svg';
 import './LoginPage.css';
 
@@ -66,11 +66,11 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
+  // 'invalid' | 'locked' | 'network' | 'verification' | 'empty-username' | 'empty-password' | null
+  const [loginError, setLoginError] = useState(null);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileError, setTurnstileError] = useState('');
   const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0);
-  // 'invalid' | 'locked' | 'network' | 'empty-username' | 'empty-password' | null
-  const [loginError, setLoginError] = useState(null);
 
   const [forgotUsername, setForgotUsername] = useState('');
   const [forgotLoading, setForgotLoading] = useState(false);
@@ -83,6 +83,7 @@ export default function LoginPage() {
   const [resetOtpError, setResetOtpError] = useState(null);
   const [resetPwError, setResetPwError] = useState(null);
 
+  // Store timer IDs so they can be cleared on unmount (#27)
   const timerRefs = useRef([]);
   useEffect(() => {
     const timers = timerRefs.current;
@@ -95,13 +96,21 @@ export default function LoginPage() {
     return id;
   }
 
+  function resetTurnstile() {
+    setTurnstileToken('');
+    setTurnstileError('');
+    setTurnstileWidgetKey(key => key + 1);
+  }
+
   function goToForgot() {
+    resetTurnstile();
     setForgotUsername(username);
     setForgotError(null);
     setView('forgot');
   }
 
   function goToLogin() {
+    resetTurnstile();
     setLoginError(null);
     setResetOtp('');
     setResetPassword('');
@@ -114,44 +123,59 @@ export default function LoginPage() {
   async function handleLogin(e) {
     e.preventDefault();
 
-    // B1 — empty-field validation before hitting the API
     if (!username.trim()) { setLoginError('empty-username'); return; }
     if (!password.trim()) { setLoginError('empty-password'); return; }
-    if (!turnstileToken) { setLoginError('verification'); return; }
 
     setLoginLoading(true);
     setLoginError(null);
-    clearAuthToken();
 
+    // Anti-flash: only show the overlay if the round-trip takes longer than 300 ms
     const loaderTimer = scheduleTimeout(() => setShowLoader(true), 300);
 
     try {
-      const data = await apiPost('/api/auth/login', {
-        email: username.trim(),
-        password,
-        turnstileToken,
-      });
+      let data;
+      try {
+        data = await apiPost('/api/auth/login', { userName: username, password });
+      } catch (err) {
+        if (err.status !== 401 || err.code !== 'InvalidCredentials') throw err;
+        if (!turnstileToken) {
+          setLoginError('verification');
+          return;
+        }
+        try {
+          data = await apiPost('/api/admin/auth/login', {
+            userName: username.trim(),
+            password,
+            turnstileToken,
+          });
+        } finally {
+          resetTurnstile();
+        }
+        setAuthToken(data.token);
+      }
 
       if (data?.type === 'masterActivationRequired') {
         navigate(`/master-activation?token=${data.activationToken}`);
         return;
       }
 
-      setAuthToken(data.token);
+      const u = await refreshUser();
 
-      const user = await refreshUser();
-      if (!user) {
+      if (!u) {
+        clearAuthToken();
         setLoginError('network');
         return;
       }
 
-      navigate('/admin');
+      navigate(`/${u.portal.toLowerCase()}/dashboard`);
 
     } catch (err) {
-      if (err.status === 400 && err.message === 'Human verification failed.') {
-        setLoginError('verification');
-      } else if (!err.status || err.status >= 500) {
+      if (!err.status || err.status >= 500) {
         setLoginError('network');
+      } else if (err.status === 400) {
+        setTurnstileError('Security verification failed. Please complete it again.');
+        setTurnstileToken('');
+        setLoginError('verification');
       } else if (err.code === 'AccountLocked') {
         setPassword('');
         setLoginError('locked');
@@ -163,8 +187,6 @@ export default function LoginPage() {
       clearTimeout(loaderTimer);
       setShowLoader(false);
       setLoginLoading(false);
-      setTurnstileToken('');
-      setTurnstileWidgetKey(key => key + 1);
     }
   }
 
@@ -242,12 +264,12 @@ export default function LoginPage() {
       <Rise delay={0}><AuthLogoRow /></Rise>
       <div className="auth-left-copy">
         <Rise delay={0.08}>
-          <h1>Sri Lanka Customs Administration Portal</h1>
+          <h1>Every declaration, from ship to gate.</h1>
         </Rise>
         <Rise delay={0.16}>
           <p>
-            Manage declarations, member services, and operational workflows
-            across the Customs network.
+            The Customer Document Notification System keeps your company up to
+            date on every CusDec and container as it moves through Customs.
           </p>
         </Rise>
       </div>
@@ -264,7 +286,7 @@ export default function LoginPage() {
           <Rise delay={0}>
             <div className="auth-heading-block">
               <h2>Sign in to CDNS</h2>
-              <p>Sign in with your authorized Customs administrator credentials.</p>
+              <p>Use the username and password for your Member, Master, or Admin account.</p>
             </div>
           </Rise>
 
@@ -301,10 +323,10 @@ export default function LoginPage() {
           {loginError === 'verification' && (
             <Rise delay={0}>
               <Banner
-                variant="error"
-                icon={<AlertCircle size={20} color="#7A1C14" />}
-                title="Security verification required"
-                body={turnstileError || 'Complete the security check and try again.'}
+                variant="warning"
+                icon={<Info size={20} color="#6B3D06" />}
+                title="Complete security verification"
+                body="Admin accounts require the security check below."
               />
             </Rise>
           )}
@@ -363,37 +385,51 @@ export default function LoginPage() {
               </div>
             </Rise>
 
-            <Rise delay={0.16}>
-              <TurnstileWidget
-                key={turnstileWidgetKey}
-                onToken={token => {
-                  setTurnstileToken(token);
-                  if (token) {
-                    setTurnstileError('');
-                    setLoginError(null);
-                  }
-                }}
-                onError={message => {
-                  setTurnstileError(message);
-                  setLoginError('verification');
-                }}
-              />
-            </Rise>
-
             <Rise delay={0.18}>
               {/* Sign in → (arrow to the RIGHT of label) */}
-              <button
-                type="submit"
-                className="auth-btn"
-                disabled={loginLoading}
-                aria-busy={loginLoading}
-              >
+              <button type="submit" className="auth-btn" disabled={loginLoading}>
                 {loginLoading ? <span className="auth-btn-spinner" /> : null}
                 {loginLoading ? 'Signing in…' : 'Sign in'}
                 {!loginLoading && <ArrowRight size={18} />}
               </button>
             </Rise>
           </form>
+
+          <div>
+            <TurnstileWidget
+              key={turnstileWidgetKey}
+              onToken={token => {
+                setTurnstileToken(token);
+                setTurnstileError('');
+              }}
+              onError={setTurnstileError}
+            />
+            <p className="auth-field-hint">
+              Admin accounts need this security check; Member and Master sign-in does not.
+            </p>
+            {turnstileError && (
+              <p className="auth-field-error" role="alert">{turnstileError}</p>
+            )}
+          </div>
+
+          <Rise delay={0.24}>
+            <div className="auth-info-card">
+              <Info size={20} color="var(--auth-primary)" />
+              <span>
+                Signing in as a company Master for the first time? Use your eReg password
+                to activate the account.
+              </span>
+            </div>
+          </Rise>
+
+          <Rise delay={0.30}>
+            <p className="login-signup-link">
+              New to CDNS?{' '}
+              <Link to="/signup" className="auth-link-btn" style={{ display: 'inline' }}>
+                Create an account
+              </Link>
+            </p>
+          </Rise>
         </div>
       )}
 

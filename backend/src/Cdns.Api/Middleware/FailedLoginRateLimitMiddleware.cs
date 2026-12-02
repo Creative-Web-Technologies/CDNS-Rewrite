@@ -6,7 +6,7 @@ public sealed class FailedLoginRateLimitMiddleware(RequestDelegate next)
     {
         var requestPath = context.Request.Path.Value?.TrimEnd('/');
         if (HttpMethods.IsPost(context.Request.Method)
-            && string.Equals(requestPath, "/api/auth/login", StringComparison.OrdinalIgnoreCase))
+            && string.Equals(requestPath, "/api/admin/auth/login", StringComparison.OrdinalIgnoreCase))
         {
             var ipAddress = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
             if (tracker.IsLimited(ipAddress))

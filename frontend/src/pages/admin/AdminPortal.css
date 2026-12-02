@@ -330,12 +330,11 @@
   background: transparent;
 }
 
-.gac-tree__kind--page img,
-.gac-tree__kind--action img {
+.gac-tree__kind--page svg,
+.gac-tree__kind--action svg {
   display: block;
   width: 18px;
   height: 18px;
-  object-fit: contain;
 }
 
 .gac-tree__fa-icon {
@@ -599,32 +598,22 @@
 
 .workspace-header > .workspace-header-create-button {
   min-height: 28px;
-  margin-top: 6px;
+  margin-top: 0;
   padding: 6px 12px;
   border-radius: 6px;
   font-size: 11px;
 }
 
-@media (max-width: 480px) {
-  .workspace-header > .workspace-header-create-button {
-    margin-top: 0;
-  }
-}
-
-.workspace[data-route^="/subscriptions"] .workspace-header {
+.workspace:is(
+  [data-route^="/processing-settings"],
+  [data-route^="/directorates"],
+  [data-route^="/employees"],
+  [data-route^="/office-codes"],
+  [data-route^="/subscriptions"],
+  [data-route^="/security-groups"]
+) .workspace-header {
   align-items: center;
-}
-
-.workspace[data-route^="/subscriptions"] .workspace-header-create-button {
-  margin-top: 0;
-}
-
-.workspace[data-route^="/security-groups"] .workspace-header {
-  align-items: center;
-}
-
-.workspace[data-route^="/security-groups"] .workspace-header-create-button {
-  margin-top: 0;
+  min-height: 74px;
 }
 
 .directorate-record-list {
@@ -1132,10 +1121,6 @@
   color: #fff;
 }
 
-.sidebar .nav-item.selected > .nav-icon {
-  filter: brightness(0) invert(1);
-}
-
 .admin-record-list {
   margin-top: 20px;
   gap: 14px;
@@ -1465,6 +1450,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+:root[data-theme="light"] {
+  --text-h: var(--ink);
+}
+
 :root[data-theme="dark"] {
   color-scheme: dark;
   color: #e2e8f0;
@@ -1475,6 +1464,7 @@
   --ink: #e2e8f0;
   --muted: #94a3b8;
   --primary-soft: #1e293b;
+  --text-h: #e2e8f0;
 }
 
 :root[data-theme="dark"] body,

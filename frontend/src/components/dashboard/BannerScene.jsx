@@ -55,12 +55,11 @@ export default function BannerScene() {
   const [tabVisible, setTabVisible] = useState(true);
 
   useEffect(() => {
-    const banner = ref.current?.closest('.dash-banner, .cdns-hero-card, .command-center');
+    const banner = ref.current?.closest('.dash-banner');
     if (!banner) return undefined;
-    const fullModeMinWidth = banner.classList.contains('command-center') ? 720 : 1000;
     const ro = new ResizeObserver(([entry]) => {
       const w = entry.contentRect.width;
-      setMode(w < 640 ? 'sea' : w < fullModeMinWidth ? 'compact' : 'full');
+      setMode(w < 640 ? 'sea' : w < 1000 ? 'compact' : 'full');
     });
     ro.observe(banner);
     return () => ro.disconnect();
@@ -163,7 +162,7 @@ export default function BannerScene() {
             >
               {/*
                * Ship art from ship.svg via Ship.jsx.
-               * ship.svg space is 860×340. Scale 0.5 placed at (1830, 88).
+               * ship.svg space is 860×340. Scale 0.3 placed at (340, 122).
                */}
               <g transform={`translate(${SHIP_TX} ${SHIP_TY}) scale(0.3)`}>
                 <Ship />

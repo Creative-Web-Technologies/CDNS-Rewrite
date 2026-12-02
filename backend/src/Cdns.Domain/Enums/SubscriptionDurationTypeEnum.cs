@@ -1,8 +1,18 @@
-namespace Cdns.Domain.Enums;
+using System.ComponentModel;
+
+namespace Cdns.Domain.Entities.Company;
 
 public enum SubscriptionDurationTypeEnum
 {
-    Days = 1,
-    Months = 2,
-    Years = 3
+    [Description("Days")]
+    Days = 0,
+
+    [Description("Months")]
+    Months = 1,
+
+    [Description("Years")]
+    Years = 2,
+
+    [Description("Lifetime")]
+    Lifetime = 3
 }

@@ -1,8 +1,8 @@
 /*
  * HarbourScene — full-bleed animated harbour SVG for the auth left panel.
  *
- * The responsive viewBox keeps the harbour composition framed on each device.
- * The SVG has no sky rect so the panel's #E3F2FD shows through.
+ * viewBox 0 0 720 420. The SVG has no sky rect so the panel's #E3F2FD
+ * shows through, making the scene seamlessly full-bleed.
  *
  * Z-order (back to front):
  *   sun → clouds → gulls → wave-back → ship → dock → wave-mid → wave-fore → shimmer
@@ -10,7 +10,6 @@
  * All animation keyframes live in scene.css.
  * All SVG artwork is imported from src/assets/svg/ via the shared scene components.
  */
-import { useEffect, useState } from 'react';
 import Sun from '../../components/scene/Sun';
 import Cloud from '../../components/scene/Cloud';
 import Gulls from '../../components/scene/Gulls';
@@ -25,39 +24,11 @@ import './HarbourScene.css';
 const WAVE_MID_Y  = 293;
 const WAVE_FORE_Y = 308;
 
-function getHarbourViewBox() {
-  if (window.matchMedia('(max-width: 380px)').matches) return '0 0 900 350';
-  if (window.matchMedia('(max-width: 380px)').matches) return '0 0 840 350';
-  if (window.matchMedia('(max-width: 450px)').matches) return '0 0 760 350';
-  if (window.matchMedia('(max-width: 575px)').matches) return '0 0 720 350';
-  if (window.matchMedia('(max-width: 991.98px)').matches) return '0 0 720 320';
-  if (window.matchMedia('(max-width: 1025px)').matches) return '0 0 850 620';
-  if (window.matchMedia('(max-width: 1450px)').matches) return '0 0 880 400';
-  return '0 0 720 450';
-}
-
 export default function HarbourScene() {
-  const [viewBox, setViewBox] = useState(() =>
-    typeof window === 'undefined' ? '0 0 720 420' : getHarbourViewBox(),
-  );
-
-  useEffect(() => {
-    const tabletQuery = window.matchMedia('(max-width: 991.98px)');
-    const mobileQuery = window.matchMedia('(max-width: 575px)');
-    const updateViewBox = () => setViewBox(getHarbourViewBox());
-
-    tabletQuery.addEventListener('change', updateViewBox);
-    mobileQuery.addEventListener('change', updateViewBox);
-    return () => {
-      tabletQuery.removeEventListener('change', updateViewBox);
-      mobileQuery.removeEventListener('change', updateViewBox);
-    };
-  }, []);
-
   return (
     <svg
       aria-hidden="true"
-      viewBox={viewBox}
+      viewBox="0 0 720 420"
       preserveAspectRatio="xMidYMax slice"
       className="harbour-scene"
     >

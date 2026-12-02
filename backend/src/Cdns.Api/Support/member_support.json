@@ -1,0 +1,232 @@
+{
+  "question": "How can I help you?<br/>Please select an area where you need assistance",
+  "options": [
+    {
+      "label": "1. Login Issues",
+      "nextNode": {
+        "question": "What specific issue are you facing with login?",
+        "options": [
+          {
+            "label": "Change the Password",
+            "nextNode": {
+              "question": "If you want to change the password, click your profile icon on the top right corner. Click 'My Profile' and then click 'Change Password', Do you need more help?",
+              "options": [
+                {
+                  "label": "Yes",
+                  "nextNode": {
+                    "question":"How can I help you?<br/>Please select an area where you need assistance",
+                    "options":[
+                      {
+                        "label":"I cannot remember the Email Address I used to register. What can I do?",
+                        "response":"Click your profile icon on the top right corner and you can see your registered email address there."
+                      }
+                    ]
+                  }
+                },
+                {
+                  "label": "No, that's all I needed",
+                    "response": "Thank you for your query. If you need further assistance, feel free to ask!"
+                }
+              ]
+            }
+          },
+          {
+            "label": "Forgot Password?",
+            "response": "On the login screen, click on the 'Forgot Password?' link. Enter your registered email address to receive password reset instructions."
+          },
+            {
+            "label": "Account seems to be locked",
+            "response": "If your account is locked, please wait 20 minutes for automatic unlock or contact customer support for immediate assistance."
+            }
+          
+        ]
+      }
+    },
+    {
+      "label": "2. Subscription Management",
+      "nextNode": {
+        "question": "What do you need help with regarding subscriptions?",
+        "options": [
+          {
+            "label": "Subscription Types",
+            "nextNode": {
+              
+                "question":"",
+                "options":[
+                  {
+                    "label":"what catogery should I choose ?",
+                    "response":"If you are a importer or export under ur name then choose <b>Importer/Exporter (Consignee)</b><br/><br/>If you handle clearing or importers & exporters then choose <b> CHA Agent (Declarent)</b>"
+                  },
+                  {
+                    "label":"what package should I choose ?",
+                    "response":"this is now in evsluation period no charges"
+                  }
+                ]
+              
+            }
+          },
+          {
+            "label": "Adding Subscriptions to User Account",
+            "nextNode": {
+              "question":"Are you a Master user?",
+              "options":[
+                {
+                  "label": "Yes",
+                  "nextNode": {
+                    "question":"Do you want to asign subscription to general user ?",
+                    "options":[
+                      {
+                        "label":"Yes",
+                        "response":"<ul> <li>Navigate to the <strong>Subscription Requests</strong> page from the left-side menu.</li> <li>View all general user subscription requests under the <strong>Pending</strong> tab.</li> <li>Click the <strong>Approve</strong> button next to the subscription request.</li> <li>Select the subscription plan you want to assign to the general user.</li> <li>On the payment page, accept the terms and conditions, then click the <strong>Proceed</strong> button.</li> </ul>"
+                      },
+                      {
+                        "label":"No, asign to myself",
+                        "response":"<ul> <li>Go to the <strong>Home</strong> page or the <strong>CusDec</strong> page.</li> <li>Click the <strong>New Subscription</strong> button on the right side.</li> <li>Select the subscription you want to assign.</li> <li>On the payment page, accept the terms and conditions, then click the <strong>Proceed</strong> button.</li> </ul>"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "label": "No",
+                  "response": "<ul> <li>Go to the <strong>Home</strong> page or the <strong>Subscription Requests</strong> page.</li> <li>Click the <strong>New Request</strong> button on the right side.</li> <li>Enter the <strong>TIN number</strong> of the company for which you want to purchase a subscription, then click the <strong>Search</strong> button.</li> <li>Select the <strong>subscription type</strong> you want to view CusDecs for.</li> <li>Add a comment (optional).</li> <li>Click the <strong>Submit</strong> button.</li> <li>Once the master user approves your subscription, you will be able to view the CusDecs.</li> </ul>"
+                }
+              ]
+            }
+          },
+          {
+            "label": "Subscription Fees",
+            "response": "This is now in evsluation period no charges"
+          },
+          {
+            "label": "How to check subscription status",
+            "response": "Navigate to the subscription page to check the status of your subscription."
+          },
+          {
+            "label": "I’m only seeing Acknowledgements, why?",
+            "response": "You have purchased the Acknowledgement subscription.<br/>To view CusDec status and other details, please purchase the General subscription"
+          }
+        ]
+      }
+    },
+    {
+      "label": "3. Declaration Tracking",
+      "nextNode": {
+        "question": "What would you like to know about tracking declarations?",
+        "options": [
+          {
+            "label": "Viewing Declarations",
+            "response": "<ul> <li>Go to the <strong>CusDec</strong> page using the left-side menu.</li> <li>Select the relevant active subscription and click the <strong>View CusDec</strong> button on the subscription card.</li> </ul>"
+          },
+          {
+            "label": "Detailed Progress of a CusDec",
+            "response": "<ul> <li>Go to the <strong>CusDec</strong> page using the left-side menu.</li> <li>Select the relevant active subscription and click the <strong>View CusDec</strong> button on the subscription card.</li> <li>Open the <strong>Tracking</strong> tab to view the list of CusDecs.</li> <li>Click the <strong>Track</strong> button on the CusDec card you want to view.</li> </ul>"
+          },
+          {
+            "label": "Check container movements",
+            "response": "<ul> <li>Go to the <strong>Container</strong> page using the left-side menu.</li> <li>Select the relevant active subscription and click the <strong>View Container</strong> button on the subscription card.</li> </ul>"
+          },
+          {
+            "label": "Confirming Ownership of a CusDec",
+            "response": "<ul> <li>Go to the <strong>CusDec</strong> page using the left-side menu.</li> <li>Select the relevant active subscription and click the <strong>View CusDec</strong> button on the subscription card.</li> <li>Open the <strong>Acknowledgement</strong> tab to view the CusDecs.</li> <li>Click the <strong>Start Tracking</strong> button on the CusDec card you want to acknowledge.</li> </ul>"
+          },
+          {
+            "label": "Reporting Discrepancies",
+            "response": "<ul> <li>Go to the <strong>CusDec</strong> page using the left-side menu.</li> <li>Select the relevant active subscription and click the <strong>View CusDec</strong> button on the subscription card.</li> <li>Open the <strong>Acknowledgement</strong> tab to view the CusDecs.</li> <li>Click the <strong>Details</strong> button on the CusDec card you want to report.</li> <li>When the popup appears on the right side, click the <strong>Report</strong> button.</li> </ul>"
+          }
+        ]
+      }
+    },
+    {
+      "label": "4. Ownership Confirmation",
+      "nextNode": {
+        "question": "How can I assist you with ownership confirmation?",
+        "options": [
+          {
+            "label": "Confirming Ownership of a CusDec",
+            "response": "<ul> <li>Go to the <strong>CusDec</strong> page using the left-side menu.</li> <li>Select the relevant active subscription and click the <strong>View CusDec</strong> button on the subscription card.</li> <li>Open the <strong>Acknowledgement</strong> tab to view the CusDecs.</li> <li>Click the <strong>Start Tracking</strong> button on the CusDec card you want to acknowledge.</li> </ul>"
+          },
+          {
+            "label": "Reporting Unrecognized CusDecs",
+            "response": "<ul> <li>Go to the <strong>CusDec</strong> page using the left-side menu.</li> <li>Select the relevant active subscription and click the <strong>View CusDec</strong> button on the subscription card.</li> <li>Open the <strong>Acknowledgement</strong> tab to view the CusDecs.</li> <li>Click the <strong>Details</strong> button on the CusDec card you want to report.</li> <li>When the popup appears on the right side, click the <strong>Report</strong> button.</li> </ul>"
+          },
+          {
+            "label": "Notifying Sri Lanka Customs",
+            "response": "Click  <a href='javascript: void(0);' class='create-new-supportRequest' data-action-url='/CustomerSupport/Create'>Contact us</a> or call<br/> <strong>011 222 1794</strong> to notify Sri Lanka Customs about unrecognized CusDecs."
+          }
+        ]
+      }
+    },
+    {
+      "label": "5. CusDec Tracking",
+      "nextNode": {
+        "question": "What information do you need about CusDec tracking?",
+        "options": [
+          {
+            "label": "Statuses of CusDecs",
+            "nextNode": {
+              "question":"Do you want to see the duty calculation & payments ?",
+              "options":[
+                {
+                  "label":"Yes",
+                  "response":"Go to container tab , click view ccontainer button , then click track button in relavent container"
+                }
+              ]
+            }
+          },
+          {
+            "label": "Duty Calculation and Payments",
+            "nextNode": {
+              "question":"Do you want to see the duty calculation & payments ?",
+              "options":[
+                {
+                  "label":"Yes",
+                  "response":"Go to CusDec tab, click ViewCusDecs button, then clikc Tracking option, Next click Details, Then you can see duty calculation & payments under Tax tab"
+                }
+              ]
+            }
+          },
+          {
+            "label": "Release Order and Channel Selection",
+            "response": "Go to CusDec tab, click View CusDecs button, then clikc Tracking option, Next click Track, Then you can see the Release order and Channel Selection in the card<br/>cusdec - > tracking -> track > release<br/>cusdec - > tracking -> in the card"
+          },
+          {
+            "label": "Valuation and Amendment of CusDecs",
+            "response": "Go to CusDec tab, click View CusDecs button, then clikc Tracking option, Next click Track, Then you can see the Release order and Channel Selection in the card<br/>cusdec - > tracking -> how can I see my cusdec is refer to valuation, below declrent"
+          }
+        ]
+      }
+    },
+    {
+      "label": "6. Notifications",
+      "nextNode": {
+        "question": "What would you like to know about notifications?",
+        "options": [
+          {
+            "label": "Receiving Notifications",
+            "response": "you can see notification bell icon on the top right corner, click there to see all notifications"
+          },
+          {
+            "label": "Alerts from Sri Lanka Customs",
+            "response": "you will receive alerts from Sri Lanka Customs regarding your CusDecs and their statuses."
+          }
+        ]
+      }
+    },
+    {
+      "label": "9. General Information",
+      "nextNode": {
+        "question": "How can I provide more information about the system?",
+        "options": [
+          {
+            "label": "Overview of the Customs Document Notification System",
+            "response": "You tube links:<br/><a class='btn btn-outline-secondary btn-sm m-1 text-start' href='https://youtu.be/2cf-Xuh9X_0?feature=shared' target='_blank'>Master User Sign-up Process</a><br/><a class='btn btn-outline-secondary btn-sm m-1 text-start' href='https://youtu.be/HKGPGIPWZbs?feature=shared' target='_blank'>General User Sign-up Process</a><br/><a class='btn btn-outline-secondary btn-sm m-1 text-start' href='https://youtu.be/iNhbxRwfpYI?feature=shared' target='_blank'>Install CDNS as an App on Android</a><br/><a class='btn btn-outline-secondary btn-sm m-1 text-start' href='https://youtu.be/hCx-IEAC7oQ?feature=shared' target='_blank'>Install CDNS as an App on Apple</a><br/><a class='btn btn-outline-secondary btn-sm m-1 text-start' href='https://youtu.be/qk_j-hWFCTI?feature=shared' target='_blank'>Master User Buys a Subscription</a>"
+          },
+          {
+            "label": "Contacting Customer Support",
+            "response": "Click  <a href='javascript: void(0);' class='create-new-supportRequest' data-action-url='/CustomerSupport/Create'>Contact us</a> or call <br/> <strong>011 222 1794</strong> to  Sri Lanka Customs."
+          }
+        ]
+      }
+    }
+  ]
+}

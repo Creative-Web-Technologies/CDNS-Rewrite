@@ -17,11 +17,13 @@
   font-family: var(--font-sans);
 }
 
+/* cd-bob-load: plain vertical bob (no rotation) for the overlay ship */
 .cd-bob-load {
   animation: cd-bob-load 4s ease-in-out infinite;
   display: block;
 }
 
+/* Stage text */
 .login-overlay-stage {
   font-size: 18px;
   font-weight: 600;
@@ -36,10 +38,6 @@
   text-align: center;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .cd-bob-load { animation: none; }
-}
-
 /* ── Reset done centred layout ── */
 .login-reset-done {
   display: flex;
@@ -49,3 +47,7 @@
   text-align: center;
 }
 
+/* ── Reduced motion ── */
+@media (prefers-reduced-motion: reduce) {
+  .cd-bob-load { animation: none; }
+}

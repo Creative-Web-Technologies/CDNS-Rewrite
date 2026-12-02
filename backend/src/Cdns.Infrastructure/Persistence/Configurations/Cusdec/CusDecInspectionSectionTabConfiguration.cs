@@ -22,5 +22,13 @@ public class CusDecInspectionSectionTabConfiguration : IEntityTypeConfiguration<
             .WithMany()
             .HasForeignKey(x => x.CusDecId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(x => new { x.CusDecExternalSystemNumber, x.InsTabExternalSystemNumber, x.KeySecNumber }).IsUnique();
+
+        builder.Property(x => x.CusDecExternalSystemNumber).IsRequired();
+        builder.Property(x => x.InsTabExternalSystemNumber).IsRequired();
+        builder.Property(x => x.KeySecNumber).IsRequired();
+
+        builder.ToTable("cus_dec_inspection_section_tab");
     }
 }
