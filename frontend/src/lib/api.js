@@ -23,12 +23,17 @@ export function setUnauthorizedHandler(handler) {
 function handleUnauthorized(url) {
   if (UNAUTHORIZED_EXEMPT.some((path) => url.startsWith(path))) return;
 
-  // Clear the current user, then send the browser to /login. The full
-  // navigation also resets any stale app state tied to the expired session.
+  // Clear the current user, then return to the login page for the current portal.
   clearAuthToken();
   if (onUnauthorized) onUnauthorized();
-  if (window.location.pathname !== '/login') {
-    window.location.assign('/login');
+  const pathname = window.location.pathname.toLowerCase();
+  const isAdminPath =
+    pathname === '/admin' ||
+    pathname.startsWith('/admin/') ||
+    pathname === '/adminlogin';
+  const loginPath = isAdminPath ? '/AdminLogin' : '/login';
+  if (pathname !== loginPath.toLowerCase()) {
+    window.location.assign(loginPath);
   }
 }
 

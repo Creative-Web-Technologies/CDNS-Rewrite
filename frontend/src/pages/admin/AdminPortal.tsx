@@ -877,7 +877,7 @@ function Sidebar({
     setThemeMenuOpen(false);
     setMobileMenuOpen(false);
     await logout();
-    navigate("/login");
+    navigate("/AdminLogin");
   };
 
   if (isMobile) {

@@ -151,6 +151,24 @@ select:focus-visible,
   overflow-y: auto;
   scrollbar-width: none;
 }
+@media (min-width: 768px) {
+  .sidebar .pl-rail__nav {
+    justify-content: space-evenly;
+    gap: clamp(1px, 0.6vh, 6px);
+    overflow-y: hidden;
+  }
+  .sidebar .pl-rail__nav > .pl-rail__item {
+    flex: 0 1 40px;
+    width: 40px;
+    height: auto;
+    min-height: clamp(14px, 2.7vh, 24px);
+    max-height: 40px;
+  }
+  .sidebar .pl-rail__nav .nav-icon {
+    width: clamp(14px, 2.6vh, 20px);
+    height: clamp(14px, 2.6vh, 20px);
+  }
+}
 .pl-rail__nav::-webkit-scrollbar {
   display: none;
 }

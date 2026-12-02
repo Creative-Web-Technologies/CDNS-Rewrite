@@ -3,10 +3,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { AlertCircle, ArrowRight, Eye, EyeOff, Info, Lock, ArrowLeft, WifiOff } from 'lucide-react';
 import AuthShell, { AuthLogoRow } from '../AuthShell';
-import { apiPost, clearAuthToken, setAuthToken } from '../../../lib/api';
+import { apiPost } from '../../../lib/api';
 import { useAuth } from '../../../contexts/useAuth';
 import { checkPassword } from '../../../utils/passwordPolicy';
-import TurnstileWidget from '../TurnstileWidget';
 import shipSvg from '../../../assets/svg/ship.svg';
 import './LoginPage.css';
 
@@ -66,11 +65,8 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
-  // 'invalid' | 'locked' | 'network' | 'verification' | 'empty-username' | 'empty-password' | null
+  // 'invalid' | 'locked' | 'network' | 'empty-username' | 'empty-password' | null
   const [loginError, setLoginError] = useState(null);
-  const [turnstileToken, setTurnstileToken] = useState('');
-  const [turnstileError, setTurnstileError] = useState('');
-  const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0);
 
   const [forgotUsername, setForgotUsername] = useState('');
   const [forgotLoading, setForgotLoading] = useState(false);
@@ -96,21 +92,13 @@ export default function LoginPage() {
     return id;
   }
 
-  function resetTurnstile() {
-    setTurnstileToken('');
-    setTurnstileError('');
-    setTurnstileWidgetKey(key => key + 1);
-  }
-
   function goToForgot() {
-    resetTurnstile();
     setForgotUsername(username);
     setForgotError(null);
     setView('forgot');
   }
 
   function goToLogin() {
-    resetTurnstile();
     setLoginError(null);
     setResetOtp('');
     setResetPassword('');
@@ -133,26 +121,7 @@ export default function LoginPage() {
     const loaderTimer = scheduleTimeout(() => setShowLoader(true), 300);
 
     try {
-      let data;
-      try {
-        data = await apiPost('/api/auth/login', { userName: username, password });
-      } catch (err) {
-        if (err.status !== 401 || err.code !== 'InvalidCredentials') throw err;
-        if (!turnstileToken) {
-          setLoginError('verification');
-          return;
-        }
-        try {
-          data = await apiPost('/api/admin/auth/login', {
-            userName: username.trim(),
-            password,
-            turnstileToken,
-          });
-        } finally {
-          resetTurnstile();
-        }
-        setAuthToken(data.token);
-      }
+      const data = await apiPost('/api/auth/login', { userName: username, password });
 
       if (data?.type === 'masterActivationRequired') {
         navigate(`/master-activation?token=${data.activationToken}`);
@@ -162,7 +131,6 @@ export default function LoginPage() {
       const u = await refreshUser();
 
       if (!u) {
-        clearAuthToken();
         setLoginError('network');
         return;
       }
@@ -172,10 +140,6 @@ export default function LoginPage() {
     } catch (err) {
       if (!err.status || err.status >= 500) {
         setLoginError('network');
-      } else if (err.status === 400) {
-        setTurnstileError('Security verification failed. Please complete it again.');
-        setTurnstileToken('');
-        setLoginError('verification');
       } else if (err.code === 'AccountLocked') {
         setPassword('');
         setLoginError('locked');
@@ -286,7 +250,7 @@ export default function LoginPage() {
           <Rise delay={0}>
             <div className="auth-heading-block">
               <h2>Sign in to CDNS</h2>
-              <p>Use the username and password for your Member, Master, or Admin account.</p>
+              <p>Use the username and password for your Member or Master account.</p>
             </div>
           </Rise>
 
@@ -317,16 +281,6 @@ export default function LoginPage() {
                 icon={<WifiOff size={20} color="#7A1C14" />}
                 title="Something went wrong"
                 body="We couldn't reach CDNS. Check your connection and try again."
-              />
-            </Rise>
-          )}
-          {loginError === 'verification' && (
-            <Rise delay={0}>
-              <Banner
-                variant="warning"
-                icon={<Info size={20} color="#6B3D06" />}
-                title="Complete security verification"
-                body="Admin accounts require the security check below."
               />
             </Rise>
           )}
@@ -394,23 +348,6 @@ export default function LoginPage() {
               </button>
             </Rise>
           </form>
-
-          <div>
-            <TurnstileWidget
-              key={turnstileWidgetKey}
-              onToken={token => {
-                setTurnstileToken(token);
-                setTurnstileError('');
-              }}
-              onError={setTurnstileError}
-            />
-            <p className="auth-field-hint">
-              Admin accounts need this security check; Member and Master sign-in does not.
-            </p>
-            {turnstileError && (
-              <p className="auth-field-error" role="alert">{turnstileError}</p>
-            )}
-          </div>
 
           <Rise delay={0.24}>
             <div className="auth-info-card">

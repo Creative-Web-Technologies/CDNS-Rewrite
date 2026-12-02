@@ -14,7 +14,7 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   // Let the api client clear the user when any call (other than the auth
-  // probe/login) comes back 401; the client then redirects to /login.
+  // probe/login) comes back 401; the client then redirects to the matching login.
   useEffect(() => {
     setUnauthorizedHandler(() => setUser(null));
     return () => setUnauthorizedHandler(null);

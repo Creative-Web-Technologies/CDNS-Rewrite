@@ -53,7 +53,7 @@ export default function AdminDashboardPage() {
 
   function handleLogout() {
     localStorage.removeItem('cdns_admin_token');
-    navigate('/login', { replace: true });
+    navigate('/AdminLogin', { replace: true });
   }
 
   const handleRefresh = useCallback(() => {
@@ -86,7 +86,7 @@ export default function AdminDashboardPage() {
         if (!ignore) {
           if (err.status === 401) {
             localStorage.removeItem('cdns_admin_token');
-            navigate('/login', { replace: true });
+            navigate('/AdminLogin', { replace: true });
             return;
           }
           setError(err.message || 'Failed to load dashboard metrics. Please check network connection.');

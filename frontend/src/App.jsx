@@ -5,6 +5,7 @@ import { PageTransition } from './components/ui';
 import AdminPortal from './pages/admin/AdminPortal';
 
 // Auth pages
+import AdminLoginPage from './pages/auth/Login/AdminLoginPage';
 import LoginPage from './pages/auth/Login/LoginPage';
 import SignupPage from './pages/auth/Signup/SignupPage';
 import MasterActivationPage from './pages/auth/MasterActivation/MasterActivationPage';
@@ -144,7 +145,10 @@ function AdminPortalGuard() {
   const { pathname } = useLocation();
 
   if (loading) return <LoadingScreen />;
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) return <Navigate to="/AdminLogin" replace />;
+  if (user.portal !== 'Admin') {
+    return <Navigate to={`/${user.portal.toLowerCase()}/dashboard`} replace />;
+  }
 
   const canonicalPath = canonicalAdminPath(pathname);
   if (canonicalPath !== pathname) {
@@ -182,6 +186,9 @@ function AppRoutes() {
       {/* Auth routes — redirect to portal if already logged in */}
       <Route path="/login" element={
         <RedirectIfLoggedIn><LoginPage /></RedirectIfLoggedIn>
+      } />
+      <Route path="/AdminLogin" element={
+        <RedirectIfLoggedIn><AdminLoginPage /></RedirectIfLoggedIn>
       } />
       <Route path="/signup" element={
         <RedirectIfLoggedIn><SignupPage /></RedirectIfLoggedIn>
