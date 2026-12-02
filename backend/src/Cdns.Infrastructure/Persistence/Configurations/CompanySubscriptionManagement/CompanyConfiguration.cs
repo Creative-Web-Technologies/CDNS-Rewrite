@@ -30,5 +30,8 @@ public class CompanyConfiguration : IEntityTypeConfiguration<Company>
 
         builder.Property(x => x.CompanyStatusEnum)
                .HasDefaultValue(0);
+
+        builder.HasIndex(x => x.ERegSystemReferenceNumber)
+               .IsUnique();
     }
 }

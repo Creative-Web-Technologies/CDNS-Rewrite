@@ -591,6 +591,10 @@ namespace Cdns.Infrastructure.Migrations
                     b.HasKey("CompanyId")
                         .HasName("pk_companies");
 
+                    b.HasIndex("ERegSystemReferenceNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ix_companies_e_reg_system_reference_number");
+
                     b.ToTable("companies", (string)null);
                 });
 
