@@ -1,4 +1,4 @@
-CREATE OR REPLACE FUNCTION sync_cus_dec(p_rows jsonb, p_now timestamp without time zone)
+CREATE OR REPLACE FUNCTION sync_cus_dec(p_rows jsonb, p_now timestamp with time zone)
 RETURNS void
 LANGUAGE plpgsql
 AS $$
@@ -13,11 +13,11 @@ BEGIN
             (elem->>'BlNumber')                                AS bl_number,
             (elem->>'GlobalIdentity')::uuid                    AS global_identity,
             (elem->>'CusDecExternalSystemNumber')::bigint      AS cus_dec_external_system_number,
-            (elem->>'CusDecDate')::timestamp                   AS cus_dec_date,
+            (elem->>'CusDecDate')::timestamptz                   AS cus_dec_date,
             (elem->>'Origin')                                  AS origin,
             (elem->>'OfficeCode')                              AS office_code,
-            (elem->>'ReleaseDate')::timestamp                  AS release_date,
-            (elem->>'RegistrationDate')::timestamp             AS registration_date,
+            (elem->>'ReleaseDate')::timestamptz                  AS release_date,
+            (elem->>'RegistrationDate')::timestamptz             AS registration_date,
             (elem->>'Exporter')                                AS exporter,
             (elem->>'Incoterm')                                AS incoterm,
             (elem->>'Destination')                             AS destination,
@@ -90,5 +90,14 @@ BEGIN
     FROM cus_decs cd
     WHERE ci.cus_dec_id IS NULL
       AND ci.cus_dec_external_system_number = cd.cus_dec_external_system_number;
+
+    -- Reconciliation: same idea, for CusDecContainer rows that arrived before
+    -- their parent CusDec did.
+    UPDATE cus_dec_containers cdc
+    SET cus_dec_id = cd.cus_dec_id,
+        cus_dec_global_identity = cd.global_identity
+    FROM cus_decs cd
+    WHERE cdc.cus_dec_id IS NULL
+      AND cdc.cus_dec_external_system_number = cd.cus_dec_external_system_number;
 END;
 $$;

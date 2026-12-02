@@ -1476,7 +1476,7 @@ namespace Cdns.Infrastructure.Migrations
                     b.HasIndex("CusDecContainerId", "StatusDateTime")
                         .HasDatabaseName("ix_cus_dec_container_statuses_cus_dec_container_id_status_date");
 
-                    b.HasIndex("ExternalSystemNumber", "ContainerStatusNumber")
+                    b.HasIndex("ExternalSystemNumber", "ContainerStatusNumber", "ContainerNumber")
                         .IsUnique()
                         .HasDatabaseName("ix_cus_dec_container_statuses_external_system_number_container");
 

@@ -185,7 +185,7 @@ public class CusDecItemSyncProcessorTests
         {
             CusDecExternalSystemNumber = TestExternalId,
             GlobalIdentity = parentGlobalIdentity,
-            LastSyncDateTime = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified),
+            LastSyncDateTime = DateTime.UtcNow,
         });
         await db.SaveChangesAsync();
 

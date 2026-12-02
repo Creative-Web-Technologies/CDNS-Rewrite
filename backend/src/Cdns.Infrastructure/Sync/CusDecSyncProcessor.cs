@@ -26,11 +26,11 @@ public class CusDecSyncProcessor
             return;
         }
 
-        var now = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
+        var now = DateTime.UtcNow;   // cus_decs.last_sync_date_time is timestamptz
         var json = JsonSerializer.Serialize(rows);
 
         var rowsParam = new NpgsqlParameter("p_rows", NpgsqlDbType.Jsonb) { Value = json };
-        var nowParam = new NpgsqlParameter("p_now", NpgsqlDbType.Timestamp) { Value = now };
+        var nowParam = new NpgsqlParameter("p_now", NpgsqlDbType.TimestampTz) { Value = now };
 
         await _db.Database.ExecuteSqlRawAsync(
             "SELECT sync_cus_dec(@p_rows, @p_now)",
