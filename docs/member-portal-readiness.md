@@ -15,6 +15,7 @@ Router: **react-router-dom v7** (`BrowserRouter`), wired in `frontend/src/App.js
 | Path | Component file | Guard wrapper |
 |------|----------------|---------------|
 | `/login` | `pages/auth/Login/LoginPage.jsx` | `RedirectIfLoggedIn` |
+| `/AdminLogin` | `pages/auth/Login/AdminLoginPage.jsx` | `RedirectIfLoggedIn` |
 | `/signup` | `pages/auth/Signup/SignupPage.jsx` | `RedirectIfLoggedIn` |
 | `/master-activation` | `pages/auth/MasterActivation/MasterActivationPage.jsx` | none (transient flow) |
 | `/otp-verification` | `pages/auth/OtpVerification/OtpVerificationPage.jsx` | none (transient flow) |
@@ -37,8 +38,9 @@ Router: **react-router-dom v7** (`BrowserRouter`), wired in `frontend/src/App.js
 | `*` | — | `SmartRedirect` (→ own portal dashboard, else `/login`) |
 
 ### Guards (all defined inline in `App.jsx`)
-- **`RedirectIfLoggedIn`** — while `loading` shows a spinner; if `user` exists redirects to `/${user.portal}/dashboard`; otherwise renders children. Used to keep logged-in users off `/login` and `/signup`.
+- **`RedirectIfLoggedIn`** — while `loading` shows a spinner; if `user` exists redirects to `/${user.portal}/dashboard`; otherwise renders children. Used to keep logged-in users off `/login`, `/AdminLogin`, and `/signup`.
 - **`PortalGuard({ portal })`** — spinner while loading; no user → `/login`; `user.portal !== portal` → redirect to the user's own portal dashboard; else renders `<PortalLayout portal={portal} />` (which renders the matched child route via `<Outlet/>`).
+- **`AdminPortalGuard`** — unauthenticated Admin routes redirect to `/AdminLogin`; authenticated non-Admin users return to their own portal dashboard.
 - **`SmartRedirect`** — catch-all.
 
 ### Member vs Master decision
