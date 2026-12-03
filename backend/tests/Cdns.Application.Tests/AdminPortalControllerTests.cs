@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.Abstractions;
+using System.Security.Claims;
 
 namespace Cdns.Application.Tests;
 
@@ -78,6 +79,30 @@ public sealed class AdminPortalControllerTests
     public async Task GetDeclarationStatusCounts_UsesProcessingStatusPredicates()
     {
         using var db = CreateInMemoryDbContext();
+        const long employeeId = 1;
+        const int groupId = 1;
+        db.Employees.Add(new Employee { EmployeeId = employeeId });
+        db.Group.Add(new Group { GroupId = groupId, GroupName = "Test" });
+        db.UserGroupMappings.Add(new UserGroupMapping
+        {
+            UserGroupMappingId = 1,
+            EmployeeId = employeeId,
+            GroupId = groupId
+        });
+        db.MenuItemFunction.AddRange(
+            new MenuItemFunction
+            {
+                MenuItemFunctionId = 1,
+                MenuItemFunctionName = "View Ready to Process CusDecs"
+            },
+            new MenuItemFunction
+            {
+                MenuItemFunctionId = 2,
+                MenuItemFunctionName = "View Disclaimed CusDec Details Report"
+            });
+        db.AccessControl.AddRange(
+            new AccessControl { AccessControlId = 1, GroupId = groupId, MenuItemFunctionId = 1 },
+            new AccessControl { AccessControlId = 2, GroupId = groupId, MenuItemFunctionId = 2 });
         db.CusDecs.AddRange(
             new CusDec { CusDecId = 1, IsReadyToProcess = true },
             new CusDec { CusDecId = 2, IsReadyToProcess = true, CanProcess = true },
@@ -87,6 +112,13 @@ public sealed class AdminPortalControllerTests
         await db.SaveChangesAsync();
 
         var controller = CreateController(db);
+        var httpContext = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                new[] { new Claim("sub", employeeId.ToString()) },
+                authenticationType: "Test"))
+        };
+        controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
         var result = Assert.IsType<OkObjectResult>(
             await controller.GetDeclarationStatusCounts(CancellationToken.None));
         var counts = result.Value!;

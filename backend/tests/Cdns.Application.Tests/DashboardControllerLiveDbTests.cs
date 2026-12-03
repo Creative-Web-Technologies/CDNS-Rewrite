@@ -22,8 +22,10 @@ public class DashboardControllerLiveDbTests
     [Fact]
     public async Task Verify_LiveDb_DashboardEndpoints()
     {
+        var connectionString = Environment.GetEnvironmentVariable("CDNS_TEST_CONNECTION")
+            ?? "Host=localhost;Port=5432;Database=cdns_test;Username=postgres;Password=postgres";
         var optionsBuilder = new DbContextOptionsBuilder<CdnsDbContext>();
-        optionsBuilder.UseNpgsql("Host=localhost;Port=5432;Database=cdns_dev;Username=postgres;Password=12345")
+        optionsBuilder.UseNpgsql(connectionString)
                       .UseSnakeCaseNamingConvention();
 
         using var db = new CdnsDbContext(optionsBuilder.Options);
