@@ -55,6 +55,22 @@ public static class DependencyInjection
             services.AddScoped<IEregService, FakeEregService>();
         else
             services.AddScoped<IEregService, ClosedEregService>();
+
+         // ---- eReg sync reader (master-member sync) ----
+        // "MariaDb" → real eReg (Customs server only; connection string from secrets/env).
+        // "Fake" or Development → fixed test rows (laptops can't reach eReg).
+        // Anything else → NOT registered: the sync job refuses to start, so production
+        // can never silently run on fake data.
+        services.Configure<EregSyncOptions>(configuration.GetSection(EregSyncOptions.SectionName));
+        var eregSyncSource = configuration.GetValue<string>($"{EregSyncOptions.SectionName}:Source");
+        if (string.Equals(eregSyncSource, "MariaDb", StringComparison.OrdinalIgnoreCase))
+            services.AddScoped<IEregTradeUserSource, MariaDbEregTradeUserSource>();
+        else if (environment.IsDevelopment()
+                 || string.Equals(eregSyncSource, "Fake", StringComparison.OrdinalIgnoreCase))
+            services.AddScoped<IEregTradeUserSource, FakeEregTradeUserSource>();
+
+
+            
         services.AddScoped<IEmailService, LoggingEmailService>();
         services.AddScoped<IAuthResultIssuer, MemberLoginSessionIssuer>();
         services.AddScoped<ILoginService, LoginService>();
