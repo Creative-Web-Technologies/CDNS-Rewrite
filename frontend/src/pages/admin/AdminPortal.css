@@ -1,3 +1,24 @@
+:root {
+  --font-size-base: 14px;
+  --font-size-sm: 12px;
+  --font-size-lg: 16px;
+  --font-size-xl: 20px;
+  --btn-font-size: 13px;
+}
+
+.workspace {
+  font-size: var(--font-size-base);
+}
+
+.workspace :is(h1, .workspace-header h2) {
+  font-size: var(--font-size-xl);
+}
+
+.workspace .eyebrow,
+.workspace .muted-label {
+  font-size: var(--font-size-sm);
+}
+
 .admin-title-actions {
   display: flex;
   align-items: flex-start;
@@ -10,7 +31,6 @@
   display: grid;
   gap: 14px;
   min-width: 0;
-  margin-top: 18px;
 }
 
 .group-access-card {
@@ -905,12 +925,6 @@
   white-space: nowrap;
 }
 
-.office-code-actions .button {
-  min-height: 28px;
-  padding: 6px 11px;
-  border-radius: 7px;
-  font-size: 10px;
-}
 
 .modal.office-code-modal {
   width: min(402px, calc(100vw - 32px));
@@ -2666,5 +2680,241 @@
       .group-access-card
     ) {
     padding: 18px;
+  }
+}
+
+.btn-standard,
+button.action-btn,
+.export-btn,
+.btn-primary,
+.btn-danger,
+.btn-secondary,
+.workspace .toolbar .export-menu-trigger,
+.workspace .toolbar > .button:last-child,
+.workspace .workspace-header-create-button,
+.workspace .record-actions .button,
+.workspace .modal footer .button,
+.workspace .group-access-toolbar__actions .group-access-action,
+.workspace .group-access-toolbar__actions .group-access-save,
+.workspace .company-details-card__actions .button,
+.workspace .member-details-card__actions a,
+.workspace .member-details-card__actions button,
+.workspace .member-login-state button,
+.workspace .company-details-state button,
+.workspace .member-details-state button,
+.workspace .member-profile-account-actions button,
+.workspace .subscription-report-card button,
+.workspace .subscription-member-card button,
+.workspace .subscription-member-profile__state button,
+.workspace .admin-profile-page button,
+.workspace .employee-reset-button,
+.workspace .gac-dialog__button,
+.workspace [role="alert"] button,
+.workspace .subscription-plan-card .button,
+.workspace .subscription-create-footer .button,
+.workspace .ready-setting-form-actions .button,
+.workspace .user-group-form-actions .button,
+.workspace .gac-dialog__actions .button,
+.workspace .admin-profile-details__upload-button {
+  font-size: var(--btn-font-size) !important;
+  padding: 8px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.modal-backdrop,
+.modal-overlay {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.modal,
+.popup-modal {
+  max-width: min(600px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.pagination,
+.pagination-container {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 15px 0;
+}
+
+.workspace .pagination > label {
+  display: none;
+}
+
+@media (max-width: 991px) {
+  .workspace .record-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+  }
+
+  .workspace .record-actions {
+    display: flex;
+    width: 100%;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .workspace .group-access-card__heading,
+  .workspace .group-access-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 768px) {
+  .pagination,
+  .pagination-container {
+    flex-direction: column;
+    text-align: center;
+  }
+}
+
+@media (max-width: 379px) {
+  :root {
+    --font-size-base: 11px;
+    --font-size-sm: 10px;
+    --font-size-lg: 13px;
+    --font-size-xl: 16px;
+    --btn-font-size: 11px;
+  }
+
+  .card-container {
+    padding: 8px;
+  }
+
+  .popup-modal {
+    width: 95%;
+    padding: 12px;
+  }
+
+  .modal {
+    width: 95%;
+  }
+}
+
+@media (min-width: 380px) and (max-width: 480px) {
+  :root {
+    --font-size-base: 12px;
+    --font-size-sm: 11px;
+    --font-size-lg: 14px;
+    --font-size-xl: 18px;
+    --btn-font-size: 12px;
+  }
+
+  .popup-modal {
+    width: 92%;
+    padding: 15px;
+  }
+
+  .modal {
+    width: 92%;
+  }
+}
+
+@media (min-width: 481px) and (max-width: 575px) {
+  :root {
+    --font-size-base: 13px;
+    --font-size-sm: 11px;
+    --font-size-lg: 15px;
+    --font-size-xl: 19px;
+    --btn-font-size: 12px;
+  }
+}
+
+@media (min-width: 576px) and (max-width: 768px) {
+  :root {
+    --font-size-base: 13px;
+    --font-size-sm: 12px;
+    --font-size-lg: 15px;
+    --font-size-xl: 20px;
+    --btn-font-size: 13px;
+  }
+}
+
+@media (min-width: 769px) and (max-width: 991px) {
+  :root {
+    --font-size-base: 14px;
+    --font-size-sm: 12px;
+    --font-size-lg: 16px;
+    --font-size-xl: 22px;
+    --btn-font-size: 13px;
+  }
+}
+
+@media (min-width: 992px) and (max-width: 999px) {
+  :root {
+    --font-size-base: 14px;
+    --font-size-sm: 12px;
+    --font-size-lg: 16px;
+    --font-size-xl: 24px;
+    --btn-font-size: 13px;
+  }
+}
+
+@media (width: 1000px) {
+  :root {
+    --font-size-base: 14px;
+    --font-size-lg: 16px;
+    --font-size-xl: 26px;
+    --btn-font-size: 13px;
+  }
+}
+
+@media (min-width: 1001px) and (max-width: 1199px) {
+  :root {
+    --font-size-base: 15px;
+    --font-size-lg: 18px;
+    --font-size-xl: 28px;
+    --btn-font-size: 14px;
+  }
+}
+
+@media (min-width: 1200px) and (max-width: 1399px) {
+  :root {
+    --font-size-base: 16px;
+    --font-size-lg: 18px;
+    --font-size-xl: 30px;
+    --btn-font-size: 14px;
+  }
+}
+
+@media (min-width: 1400px) and (max-width: 1500px) {
+  :root {
+    --font-size-base: 16px;
+    --font-size-lg: 20px;
+    --font-size-xl: 32px;
+    --btn-font-size: 14px;
+  }
+}
+
+@media (min-width: 1501px) and (max-width: 2559px) {
+  :root {
+    --font-size-base: 18px;
+    --font-size-lg: 22px;
+    --font-size-xl: 36px;
+    --btn-font-size: 15px;
+  }
+}
+
+@media (min-width: 2560px) {
+  :root {
+    --font-size-base: 20px;
+    --font-size-lg: 24px;
+    --font-size-xl: 40px;
+    --btn-font-size: 16px;
   }
 }

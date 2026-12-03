@@ -3,6 +3,12 @@
    ========================================================================== */
 
 :root {
+  --font-size-base: 14px;
+  --font-size-sm: 12px;
+  --font-size-lg: 16px;
+  --font-size-xl: 20px;
+  --btn-font-size: 13px;
+
   --cdns-bg: #f8fafc;
   --cdns-card-bg: #ffffff;
   --cdns-card-border: #e2e8f0;
@@ -711,6 +717,24 @@
   text-align: center;
   font-size: 13.5px;
   color: var(--cdns-text-muted);
+}
+
+.cdns-btn-retry {
+  font-size: var(--btn-font-size);
+  padding: 8px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.cdns-admin-layout {
+  font-size: var(--font-size-base);
+}
+
+.cdns-header-title,
+.cdns-hero-headline {
+  font-size: var(--font-size-xl);
 }
 
 /* --------------------------------------------------------------------------
@@ -1889,5 +1913,119 @@
   .cdns-hero-card .cdns-hero-content {
     min-height: 0;
     max-width: 100%;
+  }
+}
+
+@media (max-width: 379px) {
+  :root {
+    --font-size-base: 11px;
+    --font-size-sm: 10px;
+    --font-size-lg: 13px;
+    --font-size-xl: 16px;
+    --btn-font-size: 11px;
+  }
+}
+
+@media (min-width: 380px) and (max-width: 480px) {
+  :root {
+    --font-size-base: 12px;
+    --font-size-sm: 11px;
+    --font-size-lg: 14px;
+    --font-size-xl: 18px;
+    --btn-font-size: 12px;
+  }
+}
+
+@media (min-width: 481px) and (max-width: 575px) {
+  :root {
+    --font-size-base: 13px;
+    --font-size-sm: 11px;
+    --font-size-lg: 15px;
+    --font-size-xl: 19px;
+    --btn-font-size: 12px;
+  }
+}
+
+@media (min-width: 576px) and (max-width: 768px) {
+  :root {
+    --font-size-base: 13px;
+    --font-size-sm: 12px;
+    --font-size-lg: 15px;
+    --font-size-xl: 20px;
+    --btn-font-size: 13px;
+  }
+}
+
+@media (min-width: 769px) and (max-width: 991px) {
+  :root {
+    --font-size-base: 14px;
+    --font-size-sm: 12px;
+    --font-size-lg: 16px;
+    --font-size-xl: 22px;
+    --btn-font-size: 13px;
+  }
+}
+
+@media (min-width: 992px) and (max-width: 999px) {
+  :root {
+    --font-size-base: 14px;
+    --font-size-sm: 12px;
+    --font-size-lg: 16px;
+    --font-size-xl: 24px;
+    --btn-font-size: 13px;
+  }
+}
+
+@media (width: 1000px) {
+  :root {
+    --font-size-base: 14px;
+    --font-size-lg: 16px;
+    --font-size-xl: 26px;
+    --btn-font-size: 13px;
+  }
+}
+
+@media (min-width: 1001px) and (max-width: 1199px) {
+  :root {
+    --font-size-base: 15px;
+    --font-size-lg: 18px;
+    --font-size-xl: 28px;
+    --btn-font-size: 14px;
+  }
+}
+
+@media (min-width: 1200px) and (max-width: 1399px) {
+  :root {
+    --font-size-base: 16px;
+    --font-size-lg: 18px;
+    --font-size-xl: 30px;
+    --btn-font-size: 14px;
+  }
+}
+
+@media (min-width: 1400px) and (max-width: 1500px) {
+  :root {
+    --font-size-base: 16px;
+    --font-size-lg: 20px;
+    --font-size-xl: 32px;
+    --btn-font-size: 14px;
+  }
+}
+
+@media (min-width: 1501px) and (max-width: 2559px) {
+  :root {
+    --font-size-base: 18px;
+    --font-size-lg: 22px;
+    --font-size-xl: 36px;
+    --btn-font-size: 15px;
+  }
+}
+
+@media (min-width: 2560px) {
+  :root {
+    --font-size-base: 20px;
+    --font-size-lg: 24px;
+    --font-size-xl: 40px;
+    --btn-font-size: 16px;
   }
 }

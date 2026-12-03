@@ -1,9 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { Download, RefreshCw, Search } from "lucide-react";
+import { RefreshCw, Search } from "lucide-react";
 import { Button, Field, Modal, Pagination } from "../../components";
 import { apiGet, apiMutation } from "../../lib/api.js";
-import { exportCsv, formatDateTime } from "../../model";
+import { formatDateTime } from "../../model";
+import {
+  ExportDropdown,
+  exportAdminRows,
+  type AdminExportFormat,
+} from "./SubscriptionPage";
+import { AdminPageHeader } from "./AdminProfilePage";
 import "./MemberDetailsPage.css";
 
 type MemberDetailsRow = {
@@ -49,7 +55,9 @@ export default function MemberDetailsPage() {
   const [rows, setRows] = useState<MemberDetailsRow[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(
+    () => (window.innerWidth >= 1000 ? 10 : 5),
+  );
   const [searchText, setSearchText] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [memberType, setMemberType] = useState("");
@@ -63,6 +71,17 @@ export default function MemberDetailsPage() {
   const [actionError, setActionError] = useState("");
   const [actionSubmitting, setActionSubmitting] = useState(false);
   const [toast, setToast] = useState("");
+
+  useEffect(() => {
+    const breakpoint = window.matchMedia("(min-width: 1000px)");
+    const handleBreakpointChange = (event: MediaQueryListEvent) => {
+      setPageSize(event.matches ? 10 : 5);
+      setPage(1);
+    };
+    breakpoint.addEventListener("change", handleBreakpointChange);
+    return () =>
+      breakpoint.removeEventListener("change", handleBreakpointChange);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -117,10 +136,8 @@ export default function MemberDetailsPage() {
     };
   }, [memberType, page, pageSize, refreshKey, searchTerm]);
 
-  function exportRows() {
-    exportCsv(
-      "member-details",
-      rows.map((row) => ({
+  function getExportRows() {
+    return rows.map((row) => ({
         "Full Name": row.fullName,
         Email: row.email ?? "",
         Mobile: row.mobile ?? "",
@@ -129,8 +146,11 @@ export default function MemberDetailsPage() {
         Company: row.companyName ?? "",
         TIN: row.tinNumber ?? "",
         "Created Date Time": formatDateTime(row.createdDateTime),
-      })),
-    );
+      }));
+  }
+
+  function exportRows(format: AdminExportFormat) {
+    return exportAdminRows(format, "member-details", getExportRows());
   }
 
   async function submitPasswordReset(event: FormEvent<HTMLFormElement>) {
@@ -158,11 +178,11 @@ export default function MemberDetailsPage() {
 
   return (
     <section className="member-details" aria-labelledby="member-details-title">
-      <header className="member-details__toolbar">
-        <div className="member-details__title">
-          <h1 id="member-details-title">Member Details</h1>
-          <p>Check all the details</p>
-        </div>
+      <AdminPageHeader
+        title="Member Details"
+        count={totalCount}
+        titleId="member-details-title"
+      >
         <div className="member-details__actions">
           <label className="member-details__search">
             <Search size={17} aria-hidden="true" />
@@ -198,17 +218,12 @@ export default function MemberDetailsPage() {
           >
             <RefreshCw size={17} aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            className="member-details__export-button"
+          <ExportDropdown
             disabled={loading || rows.length === 0}
-            onClick={exportRows}
-          >
-            <Download size={16} aria-hidden="true" />
-            Export
-          </button>
+            onExport={exportRows}
+          />
         </div>
-      </header>
+      </AdminPageHeader>
 
       {error && (
         <div className="member-details__state is-error" role="alert">

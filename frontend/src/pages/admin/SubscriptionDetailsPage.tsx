@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-  Download,
   RefreshCw,
   Search,
   UsersRound,
@@ -8,7 +7,13 @@ import {
 import { useNavigate } from "react-router-dom";
 import { Pagination } from "../../components";
 import { apiGet } from "../../lib/api.js";
-import { exportCsv, formatNumber } from "../../model";
+import { formatNumber } from "../../model";
+import {
+  ExportDropdown,
+  exportAdminRows,
+  type AdminExportFormat,
+} from "./SubscriptionPage";
+import { AdminPageHeader } from "./AdminProfilePage";
 import "./SubscriptionDetailsPage.css";
 
 type SubscriptionReportRow = {
@@ -84,12 +89,25 @@ export default function SubscriptionDetailsPage() {
   const [rows, setRows] = useState<SubscriptionReportRow[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(
+    () => (window.innerWidth >= 1000 ? 10 : 5),
+  );
   const [searchText, setSearchText] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const breakpoint = window.matchMedia("(min-width: 1000px)");
+    const handleBreakpointChange = (event: MediaQueryListEvent) => {
+      setPageSize(event.matches ? 10 : 5);
+      setPage(1);
+    };
+    breakpoint.addEventListener("change", handleBreakpointChange);
+    return () =>
+      breakpoint.removeEventListener("change", handleBreakpointChange);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -145,10 +163,8 @@ export default function SubscriptionDetailsPage() {
     };
   }, [page, pageSize, refreshKey, searchTerm]);
 
-  function exportCurrentPage() {
-    exportCsv(
-      "subscription-details",
-      rows.map((row) => ({
+  function getExportRows() {
+    return rows.map((row) => ({
         "Subscription Name": row.name,
         "Subscription Action": row.actionName,
         Amount: formatAmount(row.amount),
@@ -157,17 +173,20 @@ export default function SubscriptionDetailsPage() {
         "Subscription Status": row.statusName,
         Usage: row.usage === 0 ? "No usage" : row.usage,
         "Total Paid Amount": formatAmount(row.totalPaidAmount),
-      })),
-    );
+      }));
+  }
+
+  function exportCurrentPage(format: AdminExportFormat) {
+    return exportAdminRows(format, "subscription-details", getExportRows());
   }
 
   return (
     <section className="subscription-report" aria-labelledby="subscription-report-title">
-      <header className="subscription-report__toolbar">
-        <div className="subscription-report__title">
-          <h1 id="subscription-report-title">Subscription Details</h1>
-          <p>Check All the details</p>
-        </div>
+      <AdminPageHeader
+        title="Subscription Details"
+        count={totalCount}
+        titleId="subscription-report-title"
+      >
         <div className="subscription-report__actions">
           <label className="subscription-report__search">
             <Search size={16} aria-hidden="true" />
@@ -192,17 +211,12 @@ export default function SubscriptionDetailsPage() {
           >
             <RefreshCw size={16} aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            className="subscription-report__export-button"
+          <ExportDropdown
             disabled={loading || rows.length === 0}
-            onClick={exportCurrentPage}
-          >
-            <Download size={14} aria-hidden="true" />
-            Export
-          </button>
+            onExport={exportCurrentPage}
+          />
         </div>
-      </header>
+      </AdminPageHeader>
 
       {error && (
         <div className="subscription-report__state is-error" role="alert">

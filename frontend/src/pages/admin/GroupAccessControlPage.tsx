@@ -6,9 +6,10 @@ import {
   Save,
   ShieldCheck,
 } from "lucide-react";
-import { Button, Field, PageTitle } from "../../components";
+import { Button, Field } from "../../components";
 import { apiGet, apiMutation } from "../../lib/api.js";
 import { getAdminPageIcon } from "./adminNavigationIcons";
+import { AdminPageHeader } from "./AdminProfilePage";
 
 type PermissionFunction = {
   functionIds: number[];
@@ -260,7 +261,10 @@ export default function GroupAccessControlPage({
 
   return (
     <section className="group-access-page">
-      <PageTitle title="Group Access Control" />
+      <AdminPageHeader
+        title="Group Access Control"
+        count={data?.groups.length ?? 0}
+      />
       <div className="group-access-card">
         <div className="group-access-card__heading">
           <div className="group-access-card__title">

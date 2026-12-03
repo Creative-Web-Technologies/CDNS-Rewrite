@@ -388,3 +388,22 @@
     flex: 0 1 auto;
   }
 }
+
+@media (max-width: 991px) {
+  .disclaimed-cusdec-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+  }
+
+  .disclaimed-cusdec-card__fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .disclaimed-cusdec-card__fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

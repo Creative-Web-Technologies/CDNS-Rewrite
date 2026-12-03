@@ -378,3 +378,27 @@
     flex: 0 1 auto;
   }
 }
+
+@media (max-width: 991px) {
+  .member-login-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+
+  .member-login-card__metadata {
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .member-login-card__metadata {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .member-login-field:last-child {
+    grid-column: auto;
+  }
+}

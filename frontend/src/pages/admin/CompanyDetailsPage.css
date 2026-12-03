@@ -2,7 +2,6 @@
   display: grid;
   min-width: 0;
   gap: 16px;
-  margin-top: 18px;
   color: #23364d;
   font-family: Inter, Arial, sans-serif;
 }
@@ -340,5 +339,29 @@
 
   .company-details-modal footer .button {
     width: 100%;
+  }
+}
+
+@media (max-width: 991px) {
+  .company-details-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+  }
+
+  .company-details-card__heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .company-details-card__fields {
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .company-details-card__actions {
+    width: 100%;
+    justify-content: flex-end;
   }
 }

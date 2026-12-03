@@ -1,8 +1,14 @@
 import { useEffect, useState } from "react";
-import { Download, RefreshCw, Search } from "lucide-react";
+import { RefreshCw, Search } from "lucide-react";
 import { Pagination } from "../../components";
 import { apiGet } from "../../lib/api.js";
-import { exportCsv, formatDateTime } from "../../model";
+import { formatDateTime } from "../../model";
+import {
+  ExportDropdown,
+  exportAdminRows,
+  type AdminExportFormat,
+} from "./SubscriptionPage";
+import { AdminPageHeader } from "./AdminProfilePage";
 import "./MemberLoginDetailsPage.css";
 
 type MemberLoginRow = {
@@ -56,12 +62,25 @@ export default function MemberLoginDetailsPage() {
   const [rows, setRows] = useState<MemberLoginRow[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(
+    () => (window.innerWidth >= 1000 ? 10 : 5),
+  );
   const [searchText, setSearchText] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const breakpoint = window.matchMedia("(min-width: 1000px)");
+    const handleBreakpointChange = (event: MediaQueryListEvent) => {
+      setPageSize(event.matches ? 10 : 5);
+      setPage(1);
+    };
+    breakpoint.addEventListener("change", handleBreakpointChange);
+    return () =>
+      breakpoint.removeEventListener("change", handleBreakpointChange);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -118,26 +137,27 @@ export default function MemberLoginDetailsPage() {
     };
   }, [page, pageSize, refreshKey, searchTerm]);
 
-  function exportCurrentPage() {
-    exportCsv(
-      "member-login-details",
-      rows.map((row) => ({
+  function getExportRows() {
+    return rows.map((row) => ({
         "Member Name": displayMemberName(row.fullName),
         Email: row.email || "",
         "Login Date/Time": formatDateTime(row.loginDateTime),
         "IP Address": row.ipAddress || "",
         "User Agent": row.userAgent || "",
-      })),
-    );
+      }));
+  }
+
+  function exportCurrentPage(format: AdminExportFormat) {
+    return exportAdminRows(format, "member-login-details", getExportRows());
   }
 
   return (
     <section className="member-login-page" aria-labelledby="member-login-title">
-      <header className="member-login-toolbar">
-        <div className="member-login-title">
-          <h1 id="member-login-title">Member Login Details</h1>
-          <p>Check All the details</p>
-        </div>
+      <AdminPageHeader
+        title="Member Login Details"
+        count={totalCount}
+        titleId="member-login-title"
+      >
         <div className="member-login-actions">
           <label className="member-login-search">
             <Search size={16} aria-hidden="true" />
@@ -162,17 +182,12 @@ export default function MemberLoginDetailsPage() {
           >
             <RefreshCw size={16} aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            className="member-login-export-button"
+          <ExportDropdown
             disabled={loading || rows.length === 0}
-            onClick={exportCurrentPage}
-          >
-            <Download size={14} aria-hidden="true" />
-            Export
-          </button>
+            onExport={exportCurrentPage}
+          />
         </div>
-      </header>
+      </AdminPageHeader>
 
       {error && (
         <div className="member-login-state is-error" role="alert">

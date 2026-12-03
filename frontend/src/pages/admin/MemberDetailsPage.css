@@ -16,7 +16,7 @@
 .member-details__title h1 {
   margin: 0;
   color: #211d1a;
-  font-size: 24px;
+  font-size: 24px !important;
   font-weight: 700;
   letter-spacing: -0.02em;
 }
@@ -408,5 +408,35 @@
   :root:has(.workspace[data-route="/admin/reports/members"]) .sidebar {
     left: 10px;
     width: 60px;
+  }
+}
+
+@media (max-width: 991px) {
+  .member-details-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+  }
+
+  .member-details-card__heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .member-details-card__fields {
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .member-details-card__actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 520px) {
+  .member-details-card__fields {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -1,13 +1,18 @@
 import { useEffect, useState } from "react";
 import {
-  Download,
   FolderPlus,
   RefreshCw,
   Search,
 } from "lucide-react";
 import { Pagination } from "../../components";
 import { apiGet } from "../../lib/api.js";
-import { exportCsv, formatDateTime } from "../../model";
+import { formatDateTime } from "../../model";
+import {
+  ExportDropdown,
+  exportAdminRows,
+  type AdminExportFormat,
+} from "./SubscriptionPage";
+import { AdminPageHeader } from "./AdminProfilePage";
 import "./DisclaimedCusDecsPage.css";
 
 type DisclaimedCusDecRow = {
@@ -82,12 +87,27 @@ export default function DisclaimedCusDecsPage() {
   const [rows, setRows] = useState<DisclaimedCusDecRow[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(
+    () => (window.innerWidth >= 1000 ? 10 : 5),
+  );
   const [searchText, setSearchText] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const breakpoint = window.matchMedia("(min-width: 1000px)");
+    const handleBreakpointChange = (event: MediaQueryListEvent) => {
+      setLoading(true);
+      setError("");
+      setPageSize(event.matches ? 10 : 5);
+      setPage(1);
+    };
+    breakpoint.addEventListener("change", handleBreakpointChange);
+    return () =>
+      breakpoint.removeEventListener("change", handleBreakpointChange);
+  }, []);
 
   function beginLoading() {
     setLoading(true);
@@ -143,10 +163,8 @@ export default function DisclaimedCusDecsPage() {
     };
   }, [page, pageSize, refreshKey, searchTerm]);
 
-  function exportCurrentPage() {
-    exportCsv(
-      "disclaimed-cusdecs",
-      rows.map((row) => ({
+  function getExportRows() {
+    return rows.map((row) => ({
         "CusDec Number": row.cusDecNumber || "",
         Office: row.officeCode || "",
         "Declarant TIN": row.declarantTinNumber || "",
@@ -167,8 +185,11 @@ export default function DisclaimedCusDecsPage() {
           row.consigneeDisclaimed,
           row.consigneeDisclaimedDateTime,
         ),
-      })),
-    );
+      }));
+  }
+
+  function exportCurrentPage(format: AdminExportFormat) {
+    return exportAdminRows(format, "disclaimed-cusdecs", getExportRows());
   }
 
   return (
@@ -176,11 +197,11 @@ export default function DisclaimedCusDecsPage() {
       className="disclaimed-cusdecs-page"
       aria-labelledby="disclaimed-cusdecs-title"
     >
-      <header className="disclaimed-cusdecs-toolbar">
-        <div className="disclaimed-cusdecs-title">
-          <h1 id="disclaimed-cusdecs-title">Disclaimed CusDecs</h1>
-          <p>Check All the details</p>
-        </div>
+      <AdminPageHeader
+        title="Disclaimed CusDecs"
+        count={totalCount}
+        titleId="disclaimed-cusdecs-title"
+      >
         <div className="disclaimed-cusdecs-actions">
           <label className="disclaimed-cusdecs-search">
             <Search size={16} aria-hidden="true" />
@@ -214,17 +235,12 @@ export default function DisclaimedCusDecsPage() {
           >
             <RefreshCw size={16} aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            className="disclaimed-cusdecs-export-button"
+          <ExportDropdown
             disabled={loading || rows.length === 0}
-            onClick={exportCurrentPage}
-          >
-            <Download size={14} aria-hidden="true" />
-            Export
-          </button>
+            onExport={exportCurrentPage}
+          />
         </div>
-      </header>
+      </AdminPageHeader>
 
       {error && (
         <div className="disclaimed-cusdecs-state is-error" role="alert">

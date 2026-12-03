@@ -44,6 +44,51 @@ type AdminProfilePageProps = {
   canChangePassword: boolean;
 };
 
+export function AdminPageHeader({
+  title,
+  count,
+  titleId,
+  introActions,
+  children,
+}: {
+  title: string;
+  count?: number;
+  titleId?: string;
+  introActions?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <header className="admin-page-header">
+      <div className="admin-page-header__intro-row">
+        <div className="admin-page-header__intro">
+          <p className="admin-page-header__date">WEDNESDAY, 2 DECEMBER 2026</p>
+          <h2 className="admin-page-header__greeting">Good evening, Demo</h2>
+          <p className="admin-page-header__subtitle">
+            Here&apos;s what&apos;s happening with your workspace today.
+          </p>
+        </div>
+        {introActions && (
+          <div className="admin-page-header__intro-actions">{introActions}</div>
+        )}
+      </div>
+      <div className="admin-page-header__content">
+        <div className="admin-page-header__copy">
+          <div className="admin-page-header__title-row">
+            <h1 id={titleId}>{title}</h1>
+            {typeof count === "number" && (
+              <span className="admin-page-header__count">{count} total</span>
+            )}
+          </div>
+          <p className="admin-page-header__action">Check All the details</p>
+        </div>
+        {children && (
+          <div className="admin-page-header__controls">{children}</div>
+        )}
+      </div>
+    </header>
+  );
+}
+
 export default function AdminProfilePage({
   profile,
   profileError,
@@ -212,12 +257,7 @@ export default function AdminProfilePage({
 
   return (
     <section className="admin-profile-page" aria-labelledby="admin-profile-title">
-      <header className="admin-profile-page__heading">
-        <div>
-          <h1 id="admin-profile-title">MY profile</h1>
-          <p>Check All the details</p>
-        </div>
-      </header>
+      <AdminPageHeader title="MY profile" titleId="admin-profile-title" />
 
       {profileError && (
         <p className="admin-profile-page__error" role="status">

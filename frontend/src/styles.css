@@ -517,7 +517,6 @@ select:focus-visible,
   margin-left: 107px;
   margin-right: 22px;
   padding: 31px 0 28px;
-  max-width: 1800px;
   min-height: 100vh;
 }
 .workspace-header {
@@ -2114,7 +2113,7 @@ input[type="checkbox"] {
   .page-buttons {
     width: auto;
     justify-content: flex-end;
-    margin-left: auto;
+    margin-left: 0;
   }
   .dashboard-grid {
     grid-template-columns: 1fr;

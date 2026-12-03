@@ -819,6 +819,35 @@
   }
 }
 
+@media (max-width: 991px) {
+  .subscription-report-card,
+  .subscription-member-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+  }
+
+  .subscription-report-card__heading,
+  .subscription-member-card__heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .subscription-report-card__details,
+  .subscription-member-card__metadata {
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .subscription-report-card__details,
+  .subscription-member-card__metadata {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 :root:has(.workspace[data-route*="/members/"]) {
   color-scheme: light;
   color: #0f2a35;

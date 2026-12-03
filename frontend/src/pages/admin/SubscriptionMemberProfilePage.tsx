@@ -8,7 +8,6 @@ import {
   Building2,
   BriefcaseBusiness,
   Contact,
-  Download,
   Hash,
   Mail,
   Phone,
@@ -18,7 +17,13 @@ import {
 } from "lucide-react";
 import { Button, Field, Modal, Pagination } from "../../components";
 import { apiGet, apiMutation } from "../../lib/api.js";
-import { exportCsv, formatDateTime } from "../../model";
+import { formatDateTime } from "../../model";
+import {
+  ExportDropdown,
+  exportAdminRows,
+  type AdminExportFormat,
+} from "./SubscriptionPage";
+import { AdminPageHeader } from "./AdminProfilePage";
 import "./SubscriptionDetailsPage.css";
 
 type MemberProfile = {
@@ -125,7 +130,9 @@ export default function SubscriptionMemberProfilePage({
 }) {
   const [response, setResponse] = useState<MemberProfileResponse | null>(null);
   const [loginPage, setLoginPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(
+    () => (window.innerWidth >= 1000 ? 10 : 5),
+  );
   const [subscriptionSearchText, setSubscriptionSearchText] = useState("");
   const [searchText, setSearchText] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
@@ -144,6 +151,17 @@ export default function SubscriptionMemberProfilePage({
   const [actionError, setActionError] = useState("");
   const [actionSubmitting, setActionSubmitting] = useState(false);
   const [toast, setToast] = useState("");
+
+  useEffect(() => {
+    const breakpoint = window.matchMedia("(min-width: 1000px)");
+    const handleBreakpointChange = (event: MediaQueryListEvent) => {
+      setPageSize(event.matches ? 10 : 5);
+      setLoginPage(1);
+    };
+    breakpoint.addEventListener("change", handleBreakpointChange);
+    return () =>
+      breakpoint.removeEventListener("change", handleBreakpointChange);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -233,21 +251,24 @@ export default function SubscriptionMemberProfilePage({
       .join("")
       .toUpperCase() ?? "?";
 
-  function exportLogins() {
-    exportCsv(
-      "member-login-details",
-      logins.map((row) => ({
+  function getLoginExportRows() {
+    return logins.map((row) => ({
         "Login Date/Time": formatDateTime(row.loginDateTime),
         "IP Address": row.ipAddress ?? "",
         "User Agent": row.userAgent ?? "",
-      })),
+      }));
+  }
+
+  function exportLogins(format: AdminExportFormat) {
+    return exportAdminRows(
+      format,
+      "member-login-details",
+      getLoginExportRows(),
     );
   }
 
-  function exportSubscriptions() {
-    exportCsv(
-      "member-subscriptions",
-      filteredSubscriptions.map((subscription) => ({
+  function getSubscriptionExportRows() {
+    return filteredSubscriptions.map((subscription) => ({
         "Subscription Name": subscription.name,
         "Subscription Type": subscription.type,
         "Subscription For": subscription.subscriptionFor,
@@ -260,7 +281,14 @@ export default function SubscriptionMemberProfilePage({
         "Company Name": subscription.companyName ?? "",
         "TIN Number": subscription.tinNumber ?? "",
         "Paid Amount (LKR)": formatAmount(subscription.paidAmount),
-      })),
+      }));
+  }
+
+  function exportSubscriptions(format: AdminExportFormat) {
+    return exportAdminRows(
+      format,
+      "member-subscriptions",
+      getSubscriptionExportRows(),
     );
   }
 
@@ -338,12 +366,7 @@ export default function SubscriptionMemberProfilePage({
 
   return (
     <section className="subscription-member-profile" aria-labelledby="member-profile-title">
-      <header className="subscription-member-profile__toolbar">
-        <div className="subscription-report__title">
-          <h1 id="member-profile-title">MY profile</h1>
-          <p>Check All the details</p>
-        </div>
-      </header>
+      <AdminPageHeader title="MY profile" titleId="member-profile-title" />
 
       {error && (
         <div className="subscription-report__state is-error" role="alert">
@@ -492,15 +515,10 @@ export default function SubscriptionMemberProfilePage({
                 >
                   <RefreshCw size={16} aria-hidden="true" />
                 </button>
-                <button
-                  type="button"
-                  className="subscription-report__export-button"
+                <ExportDropdown
                   disabled={loading || filteredSubscriptions.length === 0}
-                  onClick={exportSubscriptions}
-                >
-                  <Download size={14} aria-hidden="true" />
-                  Export
-                </button>
+                  onExport={exportSubscriptions}
+                />
               </div>
             </header>
             {filteredSubscriptions.length === 0 ? (
@@ -588,15 +606,10 @@ export default function SubscriptionMemberProfilePage({
                 >
                   <RefreshCw size={16} aria-hidden="true" />
                 </button>
-                <button
-                  type="button"
-                  className="subscription-report__export-button"
+                <ExportDropdown
                   disabled={loading || logins.length === 0}
-                  onClick={exportLogins}
-                >
-                  <Download size={14} aria-hidden="true" />
-                  Export
-                </button>
+                  onExport={exportLogins}
+                />
               </div>
             </header>
             {logins.length === 0 ? (

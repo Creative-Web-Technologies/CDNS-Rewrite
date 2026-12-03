@@ -1,18 +1,369 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
+import {
+  ChevronDown,
+  Copy,
+  Download,
+  File,
+  FileSpreadsheet,
+  FileText,
+  Printer,
+} from "lucide-react";
 import {
   Button,
   Asset,
   DesignScreen,
   Field,
   Modal,
-  PageTitle,
   Pagination,
   Toolbar,
 } from "../../components";
 import { apiGet, apiMutation } from "../../lib/api.js";
 import { exportCsv } from "../../model";
+import { AdminPageHeader } from "./AdminProfilePage";
 import "./SubscriptionPage.css";
+
+export type AdminExportFormat = "print" | "csv" | "excel" | "pdf" | "copy";
+
+type ZipEntry = { name: string; data: Uint8Array };
+
+function crc32(data: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of data) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function createZip(entries: ZipEntry[]): ArrayBuffer {
+  const encoder = new TextEncoder();
+  const prepared = entries.map((entry) => ({
+    name: encoder.encode(entry.name),
+    data: entry.data,
+    crc: crc32(entry.data),
+  }));
+  const localSize = prepared.reduce(
+    (size, entry) => size + 30 + entry.name.length + entry.data.length,
+    0,
+  );
+  const centralSize = prepared.reduce(
+    (size, entry) => size + 46 + entry.name.length,
+    0,
+  );
+  const buffer = new ArrayBuffer(localSize + centralSize + 22);
+  const bytes = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  const localOffsets: number[] = [];
+  let offset = 0;
+
+  for (const entry of prepared) {
+    localOffsets.push(offset);
+    view.setUint32(offset, 0x04034b50, true);
+    view.setUint16(offset + 4, 20, true);
+    view.setUint16(offset + 6, 0x0800, true);
+    view.setUint16(offset + 8, 0, true);
+    view.setUint16(offset + 12, 33, true);
+    view.setUint32(offset + 14, entry.crc, true);
+    view.setUint32(offset + 18, entry.data.length, true);
+    view.setUint32(offset + 22, entry.data.length, true);
+    view.setUint16(offset + 26, entry.name.length, true);
+    view.setUint16(offset + 28, 0, true);
+    bytes.set(entry.name, offset + 30);
+    bytes.set(entry.data, offset + 30 + entry.name.length);
+    offset += 30 + entry.name.length + entry.data.length;
+  }
+
+  const centralOffset = offset;
+  prepared.forEach((entry, index) => {
+    view.setUint32(offset, 0x02014b50, true);
+    view.setUint16(offset + 4, 20, true);
+    view.setUint16(offset + 6, 20, true);
+    view.setUint16(offset + 8, 0x0800, true);
+    view.setUint16(offset + 10, 0, true);
+    view.setUint16(offset + 14, 33, true);
+    view.setUint32(offset + 16, entry.crc, true);
+    view.setUint32(offset + 20, entry.data.length, true);
+    view.setUint32(offset + 24, entry.data.length, true);
+    view.setUint16(offset + 28, entry.name.length, true);
+    view.setUint16(offset + 30, 0, true);
+    view.setUint16(offset + 32, 0, true);
+    view.setUint16(offset + 34, 0, true);
+    view.setUint16(offset + 36, 0, true);
+    view.setUint32(offset + 38, 0, true);
+    view.setUint32(offset + 42, localOffsets[index], true);
+    bytes.set(entry.name, offset + 46);
+    offset += 46 + entry.name.length;
+  });
+
+  const centralLength = offset - centralOffset;
+  view.setUint32(offset, 0x06054b50, true);
+  view.setUint16(offset + 4, 0, true);
+  view.setUint16(offset + 6, 0, true);
+  view.setUint16(offset + 8, prepared.length, true);
+  view.setUint16(offset + 10, prepared.length, true);
+  view.setUint32(offset + 12, centralLength, true);
+  view.setUint32(offset + 16, centralOffset, true);
+  view.setUint16(offset + 20, 0, true);
+  return buffer;
+}
+
+function createXlsx(rows: Record<string, unknown>[]): ArrayBuffer {
+  const columns = Object.keys(rows[0] ?? {});
+  const escapeXml = (value: unknown) =>
+    Array.from(String(value ?? ""))
+      .filter((character) => {
+        const code = character.charCodeAt(0);
+        return code >= 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
+      })
+      .join("")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&apos;");
+  const columnName = (index: number) => {
+    let value = index + 1;
+    let name = "";
+    while (value > 0) {
+      value -= 1;
+      name = String.fromCharCode(65 + (value % 26)) + name;
+      value = Math.floor(value / 26);
+    }
+    return name;
+  };
+  const records = [columns, ...rows.map((row) => columns.map((key) => row[key]))];
+  const sheetRows = records
+    .map(
+      (record, rowIndex) =>
+        `<row r="${rowIndex + 1}">${record
+          .map((value, columnIndex) => {
+            const reference = `${columnName(columnIndex)}${rowIndex + 1}`;
+            if (typeof value === "number" && Number.isFinite(value)) {
+              return `<c r="${reference}"><v>${value}</v></c>`;
+            }
+            if (typeof value === "boolean") {
+              return `<c r="${reference}" t="b"><v>${value ? 1 : 0}</v></c>`;
+            }
+            return `<c r="${reference}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`;
+          })
+          .join("")}</row>`,
+    )
+    .join("");
+  const files = [
+    {
+      name: "[Content_Types].xml",
+      content:
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+    },
+    {
+      name: "_rels/.rels",
+      content:
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+    },
+    {
+      name: "xl/workbook.xml",
+      content:
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    },
+    {
+      name: "xl/_rels/workbook.xml.rels",
+      content:
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+    },
+    {
+      name: "xl/worksheets/sheet1.xml",
+      content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetRows}</sheetData></worksheet>`,
+    },
+  ];
+  const encoder = new TextEncoder();
+  return createZip(
+    files.map((file) => ({
+      name: file.name,
+      data: encoder.encode(file.content),
+    })),
+  );
+}
+
+// Shared export behavior stays in this allowed page file to avoid adding files.
+// eslint-disable-next-line react/only-export-components
+export function exportAdminRows(
+  format: AdminExportFormat,
+  fileName: string,
+  rows: Record<string, unknown>[],
+): void | Promise<void> {
+  if (rows.length === 0) return;
+  const columns = Object.keys(rows[0]);
+  const escapeHtml = (value: unknown) =>
+    String(value ?? "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#39;");
+  const table = `<table><thead><tr>${columns
+    .map((column) => `<th>${escapeHtml(column)}</th>`)
+    .join("")}</tr></thead><tbody>${rows
+    .map(
+      (row) =>
+        `<tr>${columns
+          .map((column) => `<td>${escapeHtml(row[column])}</td>`)
+          .join("")}</tr>`,
+    )
+    .join("")}</tbody></table>`;
+
+  if (format === "csv") {
+    exportCsv(fileName, rows);
+    return;
+  }
+
+  if (format === "excel") {
+    const url = URL.createObjectURL(
+      new Blob([createXlsx(rows)], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${fileName}.xlsx`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return;
+  }
+
+  if (format === "copy") {
+    const text = [
+      columns.join("\t"),
+      ...rows.map((row) =>
+        columns.map((column) => String(row[column] ?? "")).join("\t"),
+      ),
+    ].join("\n");
+    return navigator.clipboard.writeText(text);
+  }
+
+  const printWindow = window.open("", "_blank");
+  if (!printWindow) {
+    throw new Error("The browser blocked the export print window.");
+  }
+  printWindow.document.open();
+  printWindow.document.write(
+    `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(fileName)}</title><style>body{font:14px Arial,sans-serif;padding:24px}h1{font-size:20px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #cbd5e1;padding:8px;text-align:left}th{background:#f1f5f9}</style></head><body><h1>${escapeHtml(fileName)}</h1>${table}</body></html>`,
+  );
+  printWindow.document.close();
+  printWindow.focus();
+  printWindow.print();
+}
+
+export function ExportDropdown({
+  onExport,
+  disabled = false,
+}: {
+  onExport: (format: AdminExportFormat) => void | Promise<void>;
+  disabled?: boolean;
+}) {
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const [isOpen, setIsOpen] = useState(false);
+  const [status, setStatus] = useState("");
+  const statusTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(event.target as Node)
+      ) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      if (statusTimeoutRef.current !== null) {
+        window.clearTimeout(statusTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const options = [
+    { label: "Print", icon: <Printer size={16} aria-hidden="true" />, value: "print" },
+    { label: "CSV", icon: <FileText size={16} aria-hidden="true" />, value: "csv" },
+    {
+      label: "Excel",
+      icon: <FileSpreadsheet size={16} aria-hidden="true" />,
+      value: "excel",
+    },
+    { label: "PDF", icon: <File size={16} aria-hidden="true" />, value: "pdf" },
+    { label: "Copy", icon: <Copy size={16} aria-hidden="true" />, value: "copy" },
+  ] as const;
+
+  async function selectExport(format: AdminExportFormat) {
+    setIsOpen(false);
+    if (statusTimeoutRef.current !== null) {
+      window.clearTimeout(statusTimeoutRef.current);
+      statusTimeoutRef.current = null;
+    }
+    setStatus("");
+    try {
+      await onExport(format);
+      if (format === "copy") {
+        setStatus("Copied to clipboard successfully");
+        statusTimeoutRef.current = window.setTimeout(() => {
+          setStatus("");
+          statusTimeoutRef.current = null;
+        }, 3000);
+      }
+    } catch (cause) {
+      setStatus(
+        cause instanceof Error
+          ? cause.message
+          : "The export could not be completed.",
+      );
+    }
+  }
+
+  return (
+    <div className="admin-export-dropdown" ref={dropdownRef}>
+      <button
+        type="button"
+        className="btn-standard export-btn admin-export-dropdown__trigger"
+        aria-expanded={isOpen}
+        aria-haspopup="menu"
+        disabled={disabled}
+        onClick={() => setIsOpen((open) => !open)}
+      >
+        <Download size={16} aria-hidden="true" />
+        Export
+        <ChevronDown size={14} aria-hidden="true" />
+      </button>
+      {isOpen && (
+        <div className="admin-export-dropdown__menu" role="menu">
+          {options.map((option) => (
+            <button
+              type="button"
+              className="admin-export-dropdown__option"
+              key={option.value}
+              role="menuitem"
+              disabled={disabled}
+              onClick={() => void selectExport(option.value)}
+            >
+              {option.icon}
+              {option.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {status && (
+        <span className="admin-export-dropdown__status" role="status">
+          {status}
+        </span>
+      )}
+    </div>
+  );
+}
 
 type SubscriptionPlan = {
   id: number;
@@ -76,9 +427,13 @@ export default function SubscriptionPage({
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [loading, setLoading] = useState(route !== "/subscriptions/new");
   const [error, setError] = useState("");
+  const [exportNotice, setExportNotice] = useState("");
+  const exportNoticeTimeoutRef = useRef<number | null>(null);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(
+    () => (window.innerWidth >= 1000 ? 10 : 5),
+  );
   const [refreshKey, setRefreshKey] = useState(0);
   const [draft, setDraft] = useState<PlanDraft>(EMPTY_DRAFT);
   const [formError, setFormError] = useState("");
@@ -87,7 +442,27 @@ export default function SubscriptionPage({
   const [confirmError, setConfirmError] = useState("");
   const [confirming, setConfirming] = useState(false);
 
+  useEffect(
+    () => () => {
+      if (exportNoticeTimeoutRef.current !== null) {
+        window.clearTimeout(exportNoticeTimeoutRef.current);
+      }
+    },
+    [],
+  );
+
   const isNewRoute = route === "/subscriptions/new";
+
+  useEffect(() => {
+    const breakpoint = window.matchMedia("(min-width: 1000px)");
+    const handleBreakpointChange = (event: MediaQueryListEvent) => {
+      setPageSize(event.matches ? 10 : 5);
+      setPage(1);
+    };
+    breakpoint.addEventListener("change", handleBreakpointChange);
+    return () =>
+      breakpoint.removeEventListener("change", handleBreakpointChange);
+  }, []);
 
   useEffect(() => {
     if (isNewRoute) return;
@@ -147,10 +522,8 @@ export default function SubscriptionPage({
     setRefreshKey((value) => value + 1);
   }
 
-  function exportPlans() {
-    exportCsv(
-      "subscriptions",
-      filteredPlans.map((plan) => ({
+  function getPlanExportRows() {
+    return filteredPlans.map((plan) => ({
         "Subscription Name": plan.name,
         "Subscription Action": plan.actionName,
         Amount: formatAmount(plan.amount),
@@ -158,8 +531,29 @@ export default function SubscriptionPage({
         "Subscription Type": plan.typeName || "",
         "Subscription Status":
           plan.statusName || (plan.status === 1 ? "Active" : "Inactive"),
-      })),
-    );
+      }));
+  }
+
+  async function exportPlans(format: AdminExportFormat) {
+    try {
+      await exportAdminRows(format, "subscriptions", getPlanExportRows());
+      if (format === "copy") {
+        if (exportNoticeTimeoutRef.current !== null) {
+          window.clearTimeout(exportNoticeTimeoutRef.current);
+        }
+        setExportNotice("Copied to clipboard successfully");
+        exportNoticeTimeoutRef.current = window.setTimeout(() => {
+          setExportNotice("");
+          exportNoticeTimeoutRef.current = null;
+        }, 3000);
+      }
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "The subscription export could not be completed.",
+      );
+    }
   }
 
   async function savePlan(event: FormEvent<HTMLFormElement>) {
@@ -217,7 +611,7 @@ export default function SubscriptionPage({
 
     return (
       <>
-        <PageTitle title="Add New Subscription" />
+        <AdminPageHeader title="Add New Subscription" />
         <section className="subscription-create-card">
           <form className="subscription-create-form" onSubmit={savePlan}>
             {formError && (
@@ -319,8 +713,26 @@ export default function SubscriptionPage({
 
   return (
     <>
+      {exportNotice && (
+        <div className="subscription-export-toast" role="status">
+          {exportNotice}
+        </div>
+      )}
       <div className="subscription-page-heading">
-        <PageTitle title="Subscription" count={plans.length}>
+        <AdminPageHeader
+          title="Subscription"
+          count={plans.length}
+          introActions={
+            canManage && (
+              <Button
+                tone="primary"
+                onClick={() => navigate("/admin/subscriptions/new")}
+              >
+                + New Subscription
+              </Button>
+            )
+          }
+        >
           <DesignScreen.Provider value={167}>
             <Toolbar
               query={query}
@@ -329,11 +741,26 @@ export default function SubscriptionPage({
                 setPage(1);
               }}
               onRefresh={refreshPlans}
-              onExport={exportPlans}
+              onExport={() => void exportPlans("csv")}
+              exportOptions={(
+                ["print", "csv", "excel", "pdf", "copy"] as const
+              ).map((format) => ({
+                label:
+                  format === "print"
+                    ? "Print"
+                    : format === "csv"
+                      ? "CSV"
+                      : format === "excel"
+                        ? "Excel"
+                        : format === "pdf"
+                          ? "PDF"
+                          : "Copy",
+                onExport: () => void exportPlans(format),
+              }))}
               canExport={filteredPlans.length > 0}
             />
           </DesignScreen.Provider>
-        </PageTitle>
+        </AdminPageHeader>
       </div>
 
       {error && (

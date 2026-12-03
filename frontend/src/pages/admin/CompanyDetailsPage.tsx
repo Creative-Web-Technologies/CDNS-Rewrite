@@ -1,8 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Download, RefreshCw, Search } from "lucide-react";
+import { RefreshCw, Search } from "lucide-react";
 import { Button, Field, Modal, Pagination } from "../../components";
 import { apiGet, apiMutation } from "../../lib/api.js";
-import { exportCsv } from "../../model";
+import {
+  ExportDropdown,
+  exportAdminRows,
+  type AdminExportFormat,
+} from "./SubscriptionPage";
+import { AdminPageHeader } from "./AdminProfilePage";
 import "./CompanyDetailsPage.css";
 
 type CompanyDetailsRow = {
@@ -68,7 +73,9 @@ export default function CompanyDetailsPage({
   const [rows, setRows] = useState<CompanyDetailsRow[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(
+    () => (window.innerWidth >= 1000 ? 10 : 5),
+  );
   const [filterInputs, setFilterInputs] = useState<CompanyFilters>(emptyFilters);
   const [filters, setFilters] = useState<CompanyFilters>(emptyFilters);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -84,6 +91,19 @@ export default function CompanyDetailsPage({
   const [actionError, setActionError] = useState("");
   const [actionSubmitting, setActionSubmitting] = useState(false);
   const [toast, setToast] = useState("");
+
+  useEffect(() => {
+    const breakpoint = window.matchMedia("(min-width: 1000px)");
+    const handleBreakpointChange = (event: MediaQueryListEvent) => {
+      setLoading(true);
+      setError("");
+      setPageSize(event.matches ? 10 : 5);
+      setPage(1);
+    };
+    breakpoint.addEventListener("change", handleBreakpointChange);
+    return () =>
+      breakpoint.removeEventListener("change", handleBreakpointChange);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -162,10 +182,8 @@ export default function CompanyDetailsPage({
     setRefreshKey((current) => current + 1);
   }
 
-  function exportRows() {
-    exportCsv(
-      "company-details",
-      rows.map((row) => ({
+  function getExportRows() {
+    return rows.map((row) => ({
         "Company Name": row.companyName,
         TIN: row.tinNumber,
         "Member Email": row.memberEmail ?? "",
@@ -173,8 +191,11 @@ export default function CompanyDetailsPage({
         "Member Name": row.memberName ?? "",
         Designation: row.designation ?? "",
         Status: row.status,
-      })),
-    );
+      }));
+  }
+
+  function exportRows(format: AdminExportFormat) {
+    return exportAdminRows(format, "company-details", getExportRows());
   }
 
   async function submitStatusChange() {
@@ -233,11 +254,11 @@ export default function CompanyDetailsPage({
       className="company-details-page"
       aria-labelledby="company-details-title"
     >
-      <header className="company-details-toolbar">
-        <div className="company-details-title">
-          <h1 id="company-details-title">Company Details</h1>
-          <p>Check all the details</p>
-        </div>
+      <AdminPageHeader
+        title="Company Details"
+        count={totalCount}
+        titleId="company-details-title"
+      >
         <div className="company-details-toolbar__actions">
           <label className="company-details-search">
             <Search size={17} aria-hidden="true" />
@@ -259,17 +280,12 @@ export default function CompanyDetailsPage({
           >
             <RefreshCw size={17} aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            className="company-details-export-button"
+          <ExportDropdown
             disabled={loading || rows.length === 0}
-            onClick={exportRows}
-          >
-            <Download size={16} aria-hidden="true" />
-            Export
-          </button>
+            onExport={exportRows}
+          />
         </div>
-      </header>
+      </AdminPageHeader>
 
       {error && (
         <div className="company-details-state is-error" role="alert">

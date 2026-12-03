@@ -26,17 +26,18 @@ import {
   Detail,
   Field,
   Modal,
-  PageTitle,
   Pagination,
   Status,
   Toolbar,
-  usePaging,
 } from "../../components";
 import BannerScene from "../../components/dashboard/BannerScene";
 import { apiGet, apiMutation } from "../../lib/api.js";
 import { useAuth } from "../../contexts/useAuth.js";
 import "../../styles.css";
-import SubscriptionPage from "./SubscriptionPage";
+import SubscriptionPage, {
+  exportAdminRows,
+  type AdminExportFormat,
+} from "./SubscriptionPage";
 import SubscriptionDetailsPage from "./SubscriptionDetailsPage";
 import SubscriptionMembersPage from "./SubscriptionMembersPage";
 import SubscriptionMemberProfilePage from "./SubscriptionMemberProfilePage";
@@ -45,10 +46,9 @@ import MemberLoginDetailsPage from "./MemberLoginDetailsPage";
 import DisclaimedCusDecsPage from "./DisclaimedCusDecsPage";
 import MemberDetailsPage from "./MemberDetailsPage";
 import CompanyDetailsPage from "./CompanyDetailsPage";
-import AdminProfilePage from "./AdminProfilePage";
+import AdminProfilePage, { AdminPageHeader } from "./AdminProfilePage";
 import { getAdminPageIcon } from "./adminNavigationIcons";
 import {
-  exportCsv,
   formatDateTime,
   formatNumber,
   type CusDecDashboard,
@@ -1936,7 +1936,10 @@ function UserGroupMappingPage({ canManage }: { canManage: boolean }) {
 
   return (
     <div className="user-group-mapping-page">
-      <PageTitle title="User Group Mapping" />
+      <AdminPageHeader
+        title="User Group Mapping"
+        count={employees.length}
+      />
       {loading ? (
         <section className="card admin-state" aria-live="polite">
           Loading employee group mappings…
@@ -2229,8 +2232,14 @@ function ResourcePage({
   const [processingCounts, setProcessingCounts] =
     useState<DeclarationStatusCounts | null>(null);
   const [query, setQuery] = useState("");
+  const [responsivePageSize, setResponsivePageSize] = useState(
+    () => (window.innerWidth >= 1000 ? 10 : 5),
+  );
+  const [clientPage, setClientPage] = useState(1);
   const [serverPage, setServerPage] = useState(1);
-  const [serverPageSize, setServerPageSize] = useState(10);
+  const [serverPageSize, setServerPageSize] = useState(
+    () => (window.innerWidth >= 1000 ? 10 : 5),
+  );
   const [serverTotalCount, setServerTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -2257,6 +2266,20 @@ function ResourcePage({
   const [groupQuery, setGroupQuery] = useState("");
   const [selectedPermissionIds, setSelectedPermissionIds] = useState<string[]>([]);
   const [permissionQuery, setPermissionQuery] = useState("");
+
+  useEffect(() => {
+    const breakpoint = window.matchMedia("(min-width: 1000px)");
+    const handleBreakpointChange = (event: MediaQueryListEvent) => {
+      const nextPageSize = event.matches ? 10 : 5;
+      setResponsivePageSize(nextPageSize);
+      setClientPage(1);
+      setServerPageSize(nextPageSize);
+      setServerPage(1);
+    };
+    breakpoint.addEventListener("change", handleBreakpointChange);
+    return () =>
+      breakpoint.removeEventListener("change", handleBreakpointChange);
+  }, []);
 
   const endpoint = definition.endpoint;
   const isProcessing = route.startsWith("/processing/");
@@ -2291,8 +2314,27 @@ function ResourcePage({
         ),
     [isServerPaged, query, rows],
   );
-  const paging = usePaging(filteredRows, isServerPaged ? "" : query);
-  const visibleRows = isServerPaged ? rows : paging.rows;
+  const clientPageCount = Math.max(
+    1,
+    Math.ceil(filteredRows.length / responsivePageSize),
+  );
+  const visibleClientPage = Math.min(clientPage, clientPageCount);
+  const clientPagination = {
+    count: filteredRows.length,
+    page: visibleClientPage,
+    size: responsivePageSize,
+    setPage: setClientPage,
+    setSize: (size: number) => {
+      setResponsivePageSize(size);
+      setClientPage(1);
+    },
+  };
+  const visibleRows = isServerPaged
+    ? rows
+    : filteredRows.slice(
+        (visibleClientPage - 1) * responsivePageSize,
+        visibleClientPage * responsivePageSize,
+      );
   const serverPagination = {
     count: serverTotalCount,
     page: serverPage,
@@ -2303,12 +2345,30 @@ function ResourcePage({
       setServerPage(1);
     },
   };
-  const pagination = isServerPaged ? serverPagination : paging.pagination;
+  const pagination = isServerPaged ? serverPagination : clientPagination;
   const totalProcessingCount = processingCounts
     ? processingCounts.pending +
       processingCounts.inProgress +
       processingCounts.rejected
     : undefined;
+
+  async function runExport(
+    format: AdminExportFormat,
+    exportRows: PortalRow[],
+  ) {
+    try {
+      await exportAdminRows(format, pageKey, exportRows);
+      if (format === "copy") {
+        setToast("Copied to clipboard successfully");
+      }
+    } catch (cause) {
+      setToast(
+        cause instanceof Error
+          ? cause.message
+          : "The export could not be completed.",
+      );
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -2525,7 +2585,8 @@ function ResourcePage({
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(""), 4000);
+    const duration = toast === "Copied to clipboard successfully" ? 3000 : 4000;
+    const timer = window.setTimeout(() => setToast(""), duration);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -2540,24 +2601,36 @@ function ResourcePage({
       query={query}
       onQuery={(value) => {
         setQuery(value);
+        setClientPage(1);
         if (isServerPaged) setServerPage(1);
       }}
       onRefresh={refresh}
-      onExport={() => exportCsv(pageKey, filteredRows)}
-      exportOptions={
-        isProcessing
+      onExport={() => void runExport("csv", filteredRows)}
+      exportOptions={[
+        ...(["print", "csv", "excel", "pdf", "copy"] as const).map(
+          (format) => ({
+            label:
+              format === "print"
+                ? "Print"
+                : format === "csv"
+                  ? "CSV"
+                  : format === "excel"
+                    ? "Excel"
+                    : format === "pdf"
+                      ? "PDF"
+                      : "Copy",
+            onExport: () => void runExport(format, filteredRows),
+          }),
+        ),
+        ...(isProcessing
           ? [
               {
-                label: "Export filtered results",
-                onExport: () => exportCsv(pageKey, filteredRows),
-              },
-              {
-                label: "Export current page",
-                onExport: () => exportCsv(pageKey, visibleRows),
+                label: "Export current page (CSV)",
+                onExport: () => void runExport("csv", visibleRows),
               },
             ]
-          : undefined
-      }
+          : []),
+      ]}
       canExport={filteredRows.length > 0}
     />
   ) : null;
@@ -2841,7 +2914,7 @@ function ResourcePage({
 
   return (
     <>
-      <PageTitle
+      <AdminPageHeader
         title={
           isReadySettingPage && editing
             ? `${isNew ? "Add" : "Edit"} Ready to Process Setting`
@@ -2855,6 +2928,58 @@ function ResourcePage({
               : isProcessing
               ? totalProcessingCount
               : rows.length
+        }
+        introActions={
+          pageKey === "rules" &&
+          !route.endsWith("/new") &&
+          !route.includes("/edit/") ? (
+            <Button
+              tone="primary"
+              className="workspace-header-create-button"
+              onClick={() =>
+                navigate(toPublicRoute("/processing-settings/new"))
+              }
+            >
+              + New Setting
+            </Button>
+          ) : isDepartmentsPage ? (
+            <Button
+              tone="primary"
+              className="workspace-header-create-button"
+              onClick={() => navigate(toPublicRoute("/directorates/new"))}
+            >
+              + New Directorate
+            </Button>
+          ) : isEmployeesPage && canManage ? (
+            <Button
+              tone="primary"
+              className="workspace-header-create-button"
+              onClick={() => navigate(toPublicRoute("/employees/new"))}
+            >
+              + New Employee
+            </Button>
+          ) : isOfficeCodesPage && canManage ? (
+            <Button
+              tone="primary"
+              className="workspace-header-create-button"
+              onClick={() => navigate(toPublicRoute("/office-codes/new"))}
+            >
+              + New Office Code
+            </Button>
+          ) : isSecurityGroupsPage &&
+            !route.endsWith("/new") &&
+            !route.includes("/edit/") &&
+            canManage ? (
+            <Button
+              tone="primary"
+              className="workspace-header-create-button"
+              onClick={() =>
+                navigate(toPublicRoute("/security-groups/new"))
+              }
+            >
+              + New Group
+            </Button>
+          ) : undefined
         }
       >
         {(canCreate &&
@@ -2885,7 +3010,7 @@ function ResourcePage({
             {!isProcessing && listToolbar}
           </div>
         ) : null}
-      </PageTitle>
+      </AdminPageHeader>
 
       {isProcessing && (
         <div className="processing-controls">
@@ -3966,7 +4091,6 @@ function ResourcePage({
 
 export default function AdminPortal() {
   const location = useLocation();
-  const navigate = useNavigate();
   const route = readRoute(location.pathname);
   const [profile, setProfile] = useState<AdminProfile | null>(null);
   const [profileError, setProfileError] = useState("");
@@ -3992,44 +4116,6 @@ export default function AdminPortal() {
   const isDisclaimedReport = route === "/admin/reports/disclaimed";
   const isDashboard = route === "/admin";
   const isGroupAccess = route === "/admin/group-access";
-  const showGreeting =
-    isDashboard ||
-    isGroupAccess ||
-    route.startsWith("/processing/") ||
-    page?.key === "rules" ||
-    page?.key === "departments" ||
-    page?.key === "employees" ||
-    page?.key === "office-codes" ||
-    page?.key === "groups" ||
-    page?.key === "subscriptions" ||
-    page?.key === "user-group-mappings" ||
-    page?.key === "member-login-details" ||
-    isSubscriptionReport ||
-    isDisclaimedReport ||
-    subscriptionId !== null ||
-    isMemberDetailsReport ||
-    isCompanyDetails ||
-    standaloneMemberId !== null ||
-    page?.key === "profile";
-  const greeting = useMemo(() => {
-    const now = new Date();
-    return {
-      date: new Intl.DateTimeFormat("en-GB", {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      })
-        .format(now)
-        .toUpperCase(),
-      timeOfDay:
-        now.getHours() < 12
-          ? "morning"
-          : now.getHours() < 18
-            ? "afternoon"
-            : "evening",
-    };
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -4111,104 +4197,15 @@ export default function AdminPortal() {
         className={isDashboard ? "workspace dashboard" : "workspace"}
         tabIndex={-1}
       >
-        <header className="workspace-header">
-          <div>
-            <p className="eyebrow">{greeting.date}</p>
-            {showGreeting ? (
-              <>
-                <h2>
-                  Good {greeting.timeOfDay}
-                  {profile?.firstName?.trim()
-                    ? `, ${profile.firstName.trim()}`
-                    : profile?.name?.trim()
-                      ? `, ${profile.name.trim().split(/\s+/)[0]}`
-                      : ""}
-                </h2>
-                <p>Here&apos;s what&apos;s happening with your workspace today.</p>
-              </>
-            ) : (
-              <>
-                <h2>CDNS Admin workspace</h2>
-                <p>Manage declarations, members, subscriptions, and operations.</p>
-              </>
-            )}
-            {isDashboard && profileError && (
+        {isDashboard && (
+          <AdminPageHeader title="Dashboard">
+            {profileError && (
               <p className="profile-error" role="status">
                 Profile details could not be loaded: {profileError}
               </p>
             )}
-          </div>
-          {page?.key === "rules" &&
-          !route.endsWith("/new") &&
-          !route.includes("/edit/") ? (
-              <Button
-                tone="primary"
-                className="workspace-header-create-button"
-                onClick={() => {
-                  navigate(toPublicRoute("/processing-settings/new"));
-                }}
-              >
-                + New Setting
-              </Button>
-          ) : page?.key === "departments" ? (
-            <Button
-              tone="primary"
-              className="workspace-header-create-button"
-              onClick={() => {
-                navigate(toPublicRoute("/directorates/new"));
-              }}
-            >
-              + New Directorate
-            </Button>
-          ) : page?.key === "employees" &&
-            profile?.permissions?.includes("CDNS.AdminPortal.Manage") ? (
-            <Button
-              tone="primary"
-              className="workspace-header-create-button"
-              onClick={() => {
-                navigate(toPublicRoute("/employees/new"));
-              }}
-            >
-              + New Employee
-            </Button>
-          ) : page?.key === "office-codes" &&
-            profile?.permissions?.includes("CDNS.AdminPortal.Manage") ? (
-            <Button
-              tone="primary"
-              className="workspace-header-create-button"
-              onClick={() => {
-                navigate(toPublicRoute("/office-codes/new"));
-              }}
-            >
-              + New Office Code
-            </Button>
-          ) : page?.key === "groups" &&
-            !route.endsWith("/new") &&
-            !route.includes("/edit/") &&
-            profile?.permissions?.includes("CDNS.AdminPortal.Manage") ? (
-            <Button
-              tone="primary"
-              className="workspace-header-create-button"
-              onClick={() => {
-                navigate(toPublicRoute("/security-groups/new"));
-              }}
-            >
-              + New Group
-            </Button>
-          ) : page?.key === "subscriptions" &&
-            !route.endsWith("/new") &&
-            profile?.permissions?.includes("CDNS.AdminPortal.Manage") ? (
-            <Button
-              tone="primary"
-              className="workspace-header-create-button"
-              onClick={() => {
-                navigate(toPublicRoute("/subscriptions/new"));
-              }}
-            >
-              + New Subscription
-            </Button>
-          ) : null}
-        </header>
+          </AdminPageHeader>
+        )}
         {isDashboard ? (
           <Dashboard />
         ) : isSubscriptionReport ? (
