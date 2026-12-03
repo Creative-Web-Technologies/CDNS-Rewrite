@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Cdns.Api\Cdns.Api.csproj" />
     <ProjectReference Include="..\..\src\Cdns.Application\Cdns.Application.csproj" />
     <!-- Referenced so the HMAC tests exercise the real MemberSubscriptionKeyService
          (Infrastructure) instead of a hand-kept re-implementation. -->

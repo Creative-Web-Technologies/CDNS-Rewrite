@@ -1279,13 +1279,6 @@ function Dashboard() {
         <section className="subscription-chart card">
           <div className="card-heading">
             <h3>Subscription</h3>
-            <Button
-              className="icon-button"
-              aria-label="Refresh dashboard data"
-              onClick={() => setRefreshKey((key) => key + 1)}
-            >
-              ↻
-            </Button>
           </div>
           <div className="chart-layout">
             <div
@@ -1405,10 +1398,6 @@ function Dashboard() {
         <div>
           <p className="eyebrow">At a glance</p>
           <h2>Key numbers</h2>
-        </div>
-        <div className="pending-summary" aria-label="Pending CusDecs">
-          <span>Pending CusDecs</span>
-          <strong>{formatNumber(cusdecs.pendingCusDecs)}</strong>
         </div>
       </div>
       <div className="dashboard-grid key-numbers">
