@@ -24,7 +24,7 @@ public static class EregRowNormalizer
 {
     public static NormalizedEregRow Normalize(EregTradeUserRow row)
     {
-        var email   = (row.Username ?? "").Trim();
+        string email   = (row.Username ?? "").Trim().ToLowerInvariant();
         var company = (row.Company ?? "").Trim();
         var tinRaw  = (row.Tin ?? "").Trim();
 

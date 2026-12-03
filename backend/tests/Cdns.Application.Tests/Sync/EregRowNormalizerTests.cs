@@ -27,11 +27,11 @@ public class EregRowNormalizerTests
     }
 
     [Fact]
-    public void A8_Email_IsTrimmed_AndCaseKept()
+    public void A8_Email_IsTrimmed_AndLowercased()
     {
         var result = EregRowNormalizer.Normalize(Row("  Owner@ABC.lk ", "ABC Traders", "123456789"));
 
-        Assert.Equal("Owner@ABC.lk", result.Email);
+        Assert.Equal("owner@abc.lk", result.Email);
     }
 
     [Fact]
