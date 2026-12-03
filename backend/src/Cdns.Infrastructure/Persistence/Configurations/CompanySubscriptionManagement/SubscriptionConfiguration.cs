@@ -34,6 +34,9 @@ public class SubscriptionConfiguration : IEntityTypeConfiguration<Subscription>
         builder.Property(x => x.IsDeleted)
                .HasDefaultValue(false);
 
+        builder.Property(x => x.IsDefault)
+               .HasDefaultValue(false);
+
         builder.Property(x => x.SubscriptionActionTypeEnum)
                .HasDefaultValue(0);
 
@@ -42,5 +45,9 @@ public class SubscriptionConfiguration : IEntityTypeConfiguration<Subscription>
 
         builder.Property(x => x.CreatedDateTime)
                .HasDefaultValueSql("now()");
+
+        builder.HasIndex(x => x.IsDefault)
+               .IsUnique()
+               .HasFilter("\"is_default\" = true AND \"is_deleted\" = false");
     }
 }

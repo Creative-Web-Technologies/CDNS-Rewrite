@@ -271,6 +271,12 @@ npm run dev
 
 Vite dev server: `http://localhost:5173`
 
+### Login routes
+
+- `/login` is the Member and Master Member sign-in. The API determines the account role and sends successful logins to the corresponding portal dashboard.
+- `/AdminLogin` is the dedicated Admin sign-in, preserving the Admin form and its Turnstile fallback to `POST /api/admin/auth/login`. Member/Master credentials are rejected with a link to `/login`. Admin portal guards and expired Admin sessions return to this route.
+- Member and Master Member authentication continues to use `POST /api/auth/login`. No backend endpoints or environment settings are added for the route split.
+
 ### 8. Troubleshooting
 
 | Symptom | Likely cause | Fix |
