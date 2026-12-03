@@ -34,9 +34,17 @@ public sealed record PaymentSummary(
     decimal TotalTaxPaid,
     decimal InspectionRecoveries);
 
+/// <summary>
+/// Counts for the member's declaration status card, scoped to declarations
+/// the member has claimed or completed on the matching subscription side and
+/// not yet disclaimed. InProgress covers everything not cancelled or completed.
+/// </summary>
+public sealed record DeclarationStatusCounts(int InProgress, int Completed, int Cancelled);
+
 public sealed record MemberDashboardSummary(
     SubscriptionCounts Subscriptions,
     CusDecCounts CusDecs,
+    DeclarationStatusCounts DeclarationStatus,
     IReadOnlyList<MonthlyCompletedPoint> MonthlyCompleted,
     IReadOnlyList<WeeklyPoint> Weekly,
     double WeeklyAverage,

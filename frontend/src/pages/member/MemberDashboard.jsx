@@ -8,6 +8,15 @@ import {
 import { usePortalChrome } from '../../components/portal/portalChrome';
 import '../../components/dashboard/dashboard.css';
 
+function memberStatusRows(ds) {
+  const s = ds ?? {};
+  return [
+    { label: 'In progress', value: s.inProgress ?? 0, tone: 'blue',  pill: 'In progress' },
+    { label: 'Completed',   value: s.completed  ?? 0, tone: 'green', pill: 'Completed'   },
+    { label: 'Cancelled',   value: s.cancelled  ?? 0, tone: 'grey',  pill: 'Cancelled'   },
+  ];
+}
+
 export default function MemberDashboard() {
   const navigate = useNavigate();
   const { summary, status, reload } = useDashboardSummary('/api/member/dashboard-summary');
@@ -32,7 +41,11 @@ export default function MemberDashboard() {
           <DashboardError onRetry={reload} />
         ) : (
           <>
-            <WorkspaceActivity summary={summary} loading={loading} />
+            <WorkspaceActivity
+              summary={summary}
+              loading={loading}
+              statusRows={memberStatusRows(summary?.declarationStatus)}
+            />
             <div className="dash-row">
               <TotalClearances clearances={summary?.clearances} loading={loading} />
               <PriorityStream notifications={summary?.recentNotifications} portal="member" loading={loading} />
