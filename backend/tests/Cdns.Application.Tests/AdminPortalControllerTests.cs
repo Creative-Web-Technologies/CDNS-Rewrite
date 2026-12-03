@@ -2,9 +2,13 @@ using Cdns.Api.Controllers;
 using Cdns.Domain.Entities.AdminPortal;
 using Cdns.Domain.Entities.CusdecTables;
 using Cdns.Infrastructure.Persistence;
+using Cdns.Infrastructure.Security;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cdns.Application.Tests;
 
@@ -19,6 +23,13 @@ public sealed class AdminPortalControllerTests
         return new CdnsDbContext(options);
     }
 
+    private static AdminPortalController CreateController(CdnsDbContext db)
+        => new(
+            db,
+            new TestPasswordHasher(),
+            new TestWebHostEnvironment(),
+            NullLogger<AdminPortalController>.Instance);
+
     [Fact]
     public async Task SetDeclarationStatus_RejectRequiresReason()
     {
@@ -31,7 +42,7 @@ public sealed class AdminPortalControllerTests
         db.CusDecs.Add(declaration);
         await db.SaveChangesAsync();
 
-        var controller = new AdminPortalController(db);
+        var controller = CreateController(db);
         var result = await controller.SetDeclarationStatus(
             1,
             new DeclarationStatusRequest { Status = "rejected" },
@@ -54,7 +65,7 @@ public sealed class AdminPortalControllerTests
         });
         await db.SaveChangesAsync();
 
-        var controller = new AdminPortalController(db);
+        var controller = CreateController(db);
         var result = await controller.SetDeclarationStatus(
             1,
             new DeclarationStatusRequest { Status = "rejected", Reason = "Incorrect data" },
@@ -75,7 +86,7 @@ public sealed class AdminPortalControllerTests
             new CusDec { CusDecId = 5, CanProcess = true, CanNotProcess = true });
         await db.SaveChangesAsync();
 
-        var controller = new AdminPortalController(db);
+        var controller = CreateController(db);
         var result = Assert.IsType<OkObjectResult>(
             await controller.GetDeclarationStatusCounts(CancellationToken.None));
         var counts = result.Value!;
@@ -103,7 +114,7 @@ public sealed class AdminPortalControllerTests
         });
         await db.SaveChangesAsync();
 
-        var controller = new AdminPortalController(db);
+        var controller = CreateController(db);
         var result = await controller.DeleteDepartment(1, CancellationToken.None);
 
         var conflict = Assert.IsType<ConflictObjectResult>(result);
@@ -123,7 +134,7 @@ public sealed class AdminPortalControllerTests
         });
         await db.SaveChangesAsync();
 
-        var controller = new AdminPortalController(db);
+        var controller = CreateController(db);
         var result = await controller.CreateDepartment(
             new NamedRecordWriteRequest { Name = " operations " },
             CancellationToken.None);
@@ -151,7 +162,7 @@ public sealed class AdminPortalControllerTests
             new UserGroupMapping { UserGroupMappingId = 2, EmployeeId = 12, GroupId = 5 });
         await db.SaveChangesAsync();
 
-        var controller = new AdminPortalController(db);
+        var controller = CreateController(db);
         var result = Assert.IsType<OkObjectResult>(
             await controller.GetUserGroupMappings(CancellationToken.None));
         var row = Assert.Single(Assert.IsAssignableFrom<IEnumerable<object>>(result.Value));
@@ -174,12 +185,10 @@ public sealed class AdminPortalControllerTests
         db.Group.Add(group);
         await db.SaveChangesAsync();
 
-        var controller = new AdminPortalController(db)
+        var controller = CreateController(db);
+        controller.ControllerContext = new ControllerContext
         {
-            ControllerContext = new ControllerContext
-            {
-                HttpContext = new DefaultHttpContext()
-            }
+            HttpContext = new DefaultHttpContext()
         };
         var result = await controller.UpdateGroup(
             1,
@@ -198,16 +207,33 @@ public sealed class AdminPortalControllerTests
         db.Group.Add(group);
         await db.SaveChangesAsync();
 
-        var controller = new AdminPortalController(db)
+        var controller = CreateController(db);
+        controller.ControllerContext = new ControllerContext
         {
-            ControllerContext = new ControllerContext
-            {
-                HttpContext = new DefaultHttpContext()
-            }
+            HttpContext = new DefaultHttpContext()
         };
         var result = await controller.DeleteGroup(1, CancellationToken.None);
 
         Assert.IsType<OkObjectResult>(result);
         Assert.True(group.IsDeleted);
+    }
+
+    private sealed class TestPasswordHasher : IPasswordHasher
+    {
+        public (string Hash, string Salt) HashNewPassword(string plainPassword)
+            => throw new NotSupportedException();
+
+        public bool Verify(string plainPassword, string storedHash, string storedSalt)
+            => throw new NotSupportedException();
+    }
+
+    private sealed class TestWebHostEnvironment : IWebHostEnvironment
+    {
+        public string ApplicationName { get; set; } = nameof(AdminPortalControllerTests);
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public string EnvironmentName { get; set; } = "Development";
+        public string WebRootPath { get; set; } = AppContext.BaseDirectory;
+        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
     }
 }
