@@ -20,6 +20,9 @@ export default function FilterBar({
   filters,
   onChange,
   onClear,
+  showMineToggle = false,
+  onlyMine = false,
+  onMineChange,
 }) {
   const [panelOpen, setPanelOpen] = useState(false);
   const shouldReduce = useReducedMotion();
@@ -110,6 +113,24 @@ export default function FilterBar({
             </div>
           </div>
 
+          {/* Mine toggle — visible only for inprogress and disclaimed */}
+          {showMineToggle && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={onlyMine}
+              className={`cd-mine-btn${onlyMine ? ' cd-mine-btn--on' : ''}`}
+              onClick={() => onMineChange?.(!onlyMine)}
+            >
+              <span className="cd-mine-btn__track" aria-hidden="true">
+                <span className="cd-mine-btn__thumb" />
+              </span>
+              <span className="cd-mine-btn__label">
+                {tab === 'disclaimed' ? 'Disclaimed by me' : 'Claimed by me'}
+              </span>
+            </button>
+          )}
+
           {/* More filters — not a block */}
           <button
             type="button"
@@ -145,7 +166,7 @@ export default function FilterBar({
         </div>
       )}
 
-      {/* ── Mobile row: search + Filters button + Clear ───────────────────── */}
+      {/* ── Mobile row: search + mine toggle (when visible) + Filters + Clear ── */}
       {isMobile && (
         <div className="cd-filterbar-row cd-filterbar-row--mobile">
           <div className="cd-filter-field cd-filter-field--search-full">
@@ -159,6 +180,24 @@ export default function FilterBar({
               onChange={(e) => onChange('search', e.target.value)}
             />
           </div>
+
+          {/* Mine toggle — inline in the row, no panel needed */}
+          {showMineToggle && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={onlyMine}
+              className={`cd-mine-btn${onlyMine ? ' cd-mine-btn--on' : ''}`}
+              onClick={() => onMineChange?.(!onlyMine)}
+            >
+              <span className="cd-mine-btn__track" aria-hidden="true">
+                <span className="cd-mine-btn__thumb" />
+              </span>
+              <span className="cd-mine-btn__label">
+                {tab === 'disclaimed' ? 'Disclaimed by me' : 'Claimed by me'}
+              </span>
+            </button>
+          )}
 
           <button
             type="button"
