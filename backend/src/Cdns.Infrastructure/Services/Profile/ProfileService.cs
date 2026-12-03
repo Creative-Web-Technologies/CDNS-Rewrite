@@ -103,7 +103,9 @@ public sealed class ProfileService : IProfileService
             }
         }
 
-        if (!_hasher.Verify(currentPassword, mu.Password, mu.PasswordSalt))
+        if (mu.Password is null
+            || mu.PasswordSalt is null
+            || !_hasher.Verify(currentPassword, mu.Password, mu.PasswordSalt))
         {
             // Count toward the SAME failed-attempt lockout as login.
             if (!_cache.TryGetValue<(int Count, DateTimeOffset ExpiresAt)>(cacheKey, out var entry))

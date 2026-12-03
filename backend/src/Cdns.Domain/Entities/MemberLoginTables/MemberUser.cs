@@ -9,8 +9,8 @@ public class MemberUser
     public Member Member { get; set; } = null!;
 
     public string UserName { get; set; } = null!;
-    public string Password { get; set; } = null!;
-    public string PasswordSalt { get; set; } = null!;
+    public string? Password { get; set; }
+    public string? PasswordSalt { get; set; }
 
     public DateTimeOffset CreatedDateTime { get; set; }
     public int ActivationCode { get; set; }
@@ -24,4 +24,5 @@ public class MemberUser
     public bool RequiredEregVerification { get; set; }
     public bool IsWrongAttempt { get; set; }
     public DateTimeOffset? LastLoginAttemptDateTime { get; set; }
+    
 }

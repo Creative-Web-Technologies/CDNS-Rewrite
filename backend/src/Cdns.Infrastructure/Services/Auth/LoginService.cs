@@ -93,7 +93,9 @@ public class LoginService : ILoginService
         if (memberUser.UserStatusType != UserStatusType.Active)
             return new LoginResult.InvalidCredentials();
 
-        if (!_hasher.Verify(password, memberUser.Password, memberUser.PasswordSalt))
+        if (memberUser.Password is null
+            || memberUser.PasswordSalt is null
+            || !_hasher.Verify(password, memberUser.Password, memberUser.PasswordSalt))
         {
             if (!_cache.TryGetValue<(int Count, DateTimeOffset ExpiresAt)>(cacheKey, out var entry))
                 entry = (0, DateTimeOffset.UtcNow.AddMinutes(LockoutMinutes));

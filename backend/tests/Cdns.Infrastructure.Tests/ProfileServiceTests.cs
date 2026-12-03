@@ -152,7 +152,7 @@ public class ProfileServiceTests
 
         Assert.IsType<ChangePasswordResult.Success>(r);
         var mu = db.MemberUsers.Single();
-        Assert.True(Hasher.Verify("NewPass#123", mu.Password, mu.PasswordSalt));
+        Assert.True(Hasher.Verify("NewPass#123", mu.Password!, mu.PasswordSalt!));
         var sessions = db.MemberLoginSessions.Select(s => s.SessionId).ToList();
         Assert.Equal(new[] { current }, sessions); // only the current session remains
     }
