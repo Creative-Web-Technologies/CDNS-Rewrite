@@ -13,4 +13,5 @@ public class Company
     public bool IsDeleted { get; set; }
 
     public int CompanyStatusEnum { get; set; }
+    public string? TinRaw { get; set; }
 }
