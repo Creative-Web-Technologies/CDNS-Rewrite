@@ -54,10 +54,11 @@ public class CusDecController : ControllerBase
         [FromQuery] string? declarantTin = null,
         [FromQuery] string? consigneeTin = null,
         [FromQuery] string? cusDecNumber = null,
+        [FromQuery] bool onlyMine = false,
         CancellationToken ct = default)
     {
         var query = new CusDecListQuery(tab, state, search, office, from, to, sort, page, pageSize,
-            declarantTin, consigneeTin, cusDecNumber);
+            declarantTin, consigneeTin, cusDecNumber, onlyMine);
         var result = await _cusDecs.GetCusDecsAsync(subId, query, ct);
         return result.IsOk ? Ok(result.Value) : AccessProblem(result.Code);
     }

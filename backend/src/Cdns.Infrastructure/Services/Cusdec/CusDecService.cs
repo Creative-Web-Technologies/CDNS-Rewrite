@@ -127,6 +127,26 @@ public sealed class CusDecService : ICusDecService
         // ── 1. Build SQL query (tab + state + search + office + date range) ────
         var q = BuildTabQuery(SideScoped(sub), isDeclarant, tab, state);
 
+        // OnlyMine: filter to declarations claimed/disclaimed by the signed-in member.
+        // The column compared is the same one written by AcknowledgeAsync (ClaimedById)
+        // and DisclaimAsync (DisclaimedById). Ignored on views where the toggle is hidden.
+        if (query.OnlyMine)
+        {
+            var me = _currentUser.MemberId;
+            if (tab == "disclaimed")
+            {
+                q = isDeclarant
+                    ? q.Where(c => c.DeclarantDisclaimedById == me)
+                    : q.Where(c => c.ConsigneeDisclaimedById == me);
+            }
+            else if (tab == "tracking" && state == "inprogress")
+            {
+                q = isDeclarant
+                    ? q.Where(c => c.DeclarantClaimedById == me)
+                    : q.Where(c => c.ConsigneeClaimedById == me);
+            }
+        }
+
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var s = query.Search.Trim().ToLower();
