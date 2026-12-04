@@ -104,6 +104,7 @@ public static class DependencyInjection
         services.AddSingleton<IProfileImageStorage, FileSystemProfileImageStorage>();
         services.AddScoped<IProfileService, ProfileService>();
         services.AddScoped<EregMasterMemberWriter>();
+        services.AddScoped<EregSyncRunner>();
 
         return services;
     }

@@ -12,7 +12,7 @@ public enum EregRowStatus
 /// <summary>One eReg row after cleaning.</summary>
 public sealed record NormalizedEregRow(
     long EregId,
-    string Email,         // trimmed, case kept (Postgres citext handles case, spec A8)
+    string Email,         // trimmed + lowercase (architect decision, spec A8)
     string CompanyName,   // trimmed, null -> "" (legacy did the same)
     string TinRaw,        // full TIN, trimmed (spec B17: legacy lost this)
     string? TinKey,       // first 9 characters (spec A10); null when rejected
