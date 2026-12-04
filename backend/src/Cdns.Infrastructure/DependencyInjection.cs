@@ -17,6 +17,7 @@ using Cdns.Application.Feature.Subscriptions;
 using Cdns.Application.Feature.Notifications;
 using Cdns.Application.Feature.Profile;
 using Cdns.Application.Feature.Support;
+using Cdns.Application.Security;
 using Cdns.Infrastructure.Services;
 using Cdns.Infrastructure.Services.Cusdec;
 using Cdns.Infrastructure.Services.Dashboard;
@@ -34,9 +35,12 @@ public static class DependencyInjection
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
-        var connectionString = configuration.GetConnectionString("Default")
-            ?? throw new InvalidOperationException(
+        var connectionString = configuration.GetConnectionString("Default");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException(
                 "ConnectionStrings:Default is not configured.");
+        }
 
         services.AddSingleton<UtcDateTimeOffsetInterceptor>();
         services.AddSingleton<UtcDateTimeOffsetCommandInterceptor>();
@@ -48,6 +52,7 @@ public static class DependencyInjection
                        sp.GetRequiredService<UtcDateTimeOffsetCommandInterceptor>()));
 
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
+        services.AddHttpClient<ICloudflareTurnstileVerifier, CloudflareTurnstileVerifier>();
         services.AddScoped<ISignupService, SignupService>();
 
         var useFake = environment.IsDevelopment() || configuration.GetValue<bool>("Ereg:UseFake");

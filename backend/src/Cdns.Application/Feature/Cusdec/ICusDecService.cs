@@ -88,4 +88,5 @@ public sealed record CusDecListQuery(
     int PageSize,
     string? DeclarantTin = null,
     string? ConsigneeTin = null,
-    string? CusDecNumber = null);
+    string? CusDecNumber = null,
+    bool OnlyMine = false);

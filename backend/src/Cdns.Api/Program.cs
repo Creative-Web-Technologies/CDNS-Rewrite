@@ -1,14 +1,19 @@
 using Cdns.Api.Authentication;
+using Cdns.Api.Configuration;
 using Cdns.Api.Endpoints.Auth;
 using Cdns.Api.Endpoints.Dev;
 using Cdns.Api.Filters;
+using Cdns.Api.Middleware;
 using Cdns.Application.Interfaces;
 using Cdns.Infrastructure;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Persistence.Seed;
 using Cdns.Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.IdentityModel.Tokens;
+using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -17,7 +22,10 @@ builder.Services.AddHealthChecks();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<LoginAttemptTracker>();
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
+var jwtSettings = JwtSettings.FromConfiguration(builder.Configuration);
+builder.Services.AddSingleton(jwtSettings);
 
 builder.Services.AddCors(options =>
 {
@@ -30,9 +38,39 @@ builder.Services.AddCors(options =>
     });
 });
 
-builder.Services.AddAuthentication(SessionCookieAuthHandler.SchemeName)
+builder.Services.AddAuthentication(options =>
+    {
+        options.DefaultAuthenticateScheme = "MemberOrAdmin";
+        options.DefaultChallengeScheme = "MemberOrAdmin";
+    })
+    .AddPolicyScheme("MemberOrAdmin", "Member cookie or Admin bearer token", options =>
+    {
+        options.ForwardDefaultSelector = context =>
+            context.Request.Headers.Authorization.ToString().StartsWith(
+                "Bearer ",
+                StringComparison.OrdinalIgnoreCase)
+                ? JwtBearerDefaults.AuthenticationScheme
+                : SessionCookieAuthHandler.SchemeName;
+    })
     .AddScheme<AuthenticationSchemeOptions, SessionCookieAuthHandler>(
-        SessionCookieAuthHandler.SchemeName, _ => { });
+        SessionCookieAuthHandler.SchemeName, _ => { })
+    .AddJwtBearer(options =>
+    {
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwtSettings.Issuer,
+            ValidateAudience = true,
+            ValidAudience = jwtSettings.Audience,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.Secret)),
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromSeconds(30),
+            NameClaimType = "email",
+            RoleClaimType = "role"
+        };
+    });
 
 builder.Services.AddAuthorization(options =>
 {
@@ -41,6 +79,13 @@ builder.Services.AddAuthorization(options =>
     // Shared CusDec page: either role. The service applies the role-specific
     // ownership scope; this policy only requires an authenticated member of a known type.
     options.AddPolicy("MemberOrMaster", p => p.RequireClaim("MemberType", "Member", "CompanyMasterMember"));
+});
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "X-CSRF-TOKEN";
+    options.Cookie.Name = "cdns.csrf";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Strict;
 });
 builder.Services.AddControllers(options =>
     options.Filters.Add<NullCharacterQueryStringFilter>());
@@ -116,6 +161,7 @@ app.UseForwardedHeaders(fwdOptions);
 app.UseCors("AllowVite");
 
 app.UseRouting();
+app.UseMiddleware<FailedLoginRateLimitMiddleware>();
 app.UseAuthentication();
 app.UseAuthorization();
 

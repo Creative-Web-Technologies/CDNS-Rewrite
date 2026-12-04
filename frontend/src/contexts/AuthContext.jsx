@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { apiGet, apiPost, setUnauthorizedHandler } from '../lib/api';
+import {
+  apiGet,
+  apiPost,
+  clearAuthToken,
+  getAuthToken,
+  setUnauthorizedHandler,
+} from '../lib/api';
 import { AuthContext } from './AuthContext.js';
 
 export function AuthProvider({ children }) {
@@ -8,7 +14,7 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   // Let the api client clear the user when any call (other than the auth
-  // probe/login) comes back 401; the client then redirects to /login.
+  // probe/login) comes back 401; the client then redirects to the matching login.
   useEffect(() => {
     setUnauthorizedHandler(() => setUser(null));
     return () => setUnauthorizedHandler(null);
@@ -16,7 +22,8 @@ export function AuthProvider({ children }) {
 
   const refreshUser = useCallback(async () => {
     try {
-      const data = await apiGet('/api/auth/me');
+      const endpoint = getAuthToken() ? '/api/admin/auth/me' : '/api/auth/me';
+      const data = await apiGet(endpoint);
       setUser(data);
       return data;
     } catch {
@@ -31,6 +38,7 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(async () => {
     try { await apiPost('/api/auth/logout', {}); } catch { /* best-effort */ }
+    clearAuthToken();
     setUser(null);
   }, []);
 
