@@ -13,10 +13,10 @@ Source: investigation of legacy `cdnsmaster` (`ERegDataSyncService` + SP `SyncMa
 | A2 | One eReg row → one Company + one Member + one MemberUser + one mapping |
 | A3 | Company matched on eReg `id` (`ERegSystemReferenceNumber`); on match update `CompanyName`, `TinNumber` |
 | A4 | Member / MemberUser matched on email (`username`); empty username → row skipped |
-| A5 | New member defaults: `MemberTypeEnum = CompanyMasterMember (2)`, `NotificationEmail = email`, `RequiredEregVerification = true`, user status Active (1), `IsActiveOtp = false`, `DefaultSubscriptionTypeEnum = 1`, blank names |
+| A5 | New member defaults: `MemberType = CompanyMasterMember (2)`, `NotificationEmail = email`, `RequiredEregVerification = true`, `IsActiveOtp = false`, `DefaultSubscriptionType = 1`, blank first name. **User status NotActive (0), not legacy Active (1)**: see B1 |
 | A6 | Mapping is insert-only; existing mappings never changed |
 | A7 | Full reload every run (eReg has no change-tracking column; ~81.5k rows) |
-| A8 | Email matching case-insensitive and trim-insensitive (legacy got this from SQL Server CI collation; do it explicitly with a normalised email) |
+| A8 | Email matching case- and space-insensitive. Architect decision: email is **stored** as `lower(trim(email))` (no separate normalised column). Every other path that saves or searches member emails must apply the same rule |
 | A9 | Downstream semantics unchanged: signup TIN check statuses 1–6, master first login calls eReg API only while `RequiredEregVerification = true` |
 | A10 | `TinNumber` = first 9 chars of trimmed TIN, via one function `DeriveTinMatchKey`; full TIN stored as `TinRaw` |
 | A11 | Same email on two eReg rows → ONE Member/MemberUser mapped to BOTH companies (this is what legacy does when the rows are on different pages) |
@@ -25,19 +25,20 @@ Source: investigation of legacy `cdnsmaster` (`ERegDataSyncService` + SP `SyncMa
 
 | # | Legacy bug | Rewrite behaviour |
 |---|---|---|
-| B1 | Seeds `Password = PasswordSalt = ActivationCode = '1234'` (account takeover) | Password, salt, activation code NULL until a real OTP is issued |
+| B1 | Seeds `Password = PasswordSalt = ActivationCode = '1234'` (account takeover) | Password and salt NULL, activation code 0, user NotActive until eReg activation (columns made nullable in `EregSyncSchema`) |
 | B2 | Short/NULL TIN aborts the whole run | Validate per row; reject + record; continue |
 | B3 | Duplicate email inside a page rolls back the whole page | Dedupe by normalised email in staging (A11); never fail the batch for it |
-| B4 | Failures silent | Run record with counts/success/errors; logging; alert; non-zero CLI exit on failure |
+| B4 | Failures silent | Run recorded in `task_schedule_app_details` (AppName `EReg`, IsSuccess, Errors); counts logged every run; `--ereg-sync-once` exits 1 on failure. Alerting not built yet |
 | B5 | `LIMIT/OFFSET` without `ORDER BY` | Keyset paging `WHERE id > @lastId ORDER BY id` |
 | B6 | PII dump files, full payload in error log | No dump files; errors log eReg `id` + reason only |
 | B7 | No unique keys on match columns | Unique constraints + `INSERT … ON CONFLICT`; advisory lock so runs never overlap |
-| B8 | No trim/normalisation | Trim all inputs; `EmailNormalized = lower(trim(email))` |
+| B8 | No trim/normalisation | Trim all inputs; email stored `lower(trim())` (see A8) |
 | B9 | `Console.ReadLine()`, dead code | Not carried over |
 | B10 | Activation overwrites `CreatedDateTime` | Not the sync's concern; keep `CreatedDateTime` untouched by sync |
 | B15 | Sync DB account can read eReg passwords | Explicit column list; ask eReg for a column-restricted account |
 | B16 | MariaDB 5.5.52, latin1, zero dates | Explicit columns, no date columns; test connector/TLS against 5.5 |
 | B17 | Full TIN lost | Store `TinRaw`; flag 12-digit-NIC and unrecognised TIN shapes in the run report |
+| B18 | 0 rows from eReg would silently do nothing | Run fails with an error, writes nothing, failure recorded |
 
 ## C. Decisions (provisional defaults used in the build)
 
@@ -45,7 +46,7 @@ Source: investigation of legacy `cdnsmaster` (`ERegDataSyncService` + SP `SyncMa
 |---|---|---|
 | D1 | User deactivated/removed in eReg | Legacy (do nothing). Report count of CDNS companies whose eReg id is no longer active |
 | D2 | Sync re-activating suspended companies | FIX: Active only on insert, never on update |
-| D3 | Existing non-master member's email appears in eReg | Do NOT half-promote. Default: skip and flag (setting `ExistingMemberPolicy = SkipAndFlag or PromoteFully`) |
+| D3 | Existing non-master member's email appears in eReg | Do NOT half-promote: skip and count (`existing_members_skipped`). The company is still created but not linked. No `PromoteFully` option built |
 | D4 | One Company per eReg row vs per TIN | Legacy (per eReg row) |
 | D5 | eReg email changes for the same `id` | Legacy (new member); report it |
 | D6 | Soft-deleted mapping | Not revived |
@@ -61,3 +62,4 @@ Rows: ~81.5k; status 1 ≈ 80,749, status 0 ≈ 748. TIN lengths (active): 9: 77
 ## Test cases
 
 Single row; rerun (idempotent); renamed company; same new email x2 in one batch; same existing email x2; existing email + new eReg id (one member, two mappings); existing normal member (D3); email case/space variants; suspended company re-synced (stays suspended); empty batch; two eReg ids same TIN; TIN < 9 / empty (rejected, run continues); 9-digit, `-X`, `-XXXX`, `V`, 12-digit NIC, two NICs sharing first 9; leading-zero TIN; non-email username; `status = 0` excluded; user removed between runs (reported, untouched); soft-deleted mapping not revived; failure mid-run (rollback, run marked failed, last-success time not advanced); concurrent run blocked by lock.
+Automated: `tests/Cdns.Infrastructure.Tests/Sync/EregSyncRunnerTests.cs` (11 integration tests, real Postgres) and `tests/Cdns.Application.Tests/Sync/` (TIN and row-cleaning unit tests). Note: `last_run_date_time` records the last attempt; success is `is_success`.
