@@ -13,4 +13,10 @@ public sealed class EregSyncOptions
 
     /// Rows per page when reading eReg.
     public int PageSize { get; set; } = 1000;
+
+    /// Turns the every-N-minutes job on. Off by default so nobody syncs by accident.
+    public bool Enabled { get; set; } = false;
+
+    /// Minutes between scheduled runs (legacy ran every ~10 minutes).
+    public int IntervalMinutes { get; set; } = 10;
 }
