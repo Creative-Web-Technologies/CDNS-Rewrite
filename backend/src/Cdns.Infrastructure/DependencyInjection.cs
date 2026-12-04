@@ -70,7 +70,7 @@ public static class DependencyInjection
             services.AddScoped<IEregTradeUserSource, FakeEregTradeUserSource>();
 
 
-            
+
         services.AddScoped<IEmailService, LoggingEmailService>();
         services.AddScoped<IAuthResultIssuer, MemberLoginSessionIssuer>();
         services.AddScoped<ILoginService, LoginService>();
@@ -98,6 +98,7 @@ public static class DependencyInjection
         services.AddScoped<ISupportService, SupportService>();
         services.AddSingleton<IProfileImageStorage, FileSystemProfileImageStorage>();
         services.AddScoped<IProfileService, ProfileService>();
+        services.AddScoped<EregMasterMemberWriter>();
 
         return services;
     }
