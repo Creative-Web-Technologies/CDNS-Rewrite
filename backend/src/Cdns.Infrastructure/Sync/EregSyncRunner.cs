@@ -22,7 +22,7 @@ public class EregSyncRunner
     public const string AppName = "EReg"; // same AppName as legacy
 
     // Key for the Postgres advisory lock. Any fixed number works; this is "EREGSYNC" in hex.
-    private const long RunLockKey = 0x45524547_53594E43;
+    public const long RunLockKey = 0x45524547_53594E43;
 
     private const int ErrorsMaxLength = 4000; // task_schedule_app_details.errors is varchar(4000)
     private const int MaxIdsInLog = 20;

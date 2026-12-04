@@ -7,6 +7,7 @@ using Cdns.Infrastructure.Sync;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using Cdns.Domain.Entities.MemberSignupTables;
 
 namespace Cdns.Infrastructure.Tests.Sync;
 
@@ -133,5 +134,156 @@ public class EregSyncRunnerTests : IAsyncLifetime
         Assert.True(login.RequiredEregVerification);
         Assert.Equal(MemberType.CompanyMasterMember, login.MemberType);
         Assert.Equal("owner@abc.lk", login.UserName);
+    }
+        // 5. Spec A3 + D2: eReg changes are copied, but an admin's status decision is never overwritten.
+    [Fact]
+    public async Task CompanyChangedInEreg_IsUpdated_ButStatusIsNotTouched()
+    {
+        await RunAsync(Row(1, "a@x.lk", "Old Name", "123456789"));
+
+        // An admin suspends the company in CDNS (2 = Suspended).
+        await using (var db = NewDb())
+        {
+            var c = await db.Companies.SingleAsync(x => x.ERegSystemReferenceNumber == "1");
+            c.CompanyStatusEnum = 2;
+            await db.SaveChangesAsync();
+        }
+
+        // eReg now has a new name and a new TIN for the same eReg user.
+        var result = await RunAsync(Row(1, "a@x.lk", "New Name", "987654321-1"));
+
+        Assert.Equal(1, result.Write!.CompaniesUpdated);
+
+        await using var check = NewDb();
+        var company = await check.Companies.SingleAsync(x => x.ERegSystemReferenceNumber == "1");
+        Assert.Equal("New Name", company.CompanyName);
+        Assert.Equal("987654321", company.TinNumber);    // first 9 (A10)
+        Assert.Equal("987654321-1", company.TinRaw);     // full TIN kept (B17)
+        Assert.Equal(2, company.CompanyStatusEnum);      // still Suspended
+    }
+
+    // 6. Spec D3: a normal member with the same email is NOT turned into a master
+    //    (legacy left these accounts "half-promoted").
+    [Fact]
+    public async Task ExistingNormalMember_IsSkipped_NotPromoted()
+    {
+        await using (var db = NewDb())
+        {
+            db.Members.Add(new Member { FirstName = "Normal", Email = "normal@x.lk", MemberType = MemberType.Member });
+            await db.SaveChangesAsync();
+        }
+
+        var result = await RunAsync(Row(2, "normal@x.lk", "Normal Co", "223456789"));
+
+        var write = result.Write!;
+        Assert.Equal(1, write.ExistingMembersSkipped);
+        Assert.Equal(1, write.CompaniesInserted);  // the company itself is still created
+        Assert.Equal(0, write.MembersInserted);
+        Assert.Equal(0, write.MemberUsersInserted);
+        Assert.Equal(0, write.MappingsInserted);   // ...but not linked to the normal member
+
+        await using var check = NewDb();
+        var member = await check.Members.SingleAsync(m => m.Email == "normal@x.lk");
+        Assert.Equal(MemberType.Member, member.MemberType);
+        Assert.False(await check.MemberUsers.AnyAsync(u => u.MemberId == member.MemberId));
+    }
+
+    // 7. Spec D1: a company that disappears from eReg is reported, never deleted.
+    [Fact]
+    public async Task CompanyGoneFromEreg_IsReported_NotDeleted()
+    {
+        await RunAsync(
+            Row(1, "a@x.lk", "A Co", "123456789"),
+            Row(2, "b@x.lk", "B Co", "223456789"));
+
+        // Next run: eReg user 2 is no longer active.
+        var result = await RunAsync(Row(1, "a@x.lk", "A Co", "123456789"));
+
+        Assert.Equal(1, result.Write!.CompaniesNotInEreg);
+
+        await using var check = NewDb();
+        var gone = await check.Companies.SingleAsync(x => x.ERegSystemReferenceNumber == "2");
+        Assert.False(gone.IsDeleted);
+        Assert.Equal(1, gone.CompanyStatusEnum);   // still Active: status is the admin's job
+    }
+
+    // 8. Spec D6: a link an admin removed (soft-deleted) stays removed.
+    [Fact]
+    public async Task SoftDeletedLink_IsNotRestored()
+    {
+        await RunAsync(Row(1, "a@x.lk", "A Co", "123456789"));
+
+        await using (var db = NewDb())
+        {
+            var link = await db.CompanyMemberMappings.SingleAsync();
+            link.IsDeleted = true;
+            await db.SaveChangesAsync();
+        }
+
+        var result = await RunAsync(Row(1, "a@x.lk", "A Co", "123456789"));
+
+        Assert.Equal(0, result.Write!.MappingsInserted);
+
+        await using var check = NewDb();
+        var after = await check.CompanyMemberMappings.SingleAsync();  // still only one row
+        Assert.True(after.IsDeleted);
+    }
+
+    // 9. 0 rows from eReg = failed run, nothing written, error recorded (spec B3: legacy hid errors).
+    [Fact]
+    public async Task ZeroRowsFromEreg_FailsAndWritesNothing()
+    {
+        var result = await RunAsync(new FakeEregTradeUserSource(Array.Empty<EregTradeUserRow>()));
+
+        Assert.Equal(EregSyncRunStatus.Failed, result.Status);
+        Assert.Null(result.Write);
+        Assert.Contains("0 active users", result.Error);
+
+        await using var check = NewDb();
+        Assert.False(await check.Companies.AnyAsync(c => c.ERegSystemReferenceNumber != null));
+
+        var run = await check.TaskScheduleAppDetails.SingleAsync(a => a.AppId == EregSyncRunner.AppId);
+        Assert.False(run.IsSuccess);
+        Assert.Contains("0 active users", run.Errors);
+    }
+
+    // 10. A successful run is recorded (AppName "EReg", same as legacy).
+    [Fact]
+    public async Task SuccessfulRun_IsRecorded()
+    {
+        await RunAsync(Row(1, "a@x.lk", "A Co", "123456789"));
+
+        await using var check = NewDb();
+        var run = await check.TaskScheduleAppDetails.SingleAsync(a => a.AppId == EregSyncRunner.AppId);
+        Assert.Equal("EReg", run.AppName);
+        Assert.True(run.IsSuccess);
+        Assert.Null(run.Errors);
+        Assert.NotNull(run.LastRunDateTime);
+    }
+
+    // 11. The lock (Step 6): while another run holds it, this run skips and writes nothing.
+    [Fact]
+    public async Task WhileAnotherRunHoldsTheLock_RunIsSkipped()
+    {
+        // Pretend another sync is running: hold the same lock in a separate connection.
+        await using var other = new NpgsqlConnection(ConnectionString);
+        await other.OpenAsync();
+        await using var otherTx = await other.BeginTransactionAsync();
+        await using (var take = new NpgsqlCommand("SELECT pg_advisory_xact_lock(@key)", other, otherTx))
+        {
+            take.Parameters.AddWithValue("key", EregSyncRunner.RunLockKey);
+            await take.ExecuteScalarAsync();
+        }
+
+        var result = await RunAsync(Row(1, "a@x.lk", "A Co", "123456789"));
+
+        Assert.Equal(EregSyncRunStatus.SkippedAlreadyRunning, result.Status);
+        Assert.Null(result.Write);
+
+        await using var check = NewDb();
+        Assert.False(await check.Companies.AnyAsync(c => c.ERegSystemReferenceNumber == "1"));
+        Assert.False(await check.TaskScheduleAppDetails.AnyAsync(a => a.AppId == EregSyncRunner.AppId));
+
+        await otherTx.RollbackAsync(); // "other run" finishes; lock released
     }
 }
