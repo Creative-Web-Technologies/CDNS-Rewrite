@@ -1,5 +1,8 @@
-# .env — never commit secrets
-.env
+# ASP.NET local-development configuration
+appsettings.Development.json
+appsettings.*.json
+!appsettings.*.example.json
+*.user
 
 # appsettings.Development.json — contains real local connection strings, never commit
 **/appsettings.Development.json
@@ -34,6 +37,7 @@
 coverage/
 *.coverage
 *.coveragexml
+**/App_Data/ProfileImages/
 
 # Published output
 publish/

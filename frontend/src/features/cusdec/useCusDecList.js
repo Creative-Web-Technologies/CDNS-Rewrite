@@ -1,12 +1,18 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { getCusDecs } from './cusdecApi';
 
-export function buildListParams(subId, tab, trackingState, filters, page, pageSize, subscriptionType) {
+export function buildListParams(subId, tab, trackingState, filters, page, pageSize, subscriptionType, onlyMine) {
   const params = new URLSearchParams({ tab, page: String(page), pageSize: String(pageSize) });
 
   if (tab === 'tracking' && trackingState && trackingState !== 'all') {
     params.set('state', trackingState);
   }
+
+  // Send onlyMine only when the toggle is visible (inprogress sub-tab or disclaimed tab).
+  const mineVisible =
+    (tab === 'tracking' && trackingState === 'inprogress') ||
+    tab === 'disclaimed';
+  if (onlyMine && mineVisible) params.set('onlyMine', 'true');
 
   const search = filters.search?.trim();
   if (search) params.set('search', search);
@@ -31,7 +37,7 @@ export function buildListParams(subId, tab, trackingState, filters, page, pageSi
   return params;
 }
 
-export function useCusDecList({ subId, tab, trackingState, filters, page, pageSize = 4, subscriptionType }) {
+export function useCusDecList({ subId, tab, trackingState, filters, page, pageSize = 4, subscriptionType, onlyMine }) {
   const [items, setItems] = useState([]);
   // Which subId the current items/totalCount belong to. Set in the same success
   // path as setItems, from the subId the request was made for (not the latest
@@ -50,7 +56,7 @@ export function useCusDecList({ subId, tab, trackingState, filters, page, pageSi
     setLoading(true);
     setError(null);
     try {
-      const params = buildListParams(subId, tab, trackingState, filters, page, pageSize, subscriptionType);
+      const params = buildListParams(subId, tab, trackingState, filters, page, pageSize, subscriptionType, onlyMine);
       const result = await getCusDecs(subId, params);
       if (reqId !== reqIdRef.current) return;
       setItems(result?.items ?? []);
@@ -63,7 +69,7 @@ export function useCusDecList({ subId, tab, trackingState, filters, page, pageSi
     } finally {
       if (reqId === reqIdRef.current) setLoading(false);
     }
-  }, [subId, tab, trackingState, filters, page, pageSize, subscriptionType]);
+  }, [subId, tab, trackingState, filters, page, pageSize, subscriptionType, onlyMine]);
 
   useEffect(() => { load(); }, [load]);
 
