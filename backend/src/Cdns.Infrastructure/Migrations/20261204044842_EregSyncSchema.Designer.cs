@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Cdns.Infrastructure.Migrations
 {
     [DbContext(typeof(CdnsDbContext))]
-    [Migration("20261202050856_AddCompanyEregRefUniqueIndex")]
-    partial class AddCompanyEregRefUniqueIndex
+    [Migration("20261204044842_EregSyncSchema")]
+    partial class EregSyncSchema
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -591,6 +591,11 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("tin_number");
 
+                    b.Property<string>("TinRaw")
+                        .HasMaxLength(45)
+                        .HasColumnType("character varying(45)")
+                        .HasColumnName("tin_raw");
+
                     b.HasKey("CompanyId")
                         .HasName("pk_companies");
 
@@ -869,6 +874,12 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("description");
 
+                    b.Property<bool>("IsDefault")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_default");
+
                     b.Property<bool>("IsDeleted")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -917,6 +928,11 @@ namespace Cdns.Infrastructure.Migrations
 
                     b.HasKey("SubscriptionId")
                         .HasName("pk_subscriptions");
+
+                    b.HasIndex("IsDefault")
+                        .IsUnique()
+                        .HasDatabaseName("ix_subscriptions_is_default")
+                        .HasFilter("\"is_default\" = true AND \"is_deleted\" = false");
 
                     b.ToTable("subscriptions", (string)null);
                 });
@@ -2327,12 +2343,10 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnName("member_type");
 
                     b.Property<string>("Password")
-                        .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("password");
 
                     b.Property<string>("PasswordSalt")
-                        .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("password_salt");
 

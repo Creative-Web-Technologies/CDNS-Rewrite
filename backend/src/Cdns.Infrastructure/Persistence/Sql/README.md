@@ -21,6 +21,8 @@ re-add every object listed below (see the **Reset checklist**).
 
 ## `check_tin_signup_status(text)`
 
+| `sync_ereg_master_members(jsonb, timestamptz)` | Function (plpgsql, returns one row of counts) | `Functions/sync_ereg_master_members.sql` | `20261204044842_EregSyncSchema` | `src/Cdns.Infrastructure/Sync/EregMasterMemberWriter.cs` (`SELECT * FROM sync_ereg_master_members(@p_rows, @p_now)`) |
+
 Checks whether a company TIN is in a state that allows new member signup. It is a 4-table join
 (`companies → company_member_mappings → members → member_users`) expressed as set-based SQL.
 
@@ -63,4 +65,4 @@ If `Migrations/` is deleted and `InitialSchema` is regenerated, EF will recreate
 3. Fill `Up()` with the `CREATE OR REPLACE FUNCTION` body from
    `Functions/check_tin_signup_status.sql`, and `Down()` with the `DROP FUNCTION IF EXISTS …`.
 4. Add a header comment pointing back to the `.sql` source and the "new migration only" rule.
-5. Repeat for every row in the inventory table above (currently just the one function).
+5. Repeat for every row in the inventory table above (Repeat for every row in the inventory table above (currently two functions)).
