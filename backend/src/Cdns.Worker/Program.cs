@@ -5,6 +5,10 @@ using Cdns.Infrastructure.Sync;
 using Cdns.Worker;
 
 var builder = Host.CreateApplicationBuilder(args);
+builder.ConfigureContainer(new DefaultServiceProviderFactory(
+    new ServiceProviderOptions { ValidateOnBuild = false, ValidateScopes = true }));
+
+builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
 
 // Manual one-off eReg sync (testing / manual re-run on the server):
