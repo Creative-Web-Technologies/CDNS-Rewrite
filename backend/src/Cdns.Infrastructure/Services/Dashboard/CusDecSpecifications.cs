@@ -1,3 +1,5 @@
+using System.Linq.Expressions;
+using Cdns.Domain.Entities.CusdecTables;
 using Cdns.Infrastructure.Persistence;
 
 namespace Cdns.Infrastructure.Services.Dashboard;
@@ -7,78 +9,61 @@ namespace Cdns.Infrastructure.Services.Dashboard;
 /// </summary>
 internal static class CusDecSpecifications
 {
-    internal const string RawCancelledStatus = "Cancelled";
-    private const string MappedCancelledLower = "cancelled"; // ToLower() target — works on InMemory + Npgsql
+    private const string MappedCancelledLower = "cancelled";
 
     /// <summary>
-    /// Returns an IQueryable of CusDecIds that are cancelled by either:
-    ///   (a) a raw status value of exactly 'Cancelled' in cus_dec_statuses or
-    ///       cus_dec_inspect_statuses, or
-    ///   (b) a CDNS-mapped label of 'Cancelled' (case-insensitive) at the winning
-    ///       mapping level: office-specific mapping (matching the CusDec's OfficeCode)
-    ///       wins over the default (null/empty OfficeCode). At the winning level, if
-    ///       ANY mapping row maps to 'Cancelled' the status is cancelled.
-    ///       Hidden rows (IsShow = false) are included.
-    /// The whole expression translates to SQL — do not materialise it before use.
+    /// Correlated predicate: true when the CusDec has at least one cancelled status.
+    /// Matches (a) a raw status value whose LOWER() equals 'cancelled' in either
+    /// cus_dec_statuses or cus_dec_inspect_statuses, or (b) a CDNS-mapped label
+    /// of 'Cancelled' (case-insensitive) at the winning mapping level (office-specific
+    /// beats default; hidden rows included).
+    /// Generates four correlated EXISTS subqueries on cus_dec_id — no ids are
+    /// loaded into memory. Use with IQueryable&lt;CusDec&gt;.Where() or .Any().
     /// </summary>
-    internal static IQueryable<long> CancelledCusDecIds(CdnsDbContext db) =>
-        // (a) raw 'Cancelled' (case-insensitive) in cus_dec_statuses
-        db.CusDecStatuses
-            .Where(s => s.CusDecId.HasValue && s.Status != null && s.Status.ToLower() == MappedCancelledLower)
-            .Select(s => s.CusDecId!.Value)
-        .Union(
-            // (a) raw 'Cancelled' (case-insensitive) in cus_dec_inspect_statuses
-            db.CusDecInspectStatuses
-                .Where(s => s.CusDecId.HasValue && s.Status != null && s.Status.ToLower() == MappedCancelledLower)
-                .Select(s => s.CusDecId!.Value))
-        .Union(
+    internal static Expression<Func<CusDec, bool>> HasCancelledStatus(CdnsDbContext db) =>
+        c =>
+            // (a) raw 'cancelled' (case-insensitive) in cus_dec_statuses
+            db.CusDecStatuses.Any(s =>
+                s.CusDecId == c.CusDecId && s.Status != null && s.Status.ToLower() == MappedCancelledLower)
+            // (a) raw 'cancelled' in cus_dec_inspect_statuses
+            || db.CusDecInspectStatuses.Any(s =>
+                s.CusDecId == c.CusDecId && s.Status != null && s.Status.ToLower() == MappedCancelledLower)
             // (b) mapped 'Cancelled' via cus_dec_statuses
-            db.CusDecStatuses
-                .Where(s => s.CusDecId.HasValue)
-                .Join(db.CusDecs, s => s.CusDecId!.Value, c => c.CusDecId,
-                    (s, c) => new { CusDecId = s.CusDecId!.Value, s.Status, c.OfficeCode })
-                .Where(x => db.CusDecStatusMappings.Any(m =>
-                    m.AsycudaStatus == x.Status &&
-                    m.CdnsStatus != null &&
-                    m.CdnsStatus.ToLower() == MappedCancelledLower &&
+            || db.CusDecStatuses.Any(s =>
+                s.CusDecId == c.CusDecId &&
+                db.CusDecStatusMappings.Any(m =>
+                    m.AsycudaStatus == s.Status &&
+                    m.CdnsStatus != null && m.CdnsStatus.ToLower() == MappedCancelledLower &&
                     (
-                        // office-specific level exists for this (status, office) pair → must match that office
                         (db.CusDecStatusMappings.Any(om =>
-                            om.AsycudaStatus == x.Status &&
+                            om.AsycudaStatus == s.Status &&
                             om.OfficeCode != null && om.OfficeCode != "" &&
-                            om.OfficeCode == x.OfficeCode)
-                         && m.OfficeCode != null && m.OfficeCode != "" && m.OfficeCode == x.OfficeCode)
+                            om.OfficeCode == c.OfficeCode)
+                         && m.OfficeCode != null && m.OfficeCode != "" && m.OfficeCode == c.OfficeCode)
                         ||
-                        // no office-specific level → use default (null or empty office)
                         (!db.CusDecStatusMappings.Any(om =>
-                            om.AsycudaStatus == x.Status &&
+                            om.AsycudaStatus == s.Status &&
                             om.OfficeCode != null && om.OfficeCode != "" &&
-                            om.OfficeCode == x.OfficeCode)
+                            om.OfficeCode == c.OfficeCode)
                          && (m.OfficeCode == null || m.OfficeCode == ""))
                     )))
-                .Select(x => x.CusDecId))
-        .Union(
             // (b) mapped 'Cancelled' via cus_dec_inspect_statuses
-            db.CusDecInspectStatuses
-                .Where(s => s.CusDecId.HasValue)
-                .Join(db.CusDecs, s => s.CusDecId!.Value, c => c.CusDecId,
-                    (s, c) => new { CusDecId = s.CusDecId!.Value, s.Status, c.OfficeCode })
-                .Where(x => db.CusDecStatusMappings.Any(m =>
-                    m.AsycudaStatus == x.Status &&
-                    m.CdnsStatus != null &&
-                    m.CdnsStatus.ToLower() == MappedCancelledLower &&
+            || db.CusDecInspectStatuses.Any(s =>
+                s.CusDecId == c.CusDecId &&
+                db.CusDecStatusMappings.Any(m =>
+                    m.AsycudaStatus == s.Status &&
+                    m.CdnsStatus != null && m.CdnsStatus.ToLower() == MappedCancelledLower &&
                     (
                         (db.CusDecStatusMappings.Any(om =>
-                            om.AsycudaStatus == x.Status &&
+                            om.AsycudaStatus == s.Status &&
                             om.OfficeCode != null && om.OfficeCode != "" &&
-                            om.OfficeCode == x.OfficeCode)
-                         && m.OfficeCode != null && m.OfficeCode != "" && m.OfficeCode == x.OfficeCode)
+                            om.OfficeCode == c.OfficeCode)
+                         && m.OfficeCode != null && m.OfficeCode != "" && m.OfficeCode == c.OfficeCode)
                         ||
                         (!db.CusDecStatusMappings.Any(om =>
-                            om.AsycudaStatus == x.Status &&
+                            om.AsycudaStatus == s.Status &&
                             om.OfficeCode != null && om.OfficeCode != "" &&
-                            om.OfficeCode == x.OfficeCode)
+                            om.OfficeCode == c.OfficeCode)
                          && (m.OfficeCode == null || m.OfficeCode == ""))
-                    )))
-                .Select(x => x.CusDecId));
+                    )));
 }

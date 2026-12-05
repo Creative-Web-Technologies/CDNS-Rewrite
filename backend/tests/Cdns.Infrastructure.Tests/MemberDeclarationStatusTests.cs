@@ -752,19 +752,77 @@ public class MemberDeclarationStatusTests
         Assert.Equal(new DeclarationStatusCounts(InProgress: 1, Completed: 0, Cancelled: 0), counts);
     }
 
+    // ── Scenario A: two usable subscriptions for the same company and side ───────
+    // The .Distinct() on company IDs must ensure the CusDec is counted once.
+
+    [Fact]
+    public async Task DeclSub_TwoSubsSameCompany_CusDecCountedOnce()
+    {
+        var db = TestHelpers.CreateDb(nameof(DeclSub_TwoSubsSameCompany_CusDecCountedOnce));
+        EnsureMember(db);
+        AddCusDec(db, 1, declarantCompanyId: DeclCompany, declarantClaimedBy: Me);
+        await db.SaveChangesAsync();
+
+        var sub1 = MakeSub(DeclCompany, SubscriptionType.Declarant);
+        // Second subscription: same company, same side, different MemberSubscriptionId.
+        var sub2 = new MemberSubscription
+        {
+            MemberSubscriptionId = sub1.MemberSubscriptionId + 1,
+            MemberId = Me,
+            CompanyId = DeclCompany,
+            SubscriptionTypeEnum = (int)SubscriptionType.Declarant,
+            MemberSubscriptionStatusEnum = (int)MemberSubscriptionStatusEnum.Activate,
+            ExpiryDate = Now.AddDays(30),
+            StartDate = Now.AddDays(-10),
+            PaidAmount = 0m,
+            SubscriptionName = "Test-2",
+            NoOfActiveDuration = 1,
+            SubscriptionRequestId = 0,
+            SubscriptionId = 0,
+            Company = new Company
+            {
+                CompanyId = DeclCompany,
+                CompanyName = $"Co-{DeclCompany}",
+                TinNumber = string.Empty,
+            },
+        };
+
+        var counts = await GetStatusAsync(db, [sub1, sub2]);
+        Assert.Equal(new DeclarationStatusCounts(InProgress: 1, Completed: 0, Cancelled: 0), counts);
+    }
+
+    // ── Scenario B: status history ends in '700' → InProgress (not cancelled) ──
+
+    [Fact]
+    public async Task DeclSub_ClaimedByMe_StatusCode700_IsInProgress()
+    {
+        var db = TestHelpers.CreateDb(nameof(DeclSub_ClaimedByMe_StatusCode700_IsInProgress));
+        EnsureMember(db);
+        AddCusDec(db, 1, declarantCompanyId: DeclCompany, declarantClaimedBy: Me);
+        AddRawStatus(db, 1, "700");  // numeric code — not 'cancelled' in any form
+        await db.SaveChangesAsync();
+        var counts = await GetStatusAsync(db, [MakeSub(DeclCompany, SubscriptionType.Declarant)]);
+        Assert.Equal(new DeclarationStatusCounts(InProgress: 1, Completed: 0, Cancelled: 0), counts);
+    }
+
+    // ── Scenario C: expired subscription is not usable ────────────────────────
+    // Already covered by the real SubscriptionAccessService in
+    // SubscriptionAccessServiceTests.cs:212
+    // GetUsableAsync_IncludesValid_ExcludesInactiveDeletedNullAndTamperedRows
+    // (the `expired` row in that test has ExpiryDate = today.AddDays(-1) and is
+    // excluded from the usable list). No duplicate test added here.
+
     // ── SQL translation capture ────────────────────────────────────────────────
     // Uses Npgsql provider (no connection opened) to compile the LINQ into SQL.
-    // Verifies EF can translate the Concat+GroupBy without throwing.
+    // Verifies EF can translate the full query produced by DeclarationStatusQuery.Build.
 
-    // DATABASE PROVIDER NOTE: The 36 count tests above run on InMemory.
-    // InMemory proves business logic; it does NOT prove Npgsql SQL translation.
+    // DATABASE PROVIDER NOTE: The InMemory tests above prove business logic.
     // Differences on PostgreSQL vs InMemory:
-    //   - m.CdnsStatus.ToLower() == "cancelled": InMemory uses C# ToLower() (ordinal),
-    //     Npgsql emits LOWER() which uses database locale — both are ASCII-safe for 'Cancelled'.
-    //   - !Any(...): InMemory evaluates as LINQ-to-Objects; Npgsql emits NOT EXISTS.
-    //   - Null handling in string comparisons: InMemory short-circuits on null via C#;
-    //     Npgsql uses SQL three-valued logic (null != 'cancelled'). The explicit
-    //     `m.CdnsStatus != null` guard keeps both consistent.
+    //   - ToLower() → LOWER() — ASCII-safe for 'Cancelled'.
+    //   - !Any(...) → NOT EXISTS.
+    //   - Null handling: InMemory short-circuits on null via C#; Npgsql uses SQL
+    //     three-valued logic. The explicit `m.CdnsStatus != null` guard keeps both
+    //     consistent.
 
     [Fact]
     public void SqlTranslation_ConcatGroupBy_TranslatesOnNpgsql()
@@ -779,96 +837,20 @@ public class MemberDeclarationStatusTests
         using var db = new CdnsDbContext(options);
 
         const long memberId = 1L;
-
         var declCompanyIds = new List<int> { 10 };
         var consCompanyIds = new List<int> { 20 };
 
-        // Uses the production CancelledCusDecIds helper — this is the actual query path.
-        // Requires InternalsVisibleTo or the same assembly; built inline here to avoid
-        // the assembly boundary without adding an attribute to the production project.
-        var cancelledIds =
-            db.CusDecStatuses
-                .Where(s => s.Status != null && s.Status.ToLower() == "cancelled")
-                .Select(s => s.CusDecId)
-            .Union(
-                db.CusDecInspectStatuses
-                    .Where(s => s.Status != null && s.Status.ToLower() == "cancelled")
-                    .Select(s => s.CusDecId))
-            .Union(
-                db.CusDecStatuses
-                    .Join(db.CusDecs, s => s.CusDecId, c => c.CusDecId,
-                        (s, c) => new { s.CusDecId, s.Status, c.OfficeCode })
-                    .Where(x => db.CusDecStatusMappings.Any(m =>
-                        m.AsycudaStatus == x.Status &&
-                        m.CdnsStatus != null && m.CdnsStatus.ToLower() == "cancelled" &&
-                        ((db.CusDecStatusMappings.Any(om => om.AsycudaStatus == x.Status && om.OfficeCode != null && om.OfficeCode != "" && om.OfficeCode == x.OfficeCode)
-                          && m.OfficeCode != null && m.OfficeCode != "" && m.OfficeCode == x.OfficeCode) ||
-                         (!db.CusDecStatusMappings.Any(om => om.AsycudaStatus == x.Status && om.OfficeCode != null && om.OfficeCode != "" && om.OfficeCode == x.OfficeCode)
-                          && (m.OfficeCode == null || m.OfficeCode == "")))))
-                    .Select(x => x.CusDecId))
-            .Union(
-                db.CusDecInspectStatuses
-                    .Join(db.CusDecs, s => s.CusDecId, c => c.CusDecId,
-                        (s, c) => new { s.CusDecId, s.Status, c.OfficeCode })
-                    .Where(x => db.CusDecStatusMappings.Any(m =>
-                        m.AsycudaStatus == x.Status &&
-                        m.CdnsStatus != null && m.CdnsStatus.ToLower() == "cancelled" &&
-                        ((db.CusDecStatusMappings.Any(om => om.AsycudaStatus == x.Status && om.OfficeCode != null && om.OfficeCode != "" && om.OfficeCode == x.OfficeCode)
-                          && m.OfficeCode != null && m.OfficeCode != "" && m.OfficeCode == x.OfficeCode) ||
-                         (!db.CusDecStatusMappings.Any(om => om.AsycudaStatus == x.Status && om.OfficeCode != null && om.OfficeCode != "" && om.OfficeCode == x.OfficeCode)
-                          && (m.OfficeCode == null || m.OfficeCode == "")))))
-                    .Select(x => x.CusDecId));
-
-        var declRows = db.CusDecs
-            .Where(c =>
-                c.DeclarantCompanyId.HasValue &&
-                declCompanyIds.Contains(c.DeclarantCompanyId.Value) &&
-                c.DeclarantDisclaimedById == null &&
-                (c.DeclarantCompletedById == memberId ||
-                 (c.DeclarantClaimedById == memberId &&
-                  (c.DeclarantCompletedById == null || cancelledIds.Contains(c.CusDecId)))))
-            .Select(c => new
-            {
-                c.CusDecId,
-                Rank = cancelledIds.Contains(c.CusDecId) ? 0
-                    : c.DeclarantCompletedById == memberId ? 2 : 1,
-            });
-
-        var consRows = db.CusDecs
-            .Where(c =>
-                c.ConsigneeCompanyId.HasValue &&
-                consCompanyIds.Contains(c.ConsigneeCompanyId.Value) &&
-                c.ConsigneeDisclaimedById == null &&
-                (c.ConsigneeCompletedById == memberId ||
-                 (c.ConsigneeClaimedById == memberId &&
-                  (c.ConsigneeCompletedById == null || cancelledIds.Contains(c.CusDecId)))))
-            .Select(c => new
-            {
-                c.CusDecId,
-                Rank = cancelledIds.Contains(c.CusDecId) ? 0
-                    : c.ConsigneeCompletedById == memberId ? 2 : 1,
-            });
-
-        var minRankQuery = declRows.Concat(consRows)
-            .GroupBy(r => r.CusDecId)
-            .Select(g => g.Min(r => r.Rank));
-
-        var countQuery = minRankQuery
-            .GroupBy(_ => 1)
-            .Select(g => new
-            {
-                Cancelled  = g.Sum(r => r == 0 ? 1 : 0),
-                InProgress = g.Sum(r => r == 1 ? 1 : 0),
-                Completed  = g.Sum(r => r == 2 ? 1 : 0),
-            }); // rank 0=Cancelled, 1=InProgress, 2=Completed; MIN wins → Cancelled > InProgress > Completed
+        // Uses the production DeclarationStatusQuery — the same complete query the
+        // service executes, including the final GROUP BY 1 + SUM aggregation.
+        var countQuery = DeclarationStatusQuery.Build(db, memberId, declCompanyIds, consCompanyIds);
 
         // If EF cannot translate, ToQueryString() throws InvalidOperationException.
         var sql = countQuery.ToQueryString();
 
         Assert.False(string.IsNullOrWhiteSpace(sql), "ToQueryString() returned empty SQL.");
 
-        Console.WriteLine("=== Generated SQL (memberId = @p0 = 1) ===");
+        Console.WriteLine("=== Generated SQL (declarant side, memberId=1) ===");
         Console.WriteLine(sql);
-        Console.WriteLine("===========================================");
+        Console.WriteLine("===================================================");
     }
 }
