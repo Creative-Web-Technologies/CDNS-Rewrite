@@ -402,6 +402,64 @@
 .cd-clear-btn:hover { color: var(--primary); background: var(--primary-soft); }
 .cd-clear-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
+/* Mine toggle switch */
+.cd-mine-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 1;
+  min-width: 0;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.cd-mine-btn__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.cd-mine-btn:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
+.cd-mine-btn--on { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
+.cd-mine-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+.cd-mine-btn__track {
+  position: relative;
+  display: inline-block;
+  width: 28px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--line);
+  flex-shrink: 0;
+  transition: background 0.15s ease;
+}
+.cd-mine-btn--on .cd-mine-btn__track { background: var(--primary); }
+
+.cd-mine-btn__thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s ease;
+}
+.cd-mine-btn--on .cd-mine-btn__thumb { transform: translateX(12px); }
+
+@media (max-width: 600px) {
+  .cd-mine-btn { height: 44px; padding: 0 14px; }
+}
+
 /* Advanced filter panel */
 .cd-mf-panel {
   background: var(--surface);

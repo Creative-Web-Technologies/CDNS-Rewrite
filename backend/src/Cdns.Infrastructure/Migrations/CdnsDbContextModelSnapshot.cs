@@ -868,6 +868,12 @@ namespace Cdns.Infrastructure.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("is_deleted");
 
+                    b.Property<bool>("IsDefault")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_default");
+
                     b.Property<int>("NoOfActiveDuration")
                         .HasColumnType("integer")
                         .HasColumnName("no_of_active_duration");
@@ -910,6 +916,11 @@ namespace Cdns.Infrastructure.Migrations
 
                     b.HasKey("SubscriptionId")
                         .HasName("pk_subscriptions");
+
+                    b.HasIndex("IsDefault")
+                        .IsUnique()
+                        .HasDatabaseName("ix_subscriptions_is_default")
+                        .HasFilter("\"is_default\" = true AND \"is_deleted\" = false");
 
                     b.ToTable("subscriptions", (string)null);
                 });
