@@ -2,15 +2,18 @@ import { Card, Pill } from '../ui';
 import Skeleton from './Skeleton';
 import { formatNumber } from './format';
 
-// StatusCard — Processing / Exited / Cancelled. Each row stacks an uppercase
-// label above a large number, with a tone pill directly beside the number.
-export default function StatusCard({ counts, loading }) {
+const DEFAULT_ROWS = (c) => [
+  { label: 'Processing', value: c.processing ?? 0, tone: 'blue',  pill: 'In progress' },
+  { label: 'Exited',     value: c.exited     ?? 0, tone: 'green', pill: 'Completed'   },
+  { label: 'Cancelled',  value: c.cancelled  ?? 0, tone: 'grey',  pill: 'Cancelled'   },
+];
+
+// StatusCard — Processing / Exited / Cancelled (or caller-supplied rows).
+// Pass `rows` (array of {label, value, tone, pill}) to override the default
+// Master layout. `counts` is used only when `rows` is omitted.
+export default function StatusCard({ counts, rows: rowsProp, loading }) {
   const c = counts ?? {};
-  const rows = [
-    { label: 'Processing', value: c.processing ?? 0, tone: 'blue', pill: 'In progress' },
-    { label: 'Exited', value: c.exited ?? 0, tone: 'green', pill: 'Completed' },
-    { label: 'Cancelled', value: c.cancelled ?? 0, tone: 'grey', pill: 'Cancelled' },
-  ];
+  const rows = rowsProp ?? DEFAULT_ROWS(c);
 
   return (
     <Card eyebrow="Status" title="Declaration status">

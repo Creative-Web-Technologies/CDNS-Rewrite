@@ -68,3 +68,5 @@ Thumbs.db
 
 ## ── Uploaded files (profile images, etc.) — server storage, never committed ──
 backend/src/Cdns.Api/uploads/
+
+.env
