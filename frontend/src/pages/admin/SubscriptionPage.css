@@ -2,6 +2,13 @@
   align-items: flex-start;
 }
 
+.subscription-title-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .subscription-page-heading .toolbar {
   gap: 8px;
   margin-top: 1px;

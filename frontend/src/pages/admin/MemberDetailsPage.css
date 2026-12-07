@@ -316,13 +316,6 @@
   color: #1e293b;
 }
 
-:root:has(.workspace[data-route="/admin/reports/members"]) .sidebar {
-  top: 13px;
-  left: 22px;
-  width: 64px;
-  height: min(1000px, calc(100vh - 26px));
-}
-
 :root:has(.workspace[data-route="/admin/reports/members"]) .workspace {
   margin-left: 105px;
   margin-right: 22px;
