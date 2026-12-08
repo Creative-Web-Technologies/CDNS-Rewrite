@@ -20,7 +20,10 @@ public sealed class UserAuthorizeFilter(CdnsDbContext db) : IAsyncAuthorizationF
     {
         var principal = context.HttpContext.User;
         if (principal.Identity?.IsAuthenticated != true
-            || !long.TryParse(principal.FindFirstValue("sub"), out var employeeId))
+            || !long.TryParse(
+                principal.FindFirstValue("sub")
+                    ?? principal.FindFirstValue(ClaimTypes.NameIdentifier),
+                out var employeeId))
         {
             context.Result = new UnauthorizedObjectResult(new
             {

@@ -2,8 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   apiGet,
   apiPost,
-  clearAuthToken,
-  getAuthToken,
   setUnauthorizedHandler,
 } from '../lib/api';
 import { AuthContext } from './AuthContext.js';
@@ -22,7 +20,12 @@ export function AuthProvider({ children }) {
 
   const refreshUser = useCallback(async () => {
     try {
-      const endpoint = getAuthToken() ? '/api/admin/auth/me' : '/api/auth/me';
+      const pathname = window.location.pathname.toLowerCase();
+      const isAdminRoute =
+        pathname === '/admin' ||
+        pathname.startsWith('/admin/') ||
+        pathname === '/adminlogin';
+      const endpoint = isAdminRoute ? '/api/admin/auth/me' : '/api/auth/me';
       const data = await apiGet(endpoint);
       setUser(data);
       return data;
@@ -37,8 +40,12 @@ export function AuthProvider({ children }) {
   }, [refreshUser]);
 
   const logout = useCallback(async () => {
-    try { await apiPost('/api/auth/logout', {}); } catch { /* best-effort */ }
-    clearAuthToken();
+    try {
+      const endpoint = user?.portal === 'Admin'
+        ? '/api/admin/auth/logout'
+        : '/api/auth/logout';
+      await apiPost(endpoint, {});
+    } catch { /* best-effort */ }
     setUser(null);
   }, []);
 

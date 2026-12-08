@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { AlertCircle, ArrowRight, Eye, EyeOff, Info, Lock, ArrowLeft, WifiOff } from 'lucide-react';
 import AuthShell, { AuthLogoRow } from '../AuthShell';
-import { apiPost, clearAuthToken, setAuthToken } from '../../../lib/api';
+import { apiPost } from '../../../lib/api';
 import { useAuth } from '../../../contexts/useAuth';
 import { checkPassword } from '../../../utils/passwordPolicy';
 import TurnstileWidget from '../TurnstileWidget';
@@ -159,7 +159,6 @@ export default function LoginPage() {
         } finally {
           resetTurnstile();
         }
-        setAuthToken(data.token);
       }
 
       if (data?.type === 'masterActivationRequired') {
@@ -170,7 +169,6 @@ export default function LoginPage() {
       const u = await refreshUser();
 
       if (!u) {
-        clearAuthToken();
         setLoginError('network');
         return;
       }

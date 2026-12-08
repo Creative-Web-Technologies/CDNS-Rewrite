@@ -1,5 +1,4 @@
 using Cdns.Api.Authentication;
-using Cdns.Api.Configuration;
 using Cdns.Api.Endpoints.Auth;
 using Cdns.Api.Endpoints.Dev;
 using Cdns.Api.Filters;
@@ -10,10 +9,11 @@ using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Persistence.Seed;
 using Cdns.Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.HttpOverrides;
-using Microsoft.IdentityModel.Tokens;
-using System.Text;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -24,8 +24,17 @@ builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<LoginAttemptTracker>();
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
-var jwtSettings = JwtSettings.FromConfiguration(builder.Configuration);
-builder.Services.AddSingleton(jwtSettings);
+
+builder.Services.AddSingleton<AdminSessionBlockList>();
+
+var keyRingPath = builder.Configuration["DataProtection:KeyRingPath"];
+if (string.IsNullOrWhiteSpace(keyRingPath))
+    keyRingPath = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "DataProtection-Keys");
+Directory.CreateDirectory(keyRingPath);
+builder.Services
+    .AddDataProtection()
+    .SetApplicationName("CdnsRewrite")
+    .PersistKeysToFileSystem(new DirectoryInfo(keyRingPath));
 
 builder.Services.AddCors(options =>
 {
@@ -40,40 +49,102 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddAuthentication(options =>
     {
-        options.DefaultAuthenticateScheme = "MemberOrAdmin";
-        options.DefaultChallengeScheme = "MemberOrAdmin";
-    })
-    .AddPolicyScheme("MemberOrAdmin", "Member cookie or Admin bearer token", options =>
-    {
-        options.ForwardDefaultSelector = context =>
-            context.Request.Headers.Authorization.ToString().StartsWith(
-                "Bearer ",
-                StringComparison.OrdinalIgnoreCase)
-                ? JwtBearerDefaults.AuthenticationScheme
-                : SessionCookieAuthHandler.SchemeName;
+        options.DefaultAuthenticateScheme = SessionCookieAuthHandler.SchemeName;
+        options.DefaultChallengeScheme = SessionCookieAuthHandler.SchemeName;
     })
     .AddScheme<AuthenticationSchemeOptions, SessionCookieAuthHandler>(
         SessionCookieAuthHandler.SchemeName, _ => { })
-    .AddJwtBearer(options =>
+    .AddCookie("Admin", options =>
     {
-        options.MapInboundClaims = false;
-        options.TokenValidationParameters = new TokenValidationParameters
+        options.Cookie.Name = "cdns_admin";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+            ? CookieSecurePolicy.SameAsRequest
+            : CookieSecurePolicy.Always;
+        options.Cookie.SameSite = SameSiteMode.Strict;
+        options.Cookie.Path = "/";
+        options.SlidingExpiration = true;
+        options.ExpireTimeSpan = TimeSpan.FromMinutes(60);
+        options.Events.OnRedirectToLogin = context =>
         {
-            ValidateIssuer = true,
-            ValidIssuer = jwtSettings.Issuer,
-            ValidateAudience = true,
-            ValidAudience = jwtSettings.Audience,
-            ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.Secret)),
-            ValidateLifetime = true,
-            ClockSkew = TimeSpan.FromSeconds(30),
-            NameClaimType = "email",
-            RoleClaimType = "role"
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
+        };
+        options.Events.OnRedirectToAccessDenied = context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        };
+        options.Events.OnValidatePrincipal = async context =>
+        {
+            var principal = context.Principal;
+            var employeeIdValue = principal?.FindFirstValue("sub")
+                ?? principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+            var portal = principal?.FindFirstValue("portal");
+            var sessionId = principal?.FindFirstValue("session_id");
+            var loginAtValue = principal?.FindFirstValue("login_at");
+            var passwordFingerprint = principal?.FindFirstValue("pwd_fingerprint");
+
+            if (portal != "Admin"
+                || string.IsNullOrWhiteSpace(sessionId)
+                || !long.TryParse(employeeIdValue, out var employeeId)
+                || !long.TryParse(loginAtValue, out var loginAtUnix)
+                || string.IsNullOrWhiteSpace(passwordFingerprint))
+            {
+                context.RejectPrincipal();
+                context.HttpContext.Response.Cookies.Delete("cdns_admin");
+                return;
+            }
+
+            if (!AdminCookieClaims.IsWithinAbsoluteLifetime(loginAtUnix, DateTimeOffset.UtcNow))
+            {
+                context.RejectPrincipal();
+                context.HttpContext.Response.Cookies.Delete("cdns_admin");
+                return;
+            }
+
+            var blockList = context.HttpContext.RequestServices.GetRequiredService<AdminSessionBlockList>();
+            if (blockList.IsBlocked(sessionId))
+            {
+                context.RejectPrincipal();
+                context.HttpContext.Response.Cookies.Delete("cdns_admin");
+                return;
+            }
+
+            var db = context.HttpContext.RequestServices.GetRequiredService<CdnsDbContext>();
+            var user = await db.User
+                .Include(candidate => candidate.Employee)
+                .AsNoTracking()
+                .FirstOrDefaultAsync(candidate => candidate.EmployeeId == employeeId,
+                    context.HttpContext.RequestAborted);
+
+            if (user is null
+                || !user.IsActive
+                || user.IsSuspended
+                || user.Employee.IsDeleted
+                || string.IsNullOrWhiteSpace(user.Password))
+            {
+                context.RejectPrincipal();
+                context.HttpContext.Response.Cookies.Delete("cdns_admin");
+                return;
+            }
+
+            if (!AdminCookieClaims.PasswordFingerprintMatches(user.Password, passwordFingerprint))
+            {
+                context.RejectPrincipal();
+                context.HttpContext.Response.Cookies.Delete("cdns_admin");
+            }
         };
     });
 
 builder.Services.AddAuthorization(options =>
 {
+    options.AddPolicy("AdminOnly", policy =>
+    {
+        policy.AddAuthenticationSchemes("Admin");
+        policy.RequireAuthenticatedUser();
+        policy.RequireClaim("portal", "Admin");
+    });
     options.AddPolicy("MemberOnly", p => p.RequireClaim("MemberType", "Member"));
     options.AddPolicy("MasterOnly", p => p.RequireClaim("MemberType", "CompanyMasterMember"));
     // Shared CusDec page: either role. The service applies the role-specific

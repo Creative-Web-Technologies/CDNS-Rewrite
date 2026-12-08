@@ -21,7 +21,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Cdns.Api.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = "AdminOnly")]
 [UserAuthorize]
 [Route("api/admin/portal")]
 public sealed class AdminPortalController(
@@ -828,11 +828,26 @@ public sealed class AdminPortalController(
 
         var billableSubscriptions = db.MemberSubscriptions
             .AsNoTracking()
-            .Where(item => item.MemberSubscriptionStatusEnum != 6);
-        var query = db.Subscriptions
-            .AsNoTracking()
-            .Where(item => !item.IsDeleted)
-            .Select(item => new
+            .Where(item => !new[] { 6 }.Contains(item.MemberSubscriptionStatusEnum));
+        var usageBySubscription =
+            from subscription in db.Subscriptions.AsNoTracking()
+            join memberSubscription in billableSubscriptions
+                on subscription.SubscriptionId equals memberSubscription.SubscriptionId into memberSubscriptions
+            from memberSubscription in memberSubscriptions.DefaultIfEmpty()
+            group memberSubscription by subscription.SubscriptionId into subscriptions
+            select new
+            {
+                subscriptionId = subscriptions.Key,
+                usage = subscriptions.Count(memberSubscription =>
+                    memberSubscription != null
+                    && memberSubscription.SubscriptionId == subscriptions.Key)
+            };
+        var query =
+            from item in db.Subscriptions.AsNoTracking()
+            join usage in usageBySubscription
+                on item.SubscriptionId equals usage.subscriptionId
+            where !item.IsDeleted
+            select new
             {
                 id = item.SubscriptionId,
                 name = item.SubscriptionName,
@@ -848,14 +863,13 @@ public sealed class AdminPortalController(
                         ? "Importer/Exporter (Consignee)"
                         : "—",
                 statusName = item.SubscriptionStatusEnum == 1 ? "Active" : "Inactive",
-                usage = billableSubscriptions.Count(
-                    memberSubscription => memberSubscription.SubscriptionId == item.SubscriptionId),
+                usage = usage.usage,
                 totalPaidAmount = billableSubscriptions
                     .Where(memberSubscription =>
                         memberSubscription.SubscriptionId == item.SubscriptionId)
                     .Select(memberSubscription => (decimal?)memberSubscription.PaidAmount)
                     .Sum() ?? 0m
-            });
+            };
 
         var searchTerm = search?.Trim();
         if (!string.IsNullOrEmpty(searchTerm))

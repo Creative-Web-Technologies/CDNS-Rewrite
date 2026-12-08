@@ -10,8 +10,6 @@ const UNAUTHORIZED_EXEMPT = [
   '/api/auth/login',
   '/api/admin/auth/login',
 ];
-const LOGIN_ENDPOINTS = ['/api/auth/login', '/api/admin/auth/login'];
-const AUTH_TOKEN_KEY = 'cdns_admin_token';
 
 // AuthContext registers a handler here so a 401 can clear the in-memory user
 // before we hard-navigate to /login.
@@ -24,7 +22,6 @@ function handleUnauthorized(url) {
   if (UNAUTHORIZED_EXEMPT.some((path) => url.startsWith(path))) return;
 
   // Clear the current user, then return to the login page for the current portal.
-  clearAuthToken();
   if (onUnauthorized) onUnauthorized();
   const pathname = window.location.pathname.toLowerCase();
   const isAdminPath =
@@ -37,32 +34,11 @@ function handleUnauthorized(url) {
   }
 }
 
-export function getAuthToken() {
-  return localStorage.getItem(AUTH_TOKEN_KEY);
-}
-
-export function setAuthToken(token) {
-  if (typeof token !== 'string' || token.length === 0) {
-    throw new TypeError('A non-empty access token is required.');
-  }
-  localStorage.setItem(AUTH_TOKEN_KEY, token);
-}
-
-export function clearAuthToken() {
-  localStorage.removeItem(AUTH_TOKEN_KEY);
-}
-
 async function request(url, options, responseType = 'json') {
   const headers = new Headers(options.headers);
-  const token = getAuthToken();
-  if (token && !LOGIN_ENDPOINTS.some((path) => url.startsWith(path))) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
-
   const res = await fetch(url, { credentials: 'include', ...options, headers });
 
   if (res.status === 401) {
-    clearAuthToken();
     handleUnauthorized(url);
   }
 

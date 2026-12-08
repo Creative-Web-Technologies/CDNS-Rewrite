@@ -218,6 +218,29 @@ Note the double underscore (`__`), which is the .NET environment-variable hierar
 ConnectionStrings__Default=Host=...;Port=...;Database=...;Username=...;Password=...
 ```
 
+## Authentication
+
+The application uses ASP.NET Core server-side cookie authentication; it does not issue or accept access tokens.
+
+- Admin login: `POST /api/admin/auth/login`
+- Admin identity: `GET /api/admin/auth/me`
+- Admin logout: `POST /api/admin/auth/logout`
+- Admin cookie: `cdns_admin`
+- Cookie flags: HTTP-only, `SameSite=Strict`, `Secure` outside Development
+- Lifetime: 60-minute sliding expiry with an eight-hour absolute cap
+
+Admin cookies are revalidated against the employee record on every request. Deactivation, suspension, deletion, password changes, expiry, and logout invalidate the cookie. Roles and permissions are read from the database per request.
+
+Frontend requests include credentials. State-changing Admin requests include the antiforgery header `X-CSRF-TOKEN`, obtained from `GET /api/admin/security/antiforgery`.
+
+Data Protection keys must be persisted outside the application deployment directory:
+
+```
+DataProtection__KeyRingPath=/var/lib/cdns/dataprotection
+```
+
+Docker Compose stores these keys in the `admin_data_protection_keys` named volume.
+
 ### 7. Apply database migrations and run the apps
 
 **Migrations**

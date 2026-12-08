@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip } from 'recharts';
-import { apiGet } from '../../lib/api';
+import { apiGet, apiPost } from '../../lib/api';
 import { PageTransition } from '../../components/ui';
 import BannerScene from '../../components/dashboard/BannerScene';
 import customsLogo from '../../assets/Sri_Lanka_Customs_logo.svg';
@@ -51,8 +51,8 @@ export default function AdminDashboardPage() {
   const [formattedDate] = useState(getFormattedDate);
   const [reloadKey, setReloadKey] = useState(0);
 
-  function handleLogout() {
-    localStorage.removeItem('cdns_admin_token');
+  async function handleLogout() {
+    try { await apiPost('/api/admin/auth/logout', {}); } catch { /* best-effort */ }
     navigate('/AdminLogin', { replace: true });
   }
 
@@ -85,7 +85,6 @@ export default function AdminDashboardPage() {
       .catch((err) => {
         if (!ignore) {
           if (err.status === 401) {
-            localStorage.removeItem('cdns_admin_token');
             navigate('/AdminLogin', { replace: true });
             return;
           }

@@ -1,16 +1,15 @@
 using System.ComponentModel.DataAnnotations;
-using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Text;
-using Cdns.Api.Configuration;
 using Cdns.Api.Middleware;
 using Cdns.Application.Security;
+using Cdns.Api.Authentication;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 
 namespace Cdns.Api.Controllers;
 
@@ -20,7 +19,6 @@ public sealed class AuthController(
     CdnsDbContext db,
     IPasswordHasher passwordHasher,
     ICloudflareTurnstileVerifier turnstileVerifier,
-    JwtSettings jwtSettings,
     LoginAttemptTracker loginAttemptTracker) : ControllerBase
 {
     [HttpPost("login")]
@@ -78,37 +76,79 @@ public sealed class AuthController(
         }
 
         var now = DateTimeOffset.UtcNow;
-        var expiresAt = now.AddMinutes(jwtSettings.ExpiryMinutes);
+        var sessionId = Guid.NewGuid();
+        var fingerprint = AdminCookieClaims.PasswordFingerprint(user.Password ?? string.Empty);
+
         var claims = new List<Claim>
         {
+            new(ClaimTypes.NameIdentifier, user.EmployeeId.ToString()),
             new("sub", user.EmployeeId.ToString()),
-            new("email", user.Employee.Email ?? user.UserName)
+            new(ClaimTypes.Name, user.Employee.Email ?? user.UserName),
+            new("email", user.Employee.Email ?? user.UserName),
+            new("portal", "Admin"),
+            new("session_id", sessionId.ToString()),
+            new("login_at", now.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            new("pwd_fingerprint", fingerprint)
         };
-        claims.AddRange(roles.Select(role => new Claim("role", role)));
 
-        var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.Secret));
-        var token = new JwtSecurityToken(
-            issuer: jwtSettings.Issuer,
-            audience: jwtSettings.Audience,
-            claims: claims,
-            notBefore: now.UtcDateTime,
-            expires: expiresAt.UtcDateTime,
-            signingCredentials: new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256));
+        await HttpContext.SignInAsync(
+            "Admin",
+            new ClaimsPrincipal(new ClaimsIdentity(claims, "Admin")),
+            new AuthenticationProperties
+            {
+                AllowRefresh = true,
+                IsPersistent = false,
+                IssuedUtc = now,
+                ExpiresUtc = now.AddMinutes(60)
+            });
 
-        return Ok(new LoginResponse(new JwtSecurityTokenHandler().WriteToken(token), expiresAt));
+        return Ok(new LoginResponse("Admin"));
     }
 
-    [Authorize]
-    [HttpGet("me")]
-    public IActionResult GetCurrentUser()
+    [HttpPost("logout")]
+    [Authorize(Policy = "AdminOnly")]
+    public async Task<IActionResult> Logout([FromServices] AdminSessionBlockList blockList)
     {
+        var sessionId = User.FindFirstValue("session_id");
+        var loginAtValue = User.FindFirstValue("login_at");
+        if (!string.IsNullOrWhiteSpace(sessionId)
+            && long.TryParse(loginAtValue, out var loginAtUnix))
+        {
+            var absoluteExpiry = DateTimeOffset.FromUnixTimeSeconds(loginAtUnix).AddHours(8);
+            if (absoluteExpiry > DateTimeOffset.UtcNow)
+                blockList.Block(sessionId, absoluteExpiry);
+        }
+
+        await HttpContext.SignOutAsync("Admin");
+        return Ok();
+    }
+
+    [Authorize(Policy = "AdminOnly")]
+    [HttpGet("me")]
+    public async Task<IActionResult> GetCurrentUser(CancellationToken ct)
+    {
+        var employeeIdValue = User.FindFirstValue("sub")
+            ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!long.TryParse(employeeIdValue, out var employeeId))
+            return Unauthorized();
+
+        var roles = await (
+            from mapping in db.UserGroupMappings
+            join roleGroup in db.Group on mapping.GroupId equals roleGroup.GroupId
+            where mapping.EmployeeId == employeeId
+                && !roleGroup.IsDeleted
+                && roleGroup.GroupName != null
+            select roleGroup.GroupName!)
+            .Distinct()
+            .ToListAsync(ct);
+
         return Ok(new
         {
-            id = User.FindFirstValue("sub"),
+            id = employeeIdValue,
             email = User.FindFirstValue("email"),
             userName = User.FindFirstValue("email"),
             portal = "Admin",
-            roles = User.FindAll("role").Select(claim => claim.Value).ToArray()
+            roles
         });
     }
 
@@ -131,4 +171,4 @@ public sealed class LoginRequest
     public string TurnstileToken { get; init; } = string.Empty;
 }
 
-public sealed record LoginResponse(string Token, DateTimeOffset ExpiresAt);
+public sealed record LoginResponse(string Portal);

@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Cdns.Api.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = "AdminOnly")]
 [UserAuthorize]
 [Route("api/admin/security")]
 public sealed class AdminSecurityController(IAntiforgery antiforgery) : ControllerBase

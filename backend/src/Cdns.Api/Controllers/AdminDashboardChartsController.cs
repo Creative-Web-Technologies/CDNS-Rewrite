@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Cdns.Api.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = "AdminOnly")]
 [UserAuthorize]
 [AccessAuthorize("CDNS.AdminPortal.Read")]
 [Route("api/admin/dashboard/charts")]

@@ -22,3 +22,15 @@ instruction to "verify on a fresh database" or "confirm against seeded rows".
 7. Never install Playwright, Puppeteer or any browser automation, and never
    download a browser. Verify UI work with build, lint and API calls only.
 8. Never commit, push, or change branches unless I ask.
+
+## Authentication architecture
+
+- Use ASP.NET Core cookie authentication.
+- The Admin scheme is named `Admin` and uses the `cdns_admin` cookie.
+- The cookie is HTTP-only, `SameSite=Strict`, and always secure outside Development.
+- Admin sessions have a 60-minute sliding lifetime and an eight-hour absolute cap enforced by `login_at`.
+- Validate employee status, password fingerprint, logout block list, and absolute expiry in `OnValidatePrincipal`.
+- Read roles and permissions from the database per request.
+- Logout adds the session id to the in-memory block list and calls `SignOutAsync`.
+- Persist Data Protection keys with `DataProtection:KeyRingPath`.
+- Frontend calls use `credentials: 'include'` and never store or transmit access tokens.
