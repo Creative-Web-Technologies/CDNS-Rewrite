@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { AlertCircle, ArrowRight, Eye, EyeOff, Info, Lock, ArrowLeft, WifiOff } from 'lucide-react';
 import AuthShell, { AuthLogoRow } from '../AuthShell';
@@ -66,7 +66,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
-  // 'invalid' | 'locked' | 'network' | 'verification' | 'member-portal' | 'empty-username' | 'empty-password' | null
+  // 'invalid' | 'locked' | 'network' | 'verification' | 'empty-username' | 'empty-password' | null
   const [loginError, setLoginError] = useState(null);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileError, setTurnstileError] = useState('');
@@ -133,39 +133,22 @@ export default function LoginPage() {
     const loaderTimer = scheduleTimeout(() => setShowLoader(true), 300);
 
     try {
+      if (!turnstileToken) {
+        setLoginError('verification');
+        return;
+      }
       let data;
       try {
-        await apiPost('/api/auth/login', { userName: username, password });
-        await apiPost('/api/auth/logout', {});
-        setLoginError('member-portal');
-        return;
-      } catch (err) {
-        if (err.status === 401 && err.code === 'AccountLocked') {
-          await apiPost('/api/auth/logout', {});
-          setLoginError('member-portal');
-          return;
-        }
-        if (err.status !== 401 || err.code !== 'InvalidCredentials') throw err;
-        if (!turnstileToken) {
-          setLoginError('verification');
-          return;
-        }
-        try {
-          data = await apiPost('/api/admin/auth/login', {
-            userName: username.trim(),
-            password,
-            turnstileToken,
-          });
-        } finally {
-          resetTurnstile();
-        }
-        setAuthToken(data.token);
+        data = await apiPost('/api/admin/auth/login', {
+          userName: username.trim(),
+          password,
+          turnstileToken,
+        });
+      } finally {
+        // The token is single-use: reset after every attempt, success or failure.
+        resetTurnstile();
       }
-
-      if (data?.type === 'masterActivationRequired') {
-        navigate(`/master-activation?token=${data.activationToken}`);
-        return;
-      }
+      setAuthToken(data.token);
 
       const u = await refreshUser();
 
@@ -298,22 +281,6 @@ export default function LoginPage() {
             </div>
           </Rise>
 
-          {loginError === 'member-portal' && (
-            <Rise delay={0}>
-              <Banner
-                variant="warning"
-                icon={<Info size={20} color="#6B3D06" />}
-                title="This is Admin portal"
-                body={(
-                  <>
-                    Please login with member portal{' '}
-                    <Link to="/login" className="auth-link-btn" style={{ display: 'inline' }}>
-                    </Link>
-                  </>
-                )}
-              />
-            </Rise>
-          )}
           {loginError === 'invalid' && (
             <Rise delay={0}>
               <Banner

@@ -52,7 +52,8 @@ public static class DependencyInjection
                        sp.GetRequiredService<UtcDateTimeOffsetCommandInterceptor>()));
 
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
-        services.AddHttpClient<ICloudflareTurnstileVerifier, CloudflareTurnstileVerifier>();
+        services.AddHttpClient<ICloudflareTurnstileVerifier, CloudflareTurnstileVerifier>(client =>
+            client.Timeout = TimeSpan.FromSeconds(8));
         services.AddScoped<ISignupService, SignupService>();
 
         var useFake = environment.IsDevelopment() || configuration.GetValue<bool>("Ereg:UseFake");

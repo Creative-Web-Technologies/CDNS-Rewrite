@@ -6,6 +6,7 @@ import AuthShell, { AuthLogoRow } from '../AuthShell';
 import { apiPost } from '../../../lib/api';
 import { useAuth } from '../../../contexts/useAuth';
 import { checkPassword } from '../../../utils/passwordPolicy';
+import TurnstileWidget from '../TurnstileWidget';
 import shipSvg from '../../../assets/svg/ship.svg';
 import './LoginPage.css';
 
@@ -65,8 +66,12 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
-  // 'invalid' | 'locked' | 'network' | 'empty-username' | 'empty-password' | null
+  // 'invalid' | 'locked' | 'network' | 'captcha' | 'empty-username' | 'empty-password' | null
   const [loginError, setLoginError] = useState(null);
+  // Turnstile tokens are single-use: cleared after every attempt and whenever the form is hidden.
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileError, setTurnstileError] = useState('');
+  const turnstileRef = useRef(null);
 
   const [forgotUsername, setForgotUsername] = useState('');
   const [forgotLoading, setForgotLoading] = useState(false);
@@ -93,6 +98,10 @@ export default function LoginPage() {
   }
 
   function goToForgot() {
+    // The widget unmounts with the sign-in form; drop its token so a stale one
+    // never enables Sign in when the form comes back.
+    setTurnstileToken('');
+    setTurnstileError('');
     setForgotUsername(username);
     setForgotError(null);
     setView('forgot');
@@ -113,6 +122,7 @@ export default function LoginPage() {
 
     if (!username.trim()) { setLoginError('empty-username'); return; }
     if (!password.trim()) { setLoginError('empty-password'); return; }
+    if (!turnstileToken) return;
 
     setLoginLoading(true);
     setLoginError(null);
@@ -121,7 +131,11 @@ export default function LoginPage() {
     const loaderTimer = scheduleTimeout(() => setShowLoader(true), 300);
 
     try {
-      const data = await apiPost('/api/auth/login', { userName: username, password });
+      const data = await apiPost(
+        '/api/auth/login',
+        { userName: username, password },
+        { 'X-Turnstile-Token': turnstileToken },
+      );
 
       if (data?.type === 'masterActivationRequired') {
         navigate(`/master-activation?token=${data.activationToken}`);
@@ -138,7 +152,9 @@ export default function LoginPage() {
       navigate(`/${u.portal.toLowerCase()}/dashboard`);
 
     } catch (err) {
-      if (!err.status || err.status >= 500) {
+      if (err.code === 'CaptchaFailed') {
+        setLoginError('captcha');
+      } else if (!err.status || err.status >= 500) {
         setLoginError('network');
       } else if (err.code === 'AccountLocked') {
         setPassword('');
@@ -151,6 +167,9 @@ export default function LoginPage() {
       clearTimeout(loaderTimer);
       setShowLoader(false);
       setLoginLoading(false);
+      // The token has been spent, whatever the outcome: request a fresh one.
+      setTurnstileToken('');
+      turnstileRef.current?.reset();
     }
   }
 
@@ -284,6 +303,16 @@ export default function LoginPage() {
               />
             </Rise>
           )}
+          {loginError === 'captcha' && (
+            <Rise delay={0}>
+              <Banner
+                variant="warning"
+                icon={<Info size={20} color="#6B3D06" />}
+                title="Security check failed"
+                body="The system couldn't verify you as human. Please try again."
+              />
+            </Rise>
+          )}
 
           <form onSubmit={handleLogin} noValidate style={{ display: 'contents' }}>
             <Rise delay={0.06}>
@@ -339,9 +368,30 @@ export default function LoginPage() {
               </div>
             </Rise>
 
+            <Rise delay={0.15}>
+              <div>
+                <TurnstileWidget
+                  ref={turnstileRef}
+                  onToken={token => {
+                    // '' arrives on expiry; Turnstile refreshes the token by itself.
+                    setTurnstileToken(token);
+                    setTurnstileError('');
+                  }}
+                  onError={message => {
+                    // Turnstile retries on its own; just drop the token and explain.
+                    setTurnstileToken('');
+                    setTurnstileError(message);
+                  }}
+                />
+                {turnstileError && (
+                  <p className="auth-field-error" role="alert">{turnstileError}</p>
+                )}
+              </div>
+            </Rise>
+
             <Rise delay={0.18}>
               {/* Sign in → (arrow to the RIGHT of label) */}
-              <button type="submit" className="auth-btn" disabled={loginLoading}>
+              <button type="submit" className="auth-btn" disabled={loginLoading || !turnstileToken}>
                 {loginLoading ? <span className="auth-btn-spinner" /> : null}
                 {loginLoading ? 'Signing in…' : 'Sign in'}
                 {!loginLoading && <ArrowRight size={18} />}

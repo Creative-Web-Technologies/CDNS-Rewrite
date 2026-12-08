@@ -94,10 +94,11 @@ export function apiGetBlob(url) {
   return request(url, { method: 'GET' }, 'blob');
 }
 
-export function apiPost(url, body) {
+// `headers` is optional and only adds to the defaults (e.g. X-Turnstile-Token on login).
+export function apiPost(url, body, headers = {}) {
   return request(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
 }

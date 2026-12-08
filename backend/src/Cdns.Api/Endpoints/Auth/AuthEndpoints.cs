@@ -28,7 +28,8 @@ public static class AuthEndpoints
                     Results.Json(new { code = "InvalidCredentials" }, statusCode: 401),
                 _ => Results.StatusCode(500)
             };
-        });
+        })
+        .AddEndpointFilter<TurnstileEndpointFilter>();
 
         // Returns the current user's profile; 401 if no valid session
         auth.MapGet("/me", async (ClaimsPrincipal principal, CdnsDbContext db, IProfileImageStorage photos, CancellationToken ct) =>
