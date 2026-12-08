@@ -1617,7 +1617,7 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnName("last_sync_date_time")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
-                    b.Property<decimal?>("Value")
+                    b.Property<decimal>("Value")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("value");
