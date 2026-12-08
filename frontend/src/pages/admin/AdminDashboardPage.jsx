@@ -52,8 +52,12 @@ export default function AdminDashboardPage() {
   const [reloadKey, setReloadKey] = useState(0);
 
   async function handleLogout() {
-    try { await apiPost('/api/admin/auth/logout', {}); } catch { /* best-effort */ }
-    navigate('/AdminLogin', { replace: true });
+    try {
+      await apiPost('/api/admin/auth/logout', {});
+      navigate('/AdminLogin', { replace: true });
+    } catch (err) {
+      setError(err.message || 'Failed to end the admin session. Please try again.');
+    }
   }
 
   const handleRefresh = useCallback(() => {

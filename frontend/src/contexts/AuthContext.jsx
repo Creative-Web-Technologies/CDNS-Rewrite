@@ -40,12 +40,15 @@ export function AuthProvider({ children }) {
   }, [refreshUser]);
 
   const logout = useCallback(async () => {
-    try {
-      const endpoint = user?.portal === 'Admin'
-        ? '/api/admin/auth/logout'
-        : '/api/auth/logout';
-      await apiPost(endpoint, {});
-    } catch { /* best-effort */ }
+    const pathname = window.location.pathname.toLowerCase();
+    const isAdminRoute =
+      pathname === '/admin' ||
+      pathname.startsWith('/admin/') ||
+      pathname === '/adminlogin';
+    const endpoint = isAdminRoute
+      ? '/api/admin/auth/logout'
+      : '/api/auth/logout';
+    await apiPost(endpoint, {});
     setUser(null);
   }, []);
 

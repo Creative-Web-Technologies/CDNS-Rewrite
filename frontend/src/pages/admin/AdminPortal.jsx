@@ -983,8 +983,12 @@ function Sidebar({ route, profile, profileError }) {
 		setMenuOpen(false);
 		setThemeMenuOpen(false);
 		setMobileMenuOpen(false);
-		await logout();
-		navigate("/AdminLogin");
+		try {
+			await logout();
+			navigate("/AdminLogin");
+		} catch (cause) {
+			window.alert(cause instanceof Error ? cause.message : "Could not end the admin session. Please try again.");
+		}
 	};
 	if (isMobile) {
 		return /* @__PURE__ */ _jsxs("header", {
