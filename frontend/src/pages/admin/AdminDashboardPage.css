@@ -1,3 +1,4 @@
+/* RESPONSIVE BREAKPOINTS: 1200-1399px, 1001-1199px, 1000px, 992-999px, 769-991px, 576-768px, 481-575px, 380-480px, 379px and below. */
 /* ==========================================================================
    CDNS Admin Dashboard Styles (Matching Reference Screenshot)
    ========================================================================== */
@@ -26,6 +27,10 @@
   --cdns-green: #10b981;
 }
 
+body:has(.cdns-admin-layout) {
+  overflow-x: clip;
+}
+
 /* Overall layout */
 .cdns-admin-layout {
   display: flex;
@@ -40,7 +45,7 @@
 
 /* --------------------------------------------------------------------------
    Pill-shaped Icon Sidebar (Left)
-   -------------------------------------------------------------------------- */
+-   -------------------------------------------------------------------------- */
 .cdns-sidebar-pill {
   width: 64px;
   min-width: 64px;
@@ -149,7 +154,7 @@
 
 /* --------------------------------------------------------------------------
    Dashboard Main Content
-   -------------------------------------------------------------------------- */
+-   -------------------------------------------------------------------------- */
 .cdns-dashboard-main {
   flex: 1;
   max-width: 1240px;
@@ -276,7 +281,7 @@
 
 /* --------------------------------------------------------------------------
    Hero Card (Mint/Blue gradient)
-   -------------------------------------------------------------------------- */
+-   -------------------------------------------------------------------------- */
 .cdns-hero-card {
   background: linear-gradient(135deg, #e8f5e9 0%, #e0f2fe 55%, #f0f9ff 100%);
   border: 1px solid #d1fae5;
@@ -346,7 +351,7 @@
 
 /* --------------------------------------------------------------------------
    Sections & Cards Grid
-   -------------------------------------------------------------------------- */
+-   -------------------------------------------------------------------------- */
 .cdns-section {
   display: flex;
   flex-direction: column;
@@ -420,7 +425,7 @@
 
 /* --------------------------------------------------------------------------
    Left Card: Subscription Donut
-   -------------------------------------------------------------------------- */
+-   -------------------------------------------------------------------------- */
 .cdns-donut-layout {
   display: flex;
   align-items: center;
@@ -554,7 +559,7 @@
 
 /* --------------------------------------------------------------------------
    Right Card: Priority Customs Stream
-   -------------------------------------------------------------------------- */
+-   -------------------------------------------------------------------------- */
 .cdns-sync-list {
   display: flex;
   flex-direction: column;
@@ -621,7 +626,7 @@
 
 /* --------------------------------------------------------------------------
    AT A GLANCE: KPI Cards
-   -------------------------------------------------------------------------- */
+-   -------------------------------------------------------------------------- */
 .cdns-kpi-card {
   padding: 24px 28px;
 }
@@ -663,7 +668,7 @@
 
 /* --------------------------------------------------------------------------
    Skeletons & Empty States
-   -------------------------------------------------------------------------- */
+-   -------------------------------------------------------------------------- */
 .cdns-skeleton-donut,
 .cdns-skeleton-list,
 .cdns-skeleton-kpi {
@@ -739,7 +744,8 @@
 
 /* --------------------------------------------------------------------------
    Responsive Breakpoints
-   -------------------------------------------------------------------------- */
+-   -------------------------------------------------------------------------- */
+/* --- RESPONSIVE: -(min-width: 2560px) --- */
 @media (min-width: 2560px) {
   .cdns-admin-layout {
     padding: 32px clamp(40px, 4vw, 160px) 40px;
@@ -769,6 +775,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 1501px) and (max-width: 2559.5px) --- */
 @media (min-width: 1501px) and (max-width: 2559.5px) {
   .cdns-admin-layout {
     padding: 24px clamp(24px, 2vw, 56px) 32px;
@@ -785,6 +792,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 1400px) and (max-width: 1500.5px) --- */
 @media (min-width: 1400px) and (max-width: 1500.5px) {
   .cdns-admin-layout {
     padding-inline: 24px;
@@ -797,6 +805,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 1200px) and (max-width: 1399.5px) --- */
 @media (min-width: 1200px) and (max-width: 1399.5px) {
   .cdns-admin-layout {
     padding-inline: 20px;
@@ -808,6 +817,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 1001px) and (max-width: 1199.5px) --- */
 @media (min-width: 1001px) and (max-width: 1199.5px) {
   .cdns-admin-layout {
     padding: 14px 16px 24px;
@@ -829,6 +839,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 768px) and (max-width: 1000.5px) --- */
 @media (min-width: 768px) and (max-width: 1000.5px) {
   .cdns-admin-layout {
     flex-direction: column;
@@ -895,6 +906,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 576px) and (max-width: 767.5px) --- */
 @media (min-width: 576px) and (max-width: 767.5px) {
   .cdns-admin-layout {
     flex-direction: column;
@@ -970,6 +982,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(max-width: 575.5px) --- */
 @media (max-width: 575.5px) {
   .cdns-admin-layout {
     flex-direction: column;
@@ -1155,6 +1168,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(max-width: 480.5px) --- */
 @media (max-width: 480.5px) {
   .cdns-admin-layout {
     padding: 10px;
@@ -1199,6 +1213,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(max-width: 379.5px) --- */
 @media (max-width: 379.5px) {
   .cdns-admin-layout {
     padding: 8px;
@@ -1276,6 +1291,7 @@
   display: none;
 }
 
+/* --- RESPONSIVE: -(min-width: 1001px) --- */
 @media (min-width: 1001px) {
   .cdns-admin-layout {
     height: 100vh;
@@ -1512,6 +1528,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 1001px) and (max-height: 840px) --- */
 @media (min-width: 1001px) and (max-height: 840px) {
   .cdns-admin-layout {
     padding-block: 8px;
@@ -1595,6 +1612,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 1001px) and (max-width: 1199.5px) --- */
 @media (min-width: 1001px) and (max-width: 1199.5px) {
   .cdns-cards-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1611,6 +1629,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(max-width: 1000.5px) --- */
 @media (max-width: 1000.5px) {
   .cdns-admin-layout {
     position: relative;
@@ -1796,6 +1815,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 1001px) and (max-height: 680px) --- */
 @media (min-width: 1001px) and (max-height: 680px) {
   .cdns-admin-layout {
     padding-block: 4px;
@@ -1844,6 +1864,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 1001px) and (max-height: 768px) --- */
 @media (min-width: 1001px) and (max-height: 768px) {
   .cdns-hero-illustration,
   .cdns-hero-subtext {
@@ -1916,6 +1937,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(max-width: 379px) --- */
 @media (max-width: 379px) {
   :root {
     --font-size-base: 11px;
@@ -1926,6 +1948,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 380px) and (max-width: 480px) --- */
 @media (min-width: 380px) and (max-width: 480px) {
   :root {
     --font-size-base: 12px;
@@ -1936,6 +1959,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 481px) and (max-width: 575px) --- */
 @media (min-width: 481px) and (max-width: 575px) {
   :root {
     --font-size-base: 13px;
@@ -1946,6 +1970,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 576px) and (max-width: 768px) --- */
 @media (min-width: 576px) and (max-width: 768px) {
   :root {
     --font-size-base: 13px;
@@ -1956,6 +1981,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 769px) and (max-width: 991px) --- */
 @media (min-width: 769px) and (max-width: 991px) {
   :root {
     --font-size-base: 14px;
@@ -1966,6 +1992,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 992px) and (max-width: 999px) --- */
 @media (min-width: 992px) and (max-width: 999px) {
   :root {
     --font-size-base: 14px;
@@ -1976,6 +2003,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(width: 1000px) --- */
 @media (width: 1000px) {
   :root {
     --font-size-base: 14px;
@@ -1985,6 +2013,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 1001px) and (max-width: 1199px) --- */
 @media (min-width: 1001px) and (max-width: 1199px) {
   :root {
     --font-size-base: 15px;
@@ -1994,6 +2023,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 1200px) and (max-width: 1399px) --- */
 @media (min-width: 1200px) and (max-width: 1399px) {
   :root {
     --font-size-base: 16px;
@@ -2003,6 +2033,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 1400px) and (max-width: 1500px) --- */
 @media (min-width: 1400px) and (max-width: 1500px) {
   :root {
     --font-size-base: 16px;
@@ -2012,6 +2043,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 1501px) and (max-width: 2559px) --- */
 @media (min-width: 1501px) and (max-width: 2559px) {
   :root {
     --font-size-base: 18px;
@@ -2021,11 +2053,229 @@
   }
 }
 
+/* --- RESPONSIVE: -(min-width: 2560px) --- */
 @media (min-width: 2560px) {
   :root {
     --font-size-base: 20px;
     --font-size-lg: 24px;
     --font-size-xl: 40px;
     --btn-font-size: 16px;
+  }
+}
+
+/* --- RESPONSIVE: -1200px–1399px --- */
+@media (min-width: 1200px) and (max-width: 1399px) {
+  .cdns-admin-layout {
+    min-width: 0;
+  }
+
+  .cdns-donut-layout {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .cdns-chart-wrapper {
+    width: clamp(180px, 18vw, 220px);
+    height: clamp(180px, 18vw, 220px);
+    flex: 0 1 auto;
+  }
+
+  .cdns-legend-col {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+}
+
+/* --- RESPONSIVE: -1001px–1199px --- */
+@media (min-width: 1001px) and (max-width: 1199px) {
+  .cdns-donut-layout {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .cdns-chart-wrapper {
+    width: clamp(170px, 20vw, 210px);
+    height: clamp(170px, 20vw, 210px);
+    flex: 0 1 auto;
+  }
+
+  .cdns-legend-col {
+    flex: 1 1 130px;
+    min-width: 0;
+  }
+}
+
+/* --- RESPONSIVE: -1000px --- */
+@media (width: 1000px) {
+  .cdns-donut-layout {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .cdns-chart-wrapper {
+    width: 200px;
+    height: 200px;
+    flex: 0 1 200px;
+  }
+
+  .cdns-legend-col {
+    flex: 1 1 130px;
+    min-width: 0;
+  }
+}
+
+/* --- RESPONSIVE: -992px–999px --- */
+@media (min-width: 992px) and (max-width: 999px) {
+  .cdns-donut-layout {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .cdns-chart-wrapper {
+    width: 200px;
+    height: 200px;
+    flex: 0 1 200px;
+  }
+
+  .cdns-legend-col {
+    flex: 1 1 130px;
+    min-width: 0;
+  }
+}
+
+/* --- RESPONSIVE: -769px–991px --- */
+@media (min-width: 769px) and (max-width: 991px) {
+  .cdns-donut-layout {
+    flex-wrap: wrap;
+  }
+
+  .cdns-legend-col {
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+
+  .cdns-kpi-row {
+    gap: 12px;
+  }
+}
+
+/* --- RESPONSIVE: -576px–768px --- */
+@media (min-width: 576px) and (max-width: 768px) {
+  .cdns-cards-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cdns-donut-layout {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .cdns-chart-wrapper {
+    width: min(220px, 45vw);
+    height: min(220px, 45vw);
+    flex: 0 1 auto;
+  }
+
+  .cdns-legend-col {
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+}
+
+/* --- RESPONSIVE: -481px–575px --- */
+@media (min-width: 481px) and (max-width: 575px) {
+  .cdns-cards-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cdns-donut-layout {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .cdns-chart-wrapper {
+    width: min(210px, 58vw);
+    height: min(210px, 58vw);
+    flex: 0 1 auto;
+  }
+
+  .cdns-legend-col {
+    width: 100%;
+    min-width: 0;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .cdns-legend-item {
+    flex: 1 1 130px;
+  }
+}
+
+/* --- RESPONSIVE: -380px–480px --- */
+@media (min-width: 380px) and (max-width: 480px) {
+  .cdns-cards-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cdns-donut-layout {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .cdns-chart-wrapper {
+    width: min(190px, 58vw);
+    height: min(190px, 58vw);
+    flex: 0 1 auto;
+  }
+
+  .cdns-legend-col {
+    width: 100%;
+    min-width: 0;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .cdns-legend-item {
+    flex: 1 1 120px;
+  }
+}
+
+/* --- RESPONSIVE: -379px and below --- */
+@media (max-width: 379px) {
+  .cdns-admin-layout {
+    min-width: 0;
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  .cdns-cards-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cdns-donut-layout {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .cdns-chart-wrapper {
+    width: min(170px, 58vw);
+    height: min(170px, 58vw);
+    flex: 0 1 auto;
+  }
+
+  .cdns-legend-col {
+    width: 100%;
+    min-width: 0;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .cdns-legend-item {
+    flex: 1 1 110px;
+  }
+
+  .cdns-kpi-row {
+    gap: 8px;
   }
 }

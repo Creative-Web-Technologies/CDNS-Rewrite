@@ -1,3 +1,4 @@
+/* RESPONSIVE BREAKPOINTS: 1200-1399px, 1001-1199px, 1000px, 992-999px, 769-991px, 576-768px, 481-575px, 380-480px, 379px and below. */
 .member-login-page {
   width: 100%;
   min-width: 0;
@@ -316,6 +317,7 @@
   border: 0;
 }
 
+/* --- RESPONSIVE: -(max-width: 760px) --- */
 @media (max-width: 760px) {
   .member-login-toolbar {
     align-items: flex-start;
@@ -341,6 +343,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(max-width: 480px) --- */
 @media (max-width: 480px) {
   .member-login-toolbar {
     padding-bottom: 10px;
@@ -379,6 +382,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(max-width: 991px) --- */
 @media (max-width: 991px) {
   .member-login-card {
     display: flex;
@@ -393,6 +397,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(max-width: 480px) --- */
 @media (max-width: 480px) {
   .member-login-card__metadata {
     grid-template-columns: minmax(0, 1fr);
@@ -400,5 +405,169 @@
 
   .member-login-field:last-child {
     grid-column: auto;
+  }
+}
+
+/* --- RESPONSIVE: -1200px–1399px --- */
+@media (min-width: 1200px) and (max-width: 1399px) {
+  .member-login-card__metadata {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(130px, 0.7fr);
+  }
+}
+
+/* --- RESPONSIVE: -1001px–1199px --- */
+@media (min-width: 1001px) and (max-width: 1199px) {
+  .member-login-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .member-login-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .member-login-search {
+    width: auto;
+    min-width: 0;
+    flex: 1 1 220px;
+  }
+}
+
+/* --- RESPONSIVE: -1000px --- */
+@media (width: 1000px) {
+  .member-login-card__metadata {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .member-login-field:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* --- RESPONSIVE: -992px–999px --- */
+@media (min-width: 992px) and (max-width: 999px) {
+  .member-login-card__metadata {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .member-login-field:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* --- RESPONSIVE: -769px–991px --- */
+@media (min-width: 769px) and (max-width: 991px) {
+  .member-login-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .member-login-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .member-login-search {
+    width: auto;
+    min-width: 0;
+    flex: 1 1 200px;
+  }
+
+  .member-login-card__metadata {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* --- RESPONSIVE: -576px–768px --- */
+@media (min-width: 576px) and (max-width: 768px) {
+  .member-login-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .member-login-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .member-login-search {
+    width: auto;
+    min-width: 0;
+    flex: 1 1 180px;
+  }
+
+  .member-login-card__metadata {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* --- RESPONSIVE: -481px–575px --- */
+@media (min-width: 481px) and (max-width: 575px) {
+  .member-login-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .member-login-search {
+    width: auto;
+    min-width: 0;
+    flex: 1 1 170px;
+  }
+
+  .member-login-card__metadata {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* --- RESPONSIVE: -380px–480px --- */
+@media (min-width: 380px) and (max-width: 480px) {
+  .member-login-actions {
+    flex-wrap: wrap;
+  }
+
+  .member-login-search {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .member-login-pagination {
+    flex-wrap: wrap;
+  }
+}
+
+/* --- RESPONSIVE: -379px and below --- */
+@media (max-width: 379px) {
+  .member-login-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .member-login-search {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .member-login-card {
+    padding: 12px;
+  }
+
+  .member-login-card__metadata {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .member-login-pagination {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .member-login-state.is-error {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }

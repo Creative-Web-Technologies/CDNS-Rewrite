@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Building2, FileCheck2, FileText, FileX2, LogOut, Monitor, Moon, Settings, Sun, SunMoon, UsersRound, UserRound } from "lucide-react";
@@ -26,6 +26,94 @@ import { SubscriptionStatusChart } from "./dashboard/charts/SubscriptionStatusCh
 import "./AdminPortal.css";
 import "./dashboard/AdminDashboard.css";
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
+function EmployeeActionsDropdown({ children }) {
+	const [isOpen, setIsOpen] = useState(false);
+	const triggerId = useId();
+	const menuId = useId();
+
+	useLayoutEffect(() => {
+		if (!isOpen) return;
+		const trigger = document.getElementById(triggerId);
+		const menu = document.getElementById(menuId);
+		if (!trigger || !menu) return;
+		const triggerRect = trigger.getBoundingClientRect();
+		const desiredHeight = Math.min(menu.scrollHeight, 320);
+		const spaceBelow = window.innerHeight - triggerRect.bottom - 8;
+		const spaceAbove = triggerRect.top - 8;
+		const openAbove = spaceBelow < desiredHeight && spaceAbove > spaceBelow;
+		const availableHeight = Math.max(0, openAbove ? spaceAbove : spaceBelow);
+		const maxHeight = Math.min(desiredHeight, availableHeight);
+		const menuWidth = menu.getBoundingClientRect().width;
+		const left = Math.max(
+			8,
+			Math.min(triggerRect.right - menuWidth, window.innerWidth - menuWidth - 8)
+		);
+		const top = openAbove ? triggerRect.top - maxHeight - 6 : triggerRect.bottom + 6;
+		menu.style.top = `${top}px`;
+		menu.style.left = `${left}px`;
+		menu.style.maxHeight = `${maxHeight}px`;
+		menu.style.visibility = "visible";
+	}, [isOpen, menuId, triggerId]);
+
+	useEffect(() => {
+		if (!isOpen) return undefined;
+		const handlePointerDown = (event) => {
+			const trigger = document.getElementById(triggerId);
+			const menu = document.getElementById(menuId);
+			if (trigger?.contains(event.target) || menu?.contains(event.target)) return;
+			setIsOpen(false);
+		};
+		const handleKeyDown = (event) => {
+			if (event.key === "Escape") {
+				setIsOpen(false);
+				document.getElementById(triggerId)?.focus();
+			}
+		};
+		const closeForViewportChange = () => setIsOpen(false);
+		document.addEventListener("pointerdown", handlePointerDown);
+		document.addEventListener("keydown", handleKeyDown);
+		window.addEventListener("resize", closeForViewportChange);
+		window.addEventListener("scroll", closeForViewportChange, true);
+		return () => {
+			document.removeEventListener("pointerdown", handlePointerDown);
+			document.removeEventListener("keydown", handleKeyDown);
+			window.removeEventListener("resize", closeForViewportChange);
+			window.removeEventListener("scroll", closeForViewportChange, true);
+		};
+	}, [isOpen, menuId, triggerId]);
+
+	return _jsxs("div", {
+		className: "employee-actions-mobile",
+		children: [
+			_jsx("button", {
+				id: triggerId,
+				type: "button",
+				className: "button default employee-actions-mobile__trigger",
+				"aria-haspopup": "true",
+				"aria-expanded": isOpen,
+				onClick: () => setIsOpen((open) => !open),
+				children: "Action"
+			}),
+			isOpen && createPortal(_jsx("div", {
+				id: menuId,
+				className: "employee-actions-mobile__menu",
+				role: "group",
+				"aria-label": "Employee actions",
+				style: {
+					top: 0,
+					left: 0,
+					visibility: "hidden"
+				},
+				onClick: (event) => {
+					if (event.target instanceof Element && event.target.closest("button")) {
+						setIsOpen(false);
+					}
+				},
+				children
+			}), document.body)
+		]
+	});
+}
 function isPagedPortalResult(result) {
 	return !Array.isArray(result) && typeof result === "object" && result !== null && Array.isArray(result.rows) && Number.isInteger(result.totalCount) && result.totalCount >= 0 && Number.isInteger(result.page) && result.page >= 1 && Number.isInteger(result.pageSize) && result.pageSize > 0;
 }
@@ -2744,6 +2832,41 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 			children: visibleRows.map((row) => {
 				const status = String(row.status ?? "No account");
 				const statusClass = status === "Active" ? "active" : status === "Suspended" ? "suspended" : status === "No account" ? "no-account" : "pending";
+				const renderEmployeeActionButtons = () => [
+					canEdit && /* @__PURE__ */ _jsx(Button, {
+						tone: "blue",
+						onClick: () => {
+							navigate(toPublicRoute(`${baseRoute}/edit/${encodeURIComponent(String(row.id))}`));
+						},
+						children: "Edit"
+					}, "edit"),
+					canManage && row.hasAccount === true && /* @__PURE__ */ _jsx(Button, {
+						className: "employee-reset-button",
+						onClick: () => {
+							setResetPassword("");
+							setResetPasswordError("");
+							setPasswordResetTarget(row);
+						},
+						children: "Reset Password"
+					}, "reset-password"),
+					canManage && row.hasAccount === true && /* @__PURE__ */ _jsx(Button, {
+						tone: "amber",
+						onClick: () => {
+							setActionReason("");
+							setActionError("");
+							setPendingAction({
+								row,
+								kind: "toggle"
+							});
+						},
+						children: row.active ? "Suspend" : "Activate"
+					}, "toggle-status"),
+					canDelete && /* @__PURE__ */ _jsx(Button, {
+						tone: "danger",
+						onClick: () => setConfirming(row),
+						children: "Delete"
+					}, "delete")
+				];
 				return /* @__PURE__ */ _jsxs("article", {
 					className: "record-card",
 					role: "listitem",
@@ -2758,43 +2881,11 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 								label: "LAST NAME",
 								children: /* @__PURE__ */ _jsx("strong", { children: displayValue(row.lastName, "lastName") })
 							})]
-						}), /* @__PURE__ */ _jsxs("div", {
-							className: "record-actions",
-							children: [
-								canEdit && /* @__PURE__ */ _jsx(Button, {
-									tone: "blue",
-									onClick: () => {
-										navigate(toPublicRoute(`${baseRoute}/edit/${encodeURIComponent(String(row.id))}`));
-									},
-									children: "Edit"
-								}),
-								canManage && row.hasAccount === true && /* @__PURE__ */ _jsx(Button, {
-									className: "employee-reset-button",
-									onClick: () => {
-										setResetPassword("");
-										setResetPasswordError("");
-										setPasswordResetTarget(row);
-									},
-									children: "Reset Password"
-								}),
-								canManage && row.hasAccount === true && /* @__PURE__ */ _jsx(Button, {
-									tone: "amber",
-									onClick: () => {
-										setActionReason("");
-										setActionError("");
-										setPendingAction({
-											row,
-											kind: "toggle"
-										});
-									},
-									children: row.active ? "Suspend" : "Activate"
-								}),
-								canDelete && /* @__PURE__ */ _jsx(Button, {
-									tone: "danger",
-									onClick: () => setConfirming(row),
-									children: "Delete"
-								})
-							]
+						}), /* @__PURE__ */ _jsx("div", {
+							className: "record-actions employee-actions-desktop",
+							children: renderEmployeeActionButtons()
+						}), /* @__PURE__ */ _jsx(EmployeeActionsDropdown, {
+							children: renderEmployeeActionButtons()
 						})]
 					}), /* @__PURE__ */ _jsxs("div", {
 						className: "record-details",
