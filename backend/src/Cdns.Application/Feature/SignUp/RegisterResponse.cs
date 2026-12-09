@@ -6,4 +6,6 @@ public class RegisterResponse
     public string? Field { get; set; }
     public string Message { get; set; } = string.Empty;
     public string TempSignupToken { get; set; } = string.Empty;
+    /// <summary>Set with Code = "TooManyRequests".</summary>
+    public int? RetryAfterSeconds { get; set; }
 }

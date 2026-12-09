@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Cdns.Application.Auth;
 using Cdns.Application.Interfaces;
 using Cdns.Infrastructure.ExternalServices;
@@ -52,6 +53,13 @@ public static class DependencyInjection
                        sp.GetRequiredService<UtcDateTimeOffsetCommandInterceptor>()));
 
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
+        // In-memory auth limits (OTP codes, signup passes, single-use tickets). Singletons over the
+        // shared IMemoryCache so counts hold across requests; each store locks its own updates.
+        services.AddMemoryCache();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<OtpChallengeStore>();
+        services.AddSingleton<SignupPassStore>();
+        services.AddSingleton<AuthTicketStore>();
         services.AddHttpClient<ICloudflareTurnstileVerifier, CloudflareTurnstileVerifier>(client =>
             client.Timeout = TimeSpan.FromSeconds(8));
         services.AddScoped<ISignupService, SignupService>();

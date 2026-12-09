@@ -80,6 +80,8 @@ public static class AuthEndpoints
             return Results.Ok();
         });
 
+        // Bot check happens once, at login. These steps are protected by the single-use,
+        // 15-minute activation ticket that login issues.
         var activation = auth.MapGroup("/master-activation");
 
         activation.MapPost("/profile", async (
@@ -118,6 +120,8 @@ public static class AuthEndpoints
             };
         });
 
+        // Bot check happens once, at forgot-password. verify-otp and reset-password are protected
+        // by the code's limits: 10 minutes, 5 wrong attempts shared between them, single use.
         var reset = auth.MapGroup("/password-reset");
 
         // Always 200 — caller must not be able to enumerate valid usernames
@@ -128,7 +132,8 @@ public static class AuthEndpoints
         {
             await svc.SendOtpAsync(req.UserName, ct);
             return Results.Ok(new { sent = true });
-        });
+        })
+        .AddEndpointFilter<TurnstileEndpointFilter>();
 
         reset.MapPost("/verify-otp", async (
             VerifyOtpHttpRequest req,

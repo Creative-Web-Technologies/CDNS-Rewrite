@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Cdns.Application.Features.Signup;
+using Cdns.Api.Filters;
 
 namespace Cdns.Api.Controllers;
 
@@ -15,6 +16,7 @@ public class SignupController : ControllerBase
     }
 
     [HttpPost("verify-tin")]
+    [RequireTurnstile]
     public async Task<IActionResult> VerifyTin([FromBody] VerifyTinRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Tin))
@@ -28,6 +30,7 @@ public class SignupController : ControllerBase
         return Ok(result);
     }
 
+    // Protected by the signup pass from verify-tin (TIN-bound, 15 minutes, 5 calls) and send limits.
     [HttpPost("register")]
     public async Task<IActionResult> Register([FromBody] RegisterRequest? request)
     {
@@ -39,6 +42,13 @@ public class SignupController : ControllerBase
         {
             if (result.Code is "AccountExists" or "EmailBelongsToMaster")
                 return Conflict(result);
+            if (result.Code == "TooManyRequests")
+            {
+                if (result.RetryAfterSeconds is { } wait)
+                    Response.Headers.RetryAfter = wait.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return StatusCode(StatusCodes.Status429TooManyRequests, result);
+            }
+            // "SignupPassInvalid" (missing, expired, used up or wrong TIN) falls through to 400.
             return BadRequest(result);
         }
 
@@ -59,6 +69,7 @@ public class SignupController : ControllerBase
         };
     }
 
+    // Protected by the single-use "OTP verified" grant (15 minutes from verification).
     [HttpPost("set-password")]
     public async Task<IActionResult> SetPassword([FromBody] SetPasswordRequest request)
     {

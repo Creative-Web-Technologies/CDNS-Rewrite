@@ -7,8 +7,8 @@ using Cdns.Infrastructure.Persistence;
 using Cdns.Domain.Entities.MemberSignupTables;
 using Cdns.Domain.Entities.MemberLoginTables;
 using Cdns.Domain.Enums;
-using System.Security.Cryptography;
 using Cdns.Infrastructure.Security;
+using Cdns.Infrastructure.Services.Auth;
 
 namespace Cdns.Infrastructure.Services;
 
@@ -17,19 +17,38 @@ public class SignupService : ISignupService
     private readonly CdnsDbContext _dbContext;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IAuthResultIssuer _issuer;
+    private readonly IEmailService _email;
+    private readonly OtpChallengeStore _otp;
+    private readonly SignupPassStore _passes;
+    private readonly AuthTicketStore _tickets;
     private readonly ILogger<SignupService> _logger;
+
+    /// <summary>How long set-password stays open after a correct OTP (counted from verification).</summary>
+    public static readonly TimeSpan VerifiedLifetime = TimeSpan.FromMinutes(15);
+    public const int MaxTokenLength = 128;
 
     public SignupService(
         CdnsDbContext dbContext,
         IPasswordHasher passwordHasher,
         IAuthResultIssuer issuer,
+        IEmailService email,
+        OtpChallengeStore otp,
+        SignupPassStore passes,
+        AuthTicketStore tickets,
         ILogger<SignupService> logger)
     {
         _dbContext = dbContext;
         _passwordHasher = passwordHasher;
         _issuer = issuer;
+        _email = email;
+        _otp = otp;
+        _passes = passes;
+        _tickets = tickets;
         _logger = logger;
     }
+
+    private static string NormalizeTin(string? tin) =>
+        new string((tin ?? "").Trim().Where(char.IsDigit).ToArray());
 
     private async Task<int> GetTinStatusAsync(string tin)
     {
@@ -53,7 +72,13 @@ public class SignupService : ISignupService
         var status = await GetTinStatusAsync(tin);
 
         if (status == 1)
-            return new VerifyTinResponse { StatusCode = status, Message = "TIN verified successfully." };
+            return new VerifyTinResponse
+            {
+                StatusCode = status,
+                Message = "TIN verified successfully.",
+                // Bound to this TIN; required by register (and resend) for the next 15 minutes.
+                SignupPass = _passes.Issue(NormalizeTin(tin))
+            };
 
         var (code, message) = TinStatusToError(status);
         return new VerifyTinResponse { StatusCode = status, Code = code, Message = message };
@@ -62,13 +87,22 @@ public class SignupService : ISignupService
     public async Task<RegisterResponse> RegisterAsync(RegisterRequest request)
     {
         // 1. Normalize all fields before validation (null-safe for missing JSON fields)
-        var tin         = new string((request.Tin ?? "").Trim().Where(char.IsDigit).ToArray());
+        var tin         = NormalizeTin(request.Tin);
         var email       = (request.Email ?? "").Trim().ToLowerInvariant();
         var firstName   = (request.FirstName ?? "").Trim();
         var lastName    = (request.LastName ?? "").Trim();
         var mobile      = (request.Mobile ?? "").Replace(" ", "");
         var nic         = (request.Nic ?? "").Trim();
         var designation = (request.Designation ?? "").Trim();
+
+        // 1b. Signup pass from verify-tin: every call spends one use, whatever the outcome.
+        if (_passes.TryUse(request.SignupPass, tin) != SignupPassCheck.Ok)
+            return new RegisterResponse
+            {
+                Success = false,
+                Code    = "SignupPassInvalid",
+                Message = "Your signup session has expired. Please verify your TIN again."
+            };
 
         // 2. Field validation — runs before any DB write
         var fieldErr = ProfileValidator.ValidateSignup(
@@ -127,6 +161,17 @@ public class SignupService : ISignupService
         if (await _dbContext.Members.AnyAsync(m => !m.IsDeleted && m.Email != null && m.Email.ToLower() == email))
             return new RegisterResponse { Success = false, Code = "AccountExists", Message = "An account with this email already exists." };
 
+        // 3d. Send limits per email: 60 s cooldown, 5 codes per hour.
+        var permit = _otp.TryRecordSend(AuthCacheKeys.SignupSends(email));
+        if (!permit.Allowed)
+            return new RegisterResponse
+            {
+                Success = false,
+                Code    = "TooManyRequests",
+                Message = "Please wait before requesting another code.",
+                RetryAfterSeconds = permit.RetryAfterSeconds
+            };
+
         // 4. Soft-delete stale TemporaryMember rows so only the newest OTP/GlobalIdentity is live
         var stale = await _dbContext.TemporaryMembers
             .Where(t => !t.IsDeleted && t.Email != null && t.Email.ToLower() == email)
@@ -134,14 +179,24 @@ public class SignupService : ISignupService
 
         if (stale.Count > 0)
         {
-            foreach (var row in stale) row.IsDeleted = true;
+            foreach (var row in stale)
+            {
+                row.IsDeleted = true;
+                // Kill the old session's code and any verified grant along with the row.
+                if (row.GlobalIdentity is { } oldToken)
+                {
+                    _otp.Revoke(AuthCacheKeys.SignupOtp(oldToken));
+                    _tickets.Complete(AuthTicketStore.SignupVerified, oldToken);
+                }
+            }
             await _dbContext.SaveChangesAsync();
             _logger.LogInformation("Soft-deleted {Count} stale TemporaryMember row(s) for {Email}", stale.Count, email);
         }
 
         // 5. Create TemporaryMember
-        int otp = RandomNumberGenerator.GetInt32(100_000, 1_000_000); // [100000, 999999]
         string newGlobalIdentity = Guid.NewGuid().ToString();
+        // The live code (10 min, 5 attempts, single use) is held in the cache, keyed by the session.
+        int otp = _otp.Issue(AuthCacheKeys.SignupOtp(newGlobalIdentity));
 
         var tempMember = new TemporaryMember
         {
@@ -159,7 +214,9 @@ public class SignupService : ISignupService
         _dbContext.TemporaryMembers.Add(tempMember);
         await _dbContext.SaveChangesAsync();
 
-        _logger.LogInformation("Signup OTP generated for session {GlobalIdentity}", newGlobalIdentity);
+        await _email.SendOtpAsync(email, otp);
+
+        _logger.LogInformation("Signup OTP sent for session {GlobalIdentity}", newGlobalIdentity);
 
         return new RegisterResponse
         {
@@ -172,9 +229,9 @@ public class SignupService : ISignupService
     public async Task<SignupVerifyOtpResult> VerifyOtpAsync(VerifyOtpRequest request)
     {
         string globalId = request.TempSignupToken;
-        if (string.IsNullOrEmpty(globalId))
+        if (string.IsNullOrEmpty(globalId) || globalId.Length > MaxTokenLength)
         {
-            _logger.LogWarning("VerifyOtp called with empty token");
+            _logger.LogWarning("VerifyOtp called with empty or oversized token");
             return new SignupVerifyOtpResult.InvalidToken();
         }
 
@@ -188,16 +245,18 @@ public class SignupService : ISignupService
             return new SignupVerifyOtpResult.InvalidToken();
         }
 
-        if (!OtpPolicy.IsValidFormat(request.Otp)
-            || !int.TryParse(request.Otp, out var otpInt)
-            || tempMember.OneTimePassword != otpInt)
+        // Expiry, the 5-attempt limit and single use are enforced by the store.
+        if (_otp.Check(AuthCacheKeys.SignupOtp(globalId), request.Otp, consume: true) != OtpCheckResult.Valid)
         {
-            _logger.LogWarning("VerifyOtp: OTP invalid or mismatch for token {GlobalIdentity}", globalId);
+            _logger.LogWarning("VerifyOtp: OTP invalid, expired or exhausted for token {GlobalIdentity}", globalId);
             return new SignupVerifyOtpResult.InvalidToken();
         }
 
         tempMember.OneTimePassword = 0;
         await _dbContext.SaveChangesAsync();
+
+        // A fresh 15 minutes for set-password, counted from now rather than from the code's issue time.
+        _tickets.Grant(AuthTicketStore.SignupVerified, globalId, tempMember.Email ?? string.Empty, VerifiedLifetime);
 
         _logger.LogInformation("OTP verified for signup session {GlobalIdentity}", globalId);
         return new SignupVerifyOtpResult.Success();
@@ -212,55 +271,81 @@ public class SignupService : ISignupService
             return new SignupSetPasswordResult.InvalidToken();
         }
 
-        var tempMember = await _dbContext.TemporaryMembers
-            .FirstOrDefaultAsync(x => x.GlobalIdentity == globalId && !x.IsDeleted);
-
-        if (tempMember == null || tempMember.OneTimePassword != 0)
-        {
-            _logger.LogWarning("SetPassword: temp member not found or OTP not verified for token {GlobalIdentity}", globalId);
-            return new SignupSetPasswordResult.InvalidToken();
-        }
-
+        // Checked before claiming so a weak password never holds the session.
         if (!PasswordPolicy.IsValid(request.Password))
             return new SignupSetPasswordResult.WeakPassword();
 
-        var (hash, salt) = _passwordHasher.HashNewPassword(request.Password);
-
-        var newMember = new Member
+        // Single-use claim: of several parallel calls only one gets past here.
+        if (!_tickets.TryClaim(AuthTicketStore.SignupVerified, globalId, out _))
         {
-            FirstName = tempMember.FirstName,
-            LastName = tempMember.LastName,
-            Email = tempMember.Email,
-            Mobile = tempMember.Mobile,
-            Nic = tempMember.Nic,
-            Designation = tempMember.Designation,
-            MemberType = MemberType.Member
-        };
+            _logger.LogWarning("SetPassword: no verified, unclaimed session for token {GlobalIdentity}", globalId);
+            return new SignupSetPasswordResult.InvalidToken();
+        }
 
-        _dbContext.Members.Add(newMember);
-        await _dbContext.SaveChangesAsync();
-
-        var memberUser = new MemberUser
+        Member newMember;
+        MemberUser memberUser;
+        try
         {
-            MemberId = newMember.MemberId,
-            Member = newMember,
-            UserName = tempMember.Email ?? string.Empty,
-            Password = hash,
-            PasswordSalt = salt,
-            CreatedDateTime = DateTimeOffset.UtcNow,
-            GlobalIdentity = Guid.NewGuid(),
-            LastOtpGeneratedDateTime = DateTimeOffset.UtcNow,
-            IsActiveOtp = true,
-            MemberType = MemberType.Member,
-            UserStatusType = UserStatusType.Active
-        };
+            var tempMember = await _dbContext.TemporaryMembers
+                .FirstOrDefaultAsync(x => x.GlobalIdentity == globalId && !x.IsDeleted);
 
-        _dbContext.MemberUsers.Add(memberUser);
-        _dbContext.TemporaryMembers.Remove(tempMember);
+            if (tempMember == null || tempMember.OneTimePassword != 0)
+            {
+                _logger.LogWarning("SetPassword: temp member not found or OTP not verified for token {GlobalIdentity}", globalId);
+                _tickets.Complete(AuthTicketStore.SignupVerified, globalId);
+                return new SignupSetPasswordResult.InvalidToken();
+            }
 
-        await _dbContext.SaveChangesAsync();
+            var (hash, salt) = _passwordHasher.HashNewPassword(request.Password);
 
-        _logger.LogInformation("Member {MemberId} created via signup for {Email}", newMember.MemberId, tempMember.Email);
+            // One transaction, so a failure leaves nothing behind and the released claim can be retried.
+            await using var tx = await _dbContext.Database.BeginTransactionAsync();
+
+            newMember = new Member
+            {
+                FirstName = tempMember.FirstName,
+                LastName = tempMember.LastName,
+                Email = tempMember.Email,
+                Mobile = tempMember.Mobile,
+                Nic = tempMember.Nic,
+                Designation = tempMember.Designation,
+                MemberType = MemberType.Member
+            };
+
+            _dbContext.Members.Add(newMember);
+            await _dbContext.SaveChangesAsync();
+
+            memberUser = new MemberUser
+            {
+                MemberId = newMember.MemberId,
+                Member = newMember,
+                UserName = tempMember.Email ?? string.Empty,
+                Password = hash,
+                PasswordSalt = salt,
+                CreatedDateTime = DateTimeOffset.UtcNow,
+                GlobalIdentity = Guid.NewGuid(),
+                LastOtpGeneratedDateTime = DateTimeOffset.UtcNow,
+                IsActiveOtp = true,
+                MemberType = MemberType.Member,
+                UserStatusType = UserStatusType.Active
+            };
+
+            _dbContext.MemberUsers.Add(memberUser);
+            _dbContext.TemporaryMembers.Remove(tempMember);
+
+            await _dbContext.SaveChangesAsync();
+            await tx.CommitAsync();
+        }
+        catch
+        {
+            // Failed: give the session back so the user can try again.
+            _tickets.Release(AuthTicketStore.SignupVerified, globalId);
+            throw;
+        }
+
+        _tickets.Complete(AuthTicketStore.SignupVerified, globalId);
+
+        _logger.LogInformation("Member {MemberId} created via signup for {Email}", newMember.MemberId, memberUser.UserName);
 
         var sessionToken = await _issuer.IssueAsync(newMember.MemberId, memberUser.UserName);
         return new SignupSetPasswordResult.Success(sessionToken, "Member");

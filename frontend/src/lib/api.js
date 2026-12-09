@@ -79,6 +79,8 @@ async function request(url, options, responseType = 'json') {
     // Surface code from both plain { code } bodies and ProblemDetails { extensions: { code } }
     error.code = data.code ?? data.extensions?.code;
     error.field = data.field;
+    // Set by rate-limited responses (429), e.g. signup resend.
+    error.retryAfterSeconds = data.retryAfterSeconds;
     throw error;
   }
 
