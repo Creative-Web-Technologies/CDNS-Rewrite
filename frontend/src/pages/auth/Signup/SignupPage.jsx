@@ -87,6 +87,7 @@ const CODE_MESSAGES = {
   InvalidDesignation: 'Please enter a designation (max 100 characters).',
   TermsNotAccepted:   'Accept the terms to continue.',
   SignupPassInvalid:  'Your signup session has expired. Verify your TIN again to continue; your details are kept.',
+  EmailSendFailed:    'We could not send the verification code. Please try again in a moment.',
 };
 
 // Matches the server: one code per 60 seconds per email.
@@ -416,6 +417,11 @@ export default function Signup() {
       goToStep('OTP');
       startResendCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (err) {
+      // Returned as 503, so it is checked before the generic 5xx message.
+      if (err.code === 'EmailSendFailed') {
+        setServerErr({ code: err.code, message: CODE_MESSAGES.EmailSendFailed, field: null });
+        return;
+      }
       const net = netErrMessage(err);
       if (net) { setServerErr(net); return; }
 
@@ -487,6 +493,11 @@ export default function Signup() {
       if (err.code === 'TooManyRequests') {
         cooldown = Number(err.retryAfterSeconds) || RESEND_COOLDOWN_SECONDS;
         setServerErr({ code: err.code, message: tooManyRequestsMessage(err), field: null });
+      }
+      if (err.code === 'EmailSendFailed') {
+        // The server did not start the cooldown, so the user may retry at once.
+        cooldown = 0;
+        setServerErr({ code: err.code, message: CODE_MESSAGES.EmailSendFailed, field: null });
       }
       /* ignore other resend errors — user can retry after the cooldown */
     } finally {
