@@ -312,12 +312,13 @@ export default function LoginPage() {
       <Rise delay={0}><AuthLogoRow /></Rise>
       <div className="auth-left-copy">
         <Rise delay={0.08}>
-          <h1>Every declaration, from ship to gate.</h1>
+          <h1>Sri Lanka Customs
+              Administration Portal</h1>
         </Rise>
         <Rise delay={0.16}>
           <p>
-            The Customer Document Notification System keeps your company up to
-            date on every CusDec and container as it moves through Customs.
+            Manage declarations, member services, and operational
+            workflows across the Customs network.
           </p>
         </Rise>
       </div>

@@ -87,7 +87,7 @@ builder.Services.AddAntiforgery(options =>
     options.Cookie.HttpOnly = true;
     options.Cookie.SameSite = SameSiteMode.Strict;
 });
-builder.Services.AddControllers(options =>
+builder.Services.AddControllersWithViews(options =>
     options.Filters.Add<NullCharacterQueryStringFilter>());
 
 // Fail fast if required secrets are absent — a missing secret means every subscription endpoint returns 500.
