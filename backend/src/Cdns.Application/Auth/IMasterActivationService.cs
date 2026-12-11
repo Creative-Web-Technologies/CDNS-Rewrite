@@ -24,12 +24,12 @@ public abstract record SetActivationPasswordResult
 public interface IMasterActivationService
 {
     Task<CompleteProfileResult> CompleteProfileAsync(
-        Guid activationToken,
+        string activationToken,
         CompleteProfileRequest request,
         CancellationToken ct = default);
 
     Task<SetActivationPasswordResult> SetPasswordAsync(
-        Guid activationToken,
+        string activationToken,
         string newPassword,
         CancellationToken ct = default);
 }

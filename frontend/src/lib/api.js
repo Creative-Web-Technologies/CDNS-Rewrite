@@ -79,6 +79,8 @@ async function request(url, options, responseType = 'json') {
     // Surface code from both plain { code } bodies and ProblemDetails { extensions: { code } }
     error.code = data.code ?? data.extensions?.code;
     error.field = data.field;
+    // Set by rate-limited responses (429), e.g. signup resend.
+    error.retryAfterSeconds = data.retryAfterSeconds;
     throw error;
   }
 
@@ -94,10 +96,11 @@ export function apiGetBlob(url) {
   return request(url, { method: 'GET' }, 'blob');
 }
 
-export function apiPost(url, body) {
+// `headers` is optional and only adds to the defaults (e.g. X-Turnstile-Token on login).
+export function apiPost(url, body, headers = {}) {
   return request(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
 }

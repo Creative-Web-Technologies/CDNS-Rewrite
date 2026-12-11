@@ -1,11 +1,11 @@
-using System.Security.Cryptography;
 using Cdns.Application.Auth;
-using Cdns.Application.Interfaces;
+using Cdns.Application.Email;
 using Cdns.Application.Security;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 
 namespace Cdns.Infrastructure.Services.Auth;
 
@@ -13,19 +13,35 @@ public class PasswordResetService : IPasswordResetService
 {
     private readonly CdnsDbContext _db;
     private readonly IPasswordHasher _hasher;
-    private readonly IEmailService _email;
+    private readonly IMailService _mail;
     private readonly IMemoryCache _cache;
+    private readonly OtpChallengeStore _otp;
+    private readonly ILogger<PasswordResetService> _logger;
 
-    public PasswordResetService(CdnsDbContext db, IPasswordHasher hasher, IEmailService email, IMemoryCache cache)
+    public PasswordResetService(
+        CdnsDbContext db,
+        IPasswordHasher hasher,
+        IMailService mail,
+        IMemoryCache cache,
+        OtpChallengeStore otp,
+        ILogger<PasswordResetService> logger)
     {
         _db = db;
         _hasher = hasher;
-        _email = email;
+        _mail = mail;
         _cache = cache;
+        _otp = otp;
+        _logger = logger;
     }
 
     public async Task<SendOtpResult> SendOtpAsync(string userName, CancellationToken ct = default)
     {
+        // Limits are applied before the account lookup, and the endpoint always answers 200,
+        // so neither the cooldown nor the hourly cap reveals whether the account exists.
+        var permit = _otp.TryRecordSend(AuthCacheKeys.ResetSends(userName));
+        if (!permit.Allowed)
+            return new SendOtpResult.RateLimited(permit.RetryAfterSeconds);
+
         var memberUser = await _db.MemberUsers
             .Include(u => u.Member)
             .FirstOrDefaultAsync(u => u.UserName == userName, ct);
@@ -33,28 +49,43 @@ public class PasswordResetService : IPasswordResetService
         if (memberUser is null)
             return new SendOtpResult.UserNotFound();
 
-        var otp = RandomNumberGenerator.GetInt32(100_000, 1_000_000); // [100000, 999999]
+        // The live code (expiry, attempts, single use) is held only in the cache.
+        var otp = _otp.Issue(AuthCacheKeys.ResetOtp(userName));
         memberUser.ActivationCode = otp;
         memberUser.IsActiveOtp = true;
         memberUser.LastOtpGeneratedDateTime = DateTimeOffset.UtcNow;
         await _db.SaveChangesAsync(ct);
 
-        // Fall back to UserName (email) if Member.Email is not populated
-        var toEmail = memberUser.Member.Email ?? memberUser.UserName;
-        await _email.SendOtpAsync(toEmail, otp, ct);
+        // Sent inline. The endpoint answers 200 whatever happens here.
+        var toEmail = ResolveRecipient(memberUser.Member.Email, memberUser.UserName);
+        var sent = await _mail.SendEmailAsync(
+            AuthEmailTemplates.PasswordResetOtp(toEmail, otp, (int)OtpChallengeStore.CodeLifetime.TotalMinutes),
+            ct);
+        if (!sent)
+        {
+            // Never delivered: give back the cooldown and the hourly slot.
+            _otp.ReleaseSend(AuthCacheKeys.ResetSends(userName), permit);
+            _logger.LogWarning("Password reset code for {Recipient} not delivered; send limit released",
+                EmailMask.Mask(toEmail));
+        }
 
         return new SendOtpResult.Sent();
     }
 
+    /// <summary>The account email, or the login user name (an email in this system) when it is blank.</summary>
+    internal static string ResolveRecipient(string? memberEmail, string userName) =>
+        string.IsNullOrWhiteSpace(memberEmail) ? userName : memberEmail.Trim();
+
     public async Task<VerifyOtpResult> VerifyOtpAsync(string userName, string otp, CancellationToken ct = default)
     {
-        if (!OtpPolicy.IsValidFormat(otp) || !int.TryParse(otp, out var otpInt))
+        // Counts against the same attempt limit as reset-password; a correct code is not used up here.
+        if (_otp.Check(AuthCacheKeys.ResetOtp(userName), otp, consume: false) != OtpCheckResult.Valid)
             return new VerifyOtpResult.Invalid();
 
         var memberUser = await _db.MemberUsers
             .FirstOrDefaultAsync(u => u.UserName == userName, ct);
 
-        if (memberUser is null || !memberUser.IsActiveOtp || memberUser.ActivationCode != otpInt)
+        if (memberUser is null)
             return new VerifyOtpResult.Invalid();
 
         memberUser.IsWrongAttempt = false; // unlock account on valid OTP
@@ -66,7 +97,11 @@ public class PasswordResetService : IPasswordResetService
     public async Task<ResetPasswordResult> ResetPasswordAsync(
         string userName, string otp, string newPassword, CancellationToken ct = default)
     {
-        if (!OtpPolicy.IsValidFormat(otp) || !int.TryParse(otp, out var otpInt))
+        // Checked before the code so a weak password does not burn a correct code.
+        if (!PasswordPolicy.IsValid(newPassword))
+            return new ResetPasswordResult.WeakPassword();
+
+        if (_otp.Check(AuthCacheKeys.ResetOtp(userName), otp, consume: true) != OtpCheckResult.Valid)
             return new ResetPasswordResult.InvalidOtp();
 
         var memberUser = await _db.MemberUsers
@@ -74,12 +109,6 @@ public class PasswordResetService : IPasswordResetService
 
         if (memberUser is null)
             return new ResetPasswordResult.UserNotFound();
-
-        if (!memberUser.IsActiveOtp || memberUser.ActivationCode != otpInt)
-            return new ResetPasswordResult.InvalidOtp();
-
-        if (!PasswordPolicy.IsValid(newPassword))
-            return new ResetPasswordResult.WeakPassword();
 
         var sessions = await _db.MemberLoginSessions
             .Where(s => s.MemberId == memberUser.MemberId)

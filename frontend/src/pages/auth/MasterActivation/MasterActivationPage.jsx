@@ -74,6 +74,15 @@ export default function MasterActivationPage() {
   const [confirmPw, setConfirmPw] = useState('');
   const [showConfirmPw, setShowConfirmPw] = useState(false);
 
+  // No bot check on these steps: login had one, and the activation ticket in the URL is
+  // random, single use and valid for 15 minutes. When it expires, go back to sign in.
+  function backToSignIn() {
+    navigate('/login', {
+      replace: true,
+      state: { notice: 'Your activation session expired. Sign in again to continue activating your account.' },
+    });
+  }
+
   const leftTop = (
     <>
       <Rise delay={0}><AuthLogoRow /></Rise>
@@ -120,14 +129,17 @@ export default function MasterActivationPage() {
     setLoading(true);
     setError('');
     try {
-      await apiPost('/api/auth/master-activation/profile', {
-        activationToken,
-        ...profile,
-      });
+      await apiPost(
+        '/api/auth/master-activation/profile',
+        {
+          activationToken,
+          ...profile,
+        },
+      );
       setStep('password');
     } catch (err) {
       if (err.code === 'InvalidActivationToken') {
-        setError('This activation link is invalid or has already been used.');
+        backToSignIn();
       } else if (err.field) {
         const msg = PROFILE_FIELD_MESSAGES[err.code] || 'Invalid value.';
         setFieldErrors({ [err.field]: msg });
@@ -154,17 +166,22 @@ export default function MasterActivationPage() {
     setLoading(true);
     setError('');
     try {
-      const data = await apiPost('/api/auth/master-activation/password', {
-        activationToken,
-        password,
-      });
+      const data = await apiPost(
+        '/api/auth/master-activation/password',
+        {
+          activationToken,
+          password,
+        },
+      );
       await refreshUser();
       navigate(`/${data.portal.toLowerCase()}/dashboard`);
     } catch (err) {
+      if (err.code === 'InvalidActivationToken') {
+        backToSignIn();
+        return;
+      }
       setError(
-        err.code === 'InvalidActivationToken'
-          ? 'This activation link is invalid or has already been used.'
-          : err.code === 'WeakPassword'
+        err.code === 'WeakPassword'
           ? 'Password does not meet the requirements. Please choose a stronger password.'
           : !err.status || err.status >= 500
           ? 'Something went wrong. Check your connection and try again.'
@@ -181,6 +198,7 @@ export default function MasterActivationPage() {
     if (fieldErrors[name]) setFieldErrors(prev => ({ ...prev, [name]: null }));
     if (error) setError('');
   }
+
 
   // ── Step indicator ──
   const stepNum = step === 'profile' ? 1 : 2;

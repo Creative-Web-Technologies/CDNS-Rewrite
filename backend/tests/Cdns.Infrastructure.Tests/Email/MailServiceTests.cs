@@ -1,0 +1,296 @@
+using System.Net.Mail;
+using Cdns.Application.Email;
+using Cdns.Infrastructure.Email;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace Cdns.Infrastructure.Tests.Email;
+
+/// <summary>MailService with a fake transport: no network, no SMTP server.</summary>
+public class MailServiceTests
+{
+    private const string Password = "s3cret-Pa55word";
+
+    private readonly FakeSmtpTransport _transport = new();
+    private readonly ListLogger<MailService> _log = new();
+
+    private static SmtpOptions Enabled(Action<SmtpOptions>? change = null)
+    {
+        var o = new SmtpOptions
+        {
+            Enabled = true,
+            Host = "smtp.example.test",
+            Port = 25,
+            FromAddress = "noreply@example.test",
+            FromName = "CDNS",
+            TimeoutSeconds = 15
+        };
+        change?.Invoke(o);
+        return o;
+    }
+
+    private MailService Service(SmtpOptions options, string environment = "Production") =>
+        new(Options.Create(options), _transport, new TestEnvironment(environment), _log);
+
+    private static EmailMessage Message(
+        IReadOnlyList<string>? to = null, IReadOnlyList<string>? cc = null, IReadOnlyList<string>? bcc = null,
+        string subject = "Hello", string? text = null) => new()
+    {
+        Type = "Test",
+        To = to ?? ["member@example.com"],
+        Cc = cc,
+        Bcc = bcc,
+        Subject = subject,
+        HtmlBody = "<p>body</p>",
+        TextBody = text
+    };
+
+    // ── Enabled = false ──────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Disabled_InDevelopment_ReturnsTrue_SendsNothing_LogsNote()
+    {
+        var sent = await Service(new SmtpOptions { Enabled = false }, Environments.Development)
+            .SendEmailAsync(AuthEmailTemplates.SignupOtp("member@example.com", 123456, 10));
+
+        Assert.True(sent);
+        Assert.Equal(0, _transport.Calls);
+        var line = Assert.Single(_log.Lines);
+        Assert.Contains("email not sent, SMTP disabled", line.Text);
+        Assert.Contains("m***@example.com", line.Text);
+        Assert.DoesNotContain("member@example.com", line.Text);
+        Assert.Contains("123456", line.Text); // Development only: the code, so signup can be finished
+    }
+
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    public async Task Disabled_OutsideDevelopment_ReturnsFalse_SendsNothing_LogsNoCode(string environment)
+    {
+        var sent = await Service(new SmtpOptions { Enabled = false }, environment)
+            .SendEmailAsync(AuthEmailTemplates.SignupOtp("member@example.com", 123456, 10));
+
+        Assert.False(sent);
+        Assert.Equal(0, _transport.Calls);
+        var line = Assert.Single(_log.Lines);
+        Assert.Equal(LogLevel.Warning, line.Level);
+        Assert.Contains("SMTP disabled", line.Text);
+        Assert.DoesNotContain("123456", line.Text);
+    }
+
+    // ── Credentials ──────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", "")]
+    public async Task NoUsernameOrPassword_SendsWithoutCredentials(string? username, string? password)
+    {
+        var sent = await Service(Enabled(o => { o.Username = username; o.Password = password; }))
+            .SendEmailAsync(Message());
+
+        Assert.True(sent);
+        Assert.Null(_transport.Settings!.Credentials);
+    }
+
+    [Fact]
+    public async Task PasswordOnly_LogsInAsFromAddress()
+    {
+        await Service(Enabled(o => o.Password = Password)).SendEmailAsync(Message());
+
+        var credentials = _transport.Settings!.Credentials!;
+        Assert.Equal("noreply@example.test", credentials.UserName);
+        Assert.Equal(Password, credentials.Password);
+    }
+
+    [Fact]
+    public async Task UsernameAndPassword_LogsInAsUsername()
+    {
+        await Service(Enabled(o => { o.Username = "relay-user"; o.Password = Password; })).SendEmailAsync(Message());
+
+        var credentials = _transport.Settings!.Credentials!;
+        Assert.Equal("relay-user", credentials.UserName);
+        Assert.Equal(Password, credentials.Password);
+    }
+
+    [Fact]
+    public async Task UsernameOnly_LogsInWithEmptyPassword()
+    {
+        await Service(Enabled(o => o.Username = "relay-user")).SendEmailAsync(Message());
+
+        Assert.Equal("relay-user", _transport.Settings!.Credentials!.UserName);
+        Assert.Equal(string.Empty, _transport.Settings.Credentials.Password);
+    }
+
+    // ── Client settings ──────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(SmtpTlsMode.None, false)]
+    [InlineData(SmtpTlsMode.StartTls, true)]
+    public async Task TlsMode_MapsToEnableSsl(SmtpTlsMode mode, bool enableSsl)
+    {
+        await Service(Enabled(o => o.TlsMode = mode)).SendEmailAsync(Message());
+
+        Assert.Equal(enableSsl, _transport.Settings!.EnableSsl);
+    }
+
+    [Fact]
+    public async Task HostPortAndTimeout_ComeFromOptions()
+    {
+        await Service(Enabled(o => { o.Host = "mail.internal"; o.Port = 587; o.TimeoutSeconds = 20; }))
+            .SendEmailAsync(Message());
+
+        Assert.Equal("mail.internal", _transport.Settings!.Host);
+        Assert.Equal(587, _transport.Settings.Port);
+        Assert.Equal(20_000, _transport.Settings.TimeoutMilliseconds);
+    }
+
+    // ── Message ──────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task SubjectPrefix_PrependedAsConfigured_NoSeparatorAdded()
+    {
+        await Service(Enabled(o => o.SubjectPrefix = "[CDNS]")).SendEmailAsync(Message(subject: "Code"));
+
+        Assert.Equal("[CDNS]Code", _transport.Subject);
+    }
+
+    [Fact]
+    public async Task CrAndLf_RemovedFromSubjectAndDisplayName()
+    {
+        await Service(Enabled(o => { o.SubjectPrefix = "A\r\n"; o.FromName = "CDNS\r\nBcc: evil@example.com"; }))
+            .SendEmailAsync(Message(subject: "B\nC\rD"));
+
+        Assert.Equal("ABCD", _transport.Subject);
+        Assert.Equal("CDNSBcc: evil@example.com", _transport.FromDisplayName);
+        Assert.Empty(_transport.Bcc);
+    }
+
+    [Fact]
+    public async Task FromAddress_IsTheFromHeader()
+    {
+        await Service(Enabled()).SendEmailAsync(Message());
+
+        Assert.Equal("noreply@example.test", _transport.From);
+        Assert.Equal("CDNS", _transport.FromDisplayName);
+    }
+
+    [Fact]
+    public async Task NullCcAndBcc_AreSkipped()
+    {
+        var sent = await Service(Enabled()).SendEmailAsync(Message(cc: null, bcc: null));
+
+        Assert.True(sent);
+        Assert.Equal(["member@example.com"], _transport.To);
+        Assert.Empty(_transport.Cc);
+        Assert.Empty(_transport.Bcc);
+    }
+
+    [Fact]
+    public async Task EachAddress_AddedOnce()
+    {
+        await Service(Enabled()).SendEmailAsync(Message(
+            to: ["a@example.com", "A@example.com"],
+            cc: ["c@example.com"],
+            bcc: ["b@example.com", "a@example.com", "b@example.com"]));
+
+        Assert.Equal(["a@example.com"], _transport.To);
+        Assert.Equal(["c@example.com"], _transport.Cc);
+        Assert.Equal(["b@example.com"], _transport.Bcc);
+    }
+
+    [Fact]
+    public async Task HtmlOnly_IsTheHtmlBody()
+    {
+        await Service(Enabled()).SendEmailAsync(Message());
+
+        Assert.True(_transport.IsBodyHtml);
+        Assert.Equal("<p>body</p>", _transport.Body);
+        Assert.Empty(_transport.AlternateViewTypes);
+    }
+
+    [Fact]
+    public async Task TextBody_AddsAlternateViews_HtmlLast()
+    {
+        await Service(Enabled()).SendEmailAsync(Message(text: "body"));
+
+        Assert.Equal(["text/plain", "text/html"], _transport.AlternateViewTypes);
+    }
+
+    [Theory]
+    [InlineData("not-an-address")]
+    [InlineData("")]
+    [InlineData("Bob <bob@example.com>")]
+    [InlineData("a@example.com, b@example.com")]
+    [InlineData("victim@example.com\r\nBcc: evil@example.com")]
+    public async Task InvalidRecipient_ReturnsFalse_NothingSent(string address)
+    {
+        var sent = await Service(Enabled()).SendEmailAsync(Message(to: [address]));
+
+        Assert.False(sent);
+        Assert.Equal(0, _transport.Calls);
+    }
+
+    [Fact]
+    public async Task NoRecipients_ReturnsFalse()
+    {
+        var message = new EmailMessage { Type = "Test", To = null, Subject = "s", HtmlBody = "b" };
+
+        Assert.False(await Service(Enabled()).SendEmailAsync(message));
+        Assert.Equal(0, _transport.Calls);
+    }
+
+    // ── Failures ─────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task SmtpFailure_ReturnsFalse_LogsTypeAndStatus_NoBodyCodeOrPassword()
+    {
+        _transport.Throw = new SmtpFailedRecipientException(SmtpStatusCode.MailboxUnavailable, "member@example.com");
+
+        var sent = await Service(Enabled(o => o.Password = Password))
+            .SendEmailAsync(AuthEmailTemplates.PasswordResetOtp("member@example.com", 654321, 10));
+
+        Assert.False(sent);
+        var line = Assert.Single(_log.Lines);
+        Assert.Equal(LogLevel.Warning, line.Level);
+        Assert.Contains("PasswordResetOtp", line.Text);
+        Assert.Contains("m***@example.com", line.Text);
+        Assert.Contains(nameof(SmtpFailedRecipientException), line.Text);
+        Assert.Contains(nameof(SmtpStatusCode.MailboxUnavailable), line.Text);
+        Assert.DoesNotContain("654321", _log.All);
+        Assert.DoesNotContain(Password, _log.All);
+        Assert.DoesNotContain("<p", _log.All);
+        Assert.DoesNotContain("member@example.com", _log.All);
+        Assert.DoesNotContain("[EXCEPTION ATTACHED]", _log.All);
+    }
+
+    [Fact]
+    public async Task AnyException_ReturnsFalse_NeverThrows()
+    {
+        _transport.Throw = new InvalidOperationException("boom");
+
+        Assert.False(await Service(Enabled()).SendEmailAsync(Message()));
+        Assert.Contains(nameof(InvalidOperationException), _log.All);
+    }
+
+    [Fact]
+    public async Task HangingServer_StopsAtTimeout_ReturnsFalse()
+    {
+        _transport.HangUntilCancelled = true;
+
+        var sent = await Service(Enabled(o => o.TimeoutSeconds = 1)).SendEmailAsync(Message());
+
+        Assert.False(sent);
+    }
+
+    [Fact]
+    public async Task Success_LogsNoCode()
+    {
+        var sent = await Service(Enabled())
+            .SendEmailAsync(AuthEmailTemplates.SignupOtp("member@example.com", 112233, 10));
+
+        Assert.True(sent);
+        Assert.DoesNotContain("112233", _log.All);
+        Assert.Contains("sent", _log.All);
+    }
+}
