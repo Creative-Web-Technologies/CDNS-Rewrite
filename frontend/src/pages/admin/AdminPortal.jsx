@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Building2, FileCheck2, FileText, FileX2, LogOut, Monitor, Moon, Settings, Sun, SunMoon, UsersRound, UserRound } from "lucide-react";
@@ -26,94 +26,6 @@ import { SubscriptionStatusChart } from "./dashboard/charts/SubscriptionStatusCh
 import "./AdminPortal.css";
 import "./dashboard/AdminDashboard.css";
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
-function EmployeeActionsDropdown({ children }) {
-	const [isOpen, setIsOpen] = useState(false);
-	const triggerId = useId();
-	const menuId = useId();
-
-	useLayoutEffect(() => {
-		if (!isOpen) return;
-		const trigger = document.getElementById(triggerId);
-		const menu = document.getElementById(menuId);
-		if (!trigger || !menu) return;
-		const triggerRect = trigger.getBoundingClientRect();
-		const desiredHeight = Math.min(menu.scrollHeight, 320);
-		const spaceBelow = window.innerHeight - triggerRect.bottom - 8;
-		const spaceAbove = triggerRect.top - 8;
-		const openAbove = spaceBelow < desiredHeight && spaceAbove > spaceBelow;
-		const availableHeight = Math.max(0, openAbove ? spaceAbove : spaceBelow);
-		const maxHeight = Math.min(desiredHeight, availableHeight);
-		const menuWidth = menu.getBoundingClientRect().width;
-		const left = Math.max(
-			8,
-			Math.min(triggerRect.right - menuWidth, window.innerWidth - menuWidth - 8)
-		);
-		const top = openAbove ? triggerRect.top - maxHeight - 6 : triggerRect.bottom + 6;
-		menu.style.top = `${top}px`;
-		menu.style.left = `${left}px`;
-		menu.style.maxHeight = `${maxHeight}px`;
-		menu.style.visibility = "visible";
-	}, [isOpen, menuId, triggerId]);
-
-	useEffect(() => {
-		if (!isOpen) return undefined;
-		const handlePointerDown = (event) => {
-			const trigger = document.getElementById(triggerId);
-			const menu = document.getElementById(menuId);
-			if (trigger?.contains(event.target) || menu?.contains(event.target)) return;
-			setIsOpen(false);
-		};
-		const handleKeyDown = (event) => {
-			if (event.key === "Escape") {
-				setIsOpen(false);
-				document.getElementById(triggerId)?.focus();
-			}
-		};
-		const closeForViewportChange = () => setIsOpen(false);
-		document.addEventListener("pointerdown", handlePointerDown);
-		document.addEventListener("keydown", handleKeyDown);
-		window.addEventListener("resize", closeForViewportChange);
-		window.addEventListener("scroll", closeForViewportChange, true);
-		return () => {
-			document.removeEventListener("pointerdown", handlePointerDown);
-			document.removeEventListener("keydown", handleKeyDown);
-			window.removeEventListener("resize", closeForViewportChange);
-			window.removeEventListener("scroll", closeForViewportChange, true);
-		};
-	}, [isOpen, menuId, triggerId]);
-
-	return _jsxs("div", {
-		className: "employee-actions-mobile",
-		children: [
-			_jsx("button", {
-				id: triggerId,
-				type: "button",
-				className: "button default employee-actions-mobile__trigger",
-				"aria-haspopup": "true",
-				"aria-expanded": isOpen,
-				onClick: () => setIsOpen((open) => !open),
-				children: "Action"
-			}),
-			isOpen && createPortal(_jsx("div", {
-				id: menuId,
-				className: "employee-actions-mobile__menu",
-				role: "group",
-				"aria-label": "Employee actions",
-				style: {
-					top: 0,
-					left: 0,
-					visibility: "hidden"
-				},
-				onClick: (event) => {
-					if (event.target instanceof Element && event.target.closest("button")) {
-						setIsOpen(false);
-					}
-				},
-				children
-			}), document.body)
-		]
-	});
-}
 function isPagedPortalResult(result) {
 	return !Array.isArray(result) && typeof result === "object" && result !== null && Array.isArray(result.rows) && Number.isInteger(result.totalCount) && result.totalCount >= 0 && Number.isInteger(result.page) && result.page >= 1 && Number.isInteger(result.pageSize) && result.pageSize > 0;
 }
@@ -2867,6 +2779,7 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 						children: "Delete"
 					}, "delete")
 				];
+				const employeeActionButtons = renderEmployeeActionButtons();
 				return /* @__PURE__ */ _jsxs("article", {
 					className: "record-card",
 					role: "listitem",
@@ -2876,31 +2789,87 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 							className: "employee-names",
 							children: [/* @__PURE__ */ _jsx(Detail, {
 								label: "FIRST NAME",
-								children: /* @__PURE__ */ _jsx("strong", { children: displayValue(row.firstName, "firstName") })
+								children: /* @__PURE__ */ _jsx("strong", {
+									// RESPONSIVE: preserve the full value when compact mobile cards truncate it.
+									title: row.firstName == null ? undefined : String(row.firstName),
+									children: displayValue(row.firstName, "firstName")
+								})
 							}), /* @__PURE__ */ _jsx(Detail, {
 								label: "LAST NAME",
-								children: /* @__PURE__ */ _jsx("strong", { children: displayValue(row.lastName, "lastName") })
+								children: /* @__PURE__ */ _jsx("strong", {
+									// RESPONSIVE: preserve the full value when compact mobile cards truncate it.
+									title: row.lastName == null ? undefined : String(row.lastName),
+									children: displayValue(row.lastName, "lastName")
+								})
 							})]
 						}), /* @__PURE__ */ _jsx("div", {
 							className: "record-actions employee-actions-desktop",
-							children: renderEmployeeActionButtons()
-						}), /* @__PURE__ */ _jsx(EmployeeActionsDropdown, {
-							children: renderEmployeeActionButtons()
+							children: employeeActionButtons.filter(Boolean)
+						}), /* RESPONSIVE: pair mobile employee name fields with their existing actions. */ /* @__PURE__ */ _jsxs("div", {
+							className: "employee-mobile-actions-layout",
+							children: [
+								_jsxs("div", {
+									className: "employee-mobile-action-row",
+									children: [
+										_jsx(Detail, {
+											label: "FIRST NAME",
+											children: /* @__PURE__ */ _jsx("strong", {
+												// RESPONSIVE: keep full employee name available when the mobile layout wraps.
+												title: row.firstName == null ? undefined : String(row.firstName),
+												children: displayValue(row.firstName, "firstName")
+											})
+										}),
+										_jsx("div", {
+											className: "record-actions employee-mobile-action-buttons",
+											children: employeeActionButtons.slice(0, 2).filter(Boolean)
+										})
+									]
+								}),
+								_jsxs("div", {
+									className: "employee-mobile-action-row",
+									children: [
+										_jsx(Detail, {
+											label: "LAST NAME",
+											children: /* @__PURE__ */ _jsx("strong", {
+												// RESPONSIVE: keep full employee name available when the mobile layout wraps.
+												title: row.lastName == null ? undefined : String(row.lastName),
+												children: displayValue(row.lastName, "lastName")
+											})
+										}),
+										_jsx("div", {
+											className: "record-actions employee-mobile-action-buttons",
+											children: employeeActionButtons.slice(2, 4).filter(Boolean)
+										})
+									]
+								})
+							]
 						})]
 					}), /* @__PURE__ */ _jsxs("div", {
 						className: "record-details",
 						children: [
 							/* @__PURE__ */ _jsx(Detail, {
 								label: "DIRECTORATE",
-								children: /* @__PURE__ */ _jsx("strong", { children: displayValue(row.department, "department") })
+								children: /* @__PURE__ */ _jsx("strong", {
+									// RESPONSIVE: preserve the full value when compact mobile cards truncate it.
+									title: row.department == null ? undefined : String(row.department),
+									children: displayValue(row.department, "department")
+								})
 							}),
 							/* @__PURE__ */ _jsx(Detail, {
 								label: "EMAIL ADDRESS",
-								children: /* @__PURE__ */ _jsx("strong", { children: displayValue(row.email, "email") })
+								children: /* @__PURE__ */ _jsx("strong", {
+									// RESPONSIVE: preserve the full value when compact mobile cards truncate it.
+									title: row.email == null ? undefined : String(row.email),
+									children: displayValue(row.email, "email")
+								})
 							}),
 							/* @__PURE__ */ _jsx(Detail, {
 								label: "EMPLOYEE CODE",
-								children: /* @__PURE__ */ _jsx("strong", { children: displayValue(row.code, "code") })
+								children: /* @__PURE__ */ _jsx("strong", {
+									// RESPONSIVE: preserve the full value when compact mobile cards truncate it.
+									title: row.code == null ? undefined : String(row.code),
+									children: displayValue(row.code, "code")
+								})
 							}),
 							/* @__PURE__ */ _jsx(Detail, {
 								label: "STATUS",

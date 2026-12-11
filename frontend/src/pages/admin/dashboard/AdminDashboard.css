@@ -214,14 +214,23 @@
     height: auto;
     min-height: 320px;
   }
+
+  .dashboard-chart__body {
+    flex: 0 0 220px;
+    height: 220px;
+  }
 }
 
 /* --- RESPONSIVE: -1001px–1199px --- */
 @media (min-width: 1001px) and (max-width: 1199px) {
   .dashboard-chart {
     height: auto;
-    min-height: 280px;
     padding: 20px;
+  }
+
+  .dashboard-chart__body {
+    flex: 0 0 180px;
+    height: 180px;
   }
 }
 
@@ -232,6 +241,11 @@
     min-height: 280px;
     padding: 20px;
   }
+
+  .dashboard-chart__body {
+    flex: 0 0 180px;
+    height: 180px;
+  }
 }
 
 /* --- RESPONSIVE: -992px–999px --- */
@@ -241,14 +255,27 @@
     min-height: 280px;
     padding: 20px;
   }
+
+  .dashboard-chart__body {
+    flex: 0 0 180px;
+    height: 180px;
+  }
 }
 
 /* --- RESPONSIVE: -769px–991px --- */
 @media (min-width: 769px) and (max-width: 991px) {
   .dashboard-chart {
     height: auto;
-    min-height: 280px;
     padding: 18px;
+  }
+
+  .dashboard-chart__body {
+    flex: 0 0 180px;
+    height: 180px;
+  }
+
+  .admin-dashboard-empty-card {
+    aspect-ratio: unset;
   }
 }
 
@@ -256,14 +283,21 @@
 @media (min-width: 576px) and (max-width: 768px) {
   .dashboard-chart {
     height: auto;
-    min-height: 240px;
     padding: 18px;
   }
 
-  .dashboard-chart__body,
+  .admin-dashboard-empty-card {
+    aspect-ratio: unset;
+  }
+
+  .dashboard-chart__body {
+    flex: 0 0 160px;
+    height: 160px;
+  }
+
   .dashboard-chart__plot,
   .dashboard-chart__visual {
-    min-height: 180px;
+    min-height: 0;
   }
 }
 
@@ -275,10 +309,14 @@
     padding: 16px;
   }
 
-  .dashboard-chart__body,
+  .dashboard-chart__body {
+    flex: 0 0 160px;
+    height: 160px;
+  }
+
   .dashboard-chart__plot,
   .dashboard-chart__visual {
-    min-height: 180px;
+    min-height: 0;
   }
 }
 
@@ -290,10 +328,14 @@
     padding: 14px;
   }
 
-  .dashboard-chart__body,
+  .dashboard-chart__body {
+    flex: 0 0 140px;
+    height: 140px;
+  }
+
   .dashboard-chart__plot,
   .dashboard-chart__visual {
-    min-height: 160px;
+    min-height: 0;
   }
 }
 
@@ -305,9 +347,13 @@
     padding: 12px;
   }
 
-  .dashboard-chart__body,
+  .dashboard-chart__body {
+    flex: 0 0 140px;
+    height: 140px;
+  }
+
   .dashboard-chart__plot,
   .dashboard-chart__visual {
-    min-height: 160px;
+    min-height: 0;
   }
 }
