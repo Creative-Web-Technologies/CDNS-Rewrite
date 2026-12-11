@@ -5,7 +5,7 @@ public class CusDecInspection
     public long CusDecInspectionId { get; set; }
     public string? IssueCode { get; set; }
     public string? Description { get; set; }
-    public decimal? Value { get; set; }
+    public decimal Value { get; set; }
     public long? CusDecId { get; set; }
     public long CusDecExternalSystemNumber { get; set; }
     public DateTime LastSyncDateTime { get; set; }

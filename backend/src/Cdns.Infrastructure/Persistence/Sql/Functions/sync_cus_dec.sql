@@ -99,5 +99,28 @@ BEGIN
     FROM cus_decs cd
     WHERE cdc.cus_dec_id IS NULL
       AND cdc.cus_dec_external_system_number = cd.cus_dec_external_system_number;
+
+    UPDATE cus_dec_inspections cdi
+    SET cus_dec_id = cd.cus_dec_id
+    FROM cus_decs cd
+    WHERE cdi.cus_dec_id IS NULL
+      AND cdi.cus_dec_external_system_number = cd.cus_dec_external_system_number;
+
+        -- Reconciliation: same idea, for CusDecTax rows that arrived before
+    -- their parent CusDec did.
+    UPDATE cus_dec_taxes cdt
+    SET cus_dec_id = cd.cus_dec_id
+    FROM cus_decs cd
+    WHERE cdt.cus_dec_id IS NULL
+      AND cdt.cus_dec_external_system_number = cd.cus_dec_external_system_number;
+
+    -- Reconciliation: same idea, for CusDecInspectionSectionTab rows that
+    -- arrived before their parent CusDec did.
+    UPDATE cus_dec_inspection_section_tab cst
+    SET cus_dec_id = cd.cus_dec_id
+    FROM cus_decs cd
+    WHERE cst.cus_dec_id IS NULL
+      AND cst.cus_dec_external_system_number = cd.cus_dec_external_system_number;
+    
 END;
 $$;

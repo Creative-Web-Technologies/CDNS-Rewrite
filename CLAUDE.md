@@ -510,3 +510,68 @@ Notes:
   `MigrationId`.
 - `psql.exe` is at `C:\Program Files\PostgreSQL\18\bin` and is not on PATH.
 - Database credentials are in the repo-root `.env`.
+
+## Open architecture decision: cus_dec_containers unique key (as of 2026-12-07)
+
+DO NOT change `sync_cus_dec_container.sql`'s ON CONFLICT key, or add a migration
+for it, without the architect's decision. Full reasoning in the project doc
+`claude/asycuda-container-sync-notes.md`, section 1. Short version:
+
+Legacy's CusDecContainer duplication bug comes from two Oracle sources
+(SAD_CONTAINERS via KEY_RNK, CARGO_DISPATCH_TAB via INSTANCE_ID) writing
+incompatible values into the same ContainerKey column, confirmed directly in
+legacy's SyncCusDecContainer.sql MERGE statement.
+
+The "obvious" fix (match on container number instead of container_key) is
+NOT sufficient on its own:
+1. Merges legitimate repeat-dispatch rows, not just bug duplicates.
+2. Both sources would overwrite the same row's status/pass-number columns
+   on every sync, flipping values depending on which source ran last.
+3. If container_number can be NULL/empty, ON CONFLICT won't catch those
+   duplicates at all.
+
+Two real options pending architect decision:
+- Option A: add a `source` column, key on (external_system_number, source,
+  container_key) — minimal, keeps legacy's effective two-rows-per-container
+  behavior but makes it explicit.
+- Option B: one row per (declaration, container), source-specific columns,
+  child table for genuine repeat dispatches — the "correct" redesign.
+
+This has come up and been re-litigated 3 times in conversation already —
+don't relitigate again; point back to this note and the project doc instead.
+
+
+## CusDecInspection: schema decisions + sync function (2026-12-08)
+
+Full reasoning in the project doc `claude/cusdec-inspection-sync-notes.md`.
+
+1. Key columns were already correct before this check (non-nullable, unique
+   index already present) — the 2026-12-07 gap-report investigation was wrong
+   about this; don't trust an agent-produced gap report without spot-checking
+   the actual current file state.
+2. `Value` changed from `decimal?` to non-nullable `decimal`, via migration
+   `20261208053201_CusDecInspectionValueNotNull`, applied to cdns_dev. NULL
+   FRD_VAL is coerced to 0 at the Oracle extraction step, matching legacy,
+   with a code comment noting the deliberate parity.
+3. `sync_cus_dec_inspection` written and applied via migration
+   `20261208073317_AddCusDecInspectionSyncFunction` — same per-table pattern
+   as container/item (DISTINCT ON dedup on the real key, inline LEFT JOIN,
+   narrow ON CONFLICT DO UPDATE). Parent-side reconciliation added to
+   sync_cus_dec itself, per the existing two-layer rule (commit f24f409) —
+   no global_identity column exists on CusDecInspection, so that
+   reconciliation block only backfills cus_dec_id, not global_identity.
+4. Verified against a throwaway database (cdns_inspection_verify, dropped
+   after use) before the migration was written — dedup, NULL coercion,
+   inline join, orphan handling, and reconciliation all confirmed by hand
+   via raw psql, independent of EF, before committing to the migration's
+   Up()/Down() text.
+5. No Oracle-extraction C# code exists yet for this table. The JSON field
+   names sync_cus_dec_inspection expects (CusDecExternalSystemNumber,
+   InspectionInstanceId, KeyFrdNumber, IssueCode, Description, Value,
+   FrdNfr, FrdUni, FrdUbr) are the contract — whoever writes that extraction
+   step must match these exactly, or a column silently goes NULL with no
+   error. Use a fully-unique paging ORDER BY there (not legacy's
+   non-deterministic one — see cusdec-inspection-sync-notes.md §6.4).
+
+Next step: CusDecInspectionSyncProcessorTests, against a throwaway test
+database — never cdns_dev.

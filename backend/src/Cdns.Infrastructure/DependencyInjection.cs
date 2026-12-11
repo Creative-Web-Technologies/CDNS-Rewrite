@@ -79,10 +79,14 @@ public static class DependencyInjection
         services.AddScoped<CusDecSyncProcessor>();
         services.AddScoped<CusDecItemSyncProcessor>();
         services.AddScoped<CusDecContainerSyncProcessor>();
+        services.AddScoped<CusDecInspectionSyncProcessor>();
+        services.AddScoped<CusDecTaxSyncProcessor>();
+        services.AddScoped<CusDecInspectionSectionTabSyncProcessor>();
         services.AddScoped<CusDecContainerStatusSyncProcessor>();
         services.AddScoped<CusDecSubscriptionScope>();
         services.AddScoped<ICusDecService, CusDecService>();
         services.AddScoped<IContainerService, ContainerService>();
+        
 
         // Member-portal "other sections": notifications, support, settings.
         services.AddScoped<INotificationService, NotificationService>();
