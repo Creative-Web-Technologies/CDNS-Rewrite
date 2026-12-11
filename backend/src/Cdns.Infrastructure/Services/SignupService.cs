@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Cdns.Application.Email;
 using Cdns.Application.Features.Signup;
 using Cdns.Application.Interfaces;
 using Cdns.Application.Security;
@@ -17,7 +18,7 @@ public class SignupService : ISignupService
     private readonly CdnsDbContext _dbContext;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IAuthResultIssuer _issuer;
-    private readonly IEmailService _email;
+    private readonly IMailService _mail;
     private readonly OtpChallengeStore _otp;
     private readonly SignupPassStore _passes;
     private readonly AuthTicketStore _tickets;
@@ -31,7 +32,7 @@ public class SignupService : ISignupService
         CdnsDbContext dbContext,
         IPasswordHasher passwordHasher,
         IAuthResultIssuer issuer,
-        IEmailService email,
+        IMailService mail,
         OtpChallengeStore otp,
         SignupPassStore passes,
         AuthTicketStore tickets,
@@ -40,7 +41,7 @@ public class SignupService : ISignupService
         _dbContext = dbContext;
         _passwordHasher = passwordHasher;
         _issuer = issuer;
-        _email = email;
+        _mail = mail;
         _otp = otp;
         _passes = passes;
         _tickets = tickets;
@@ -50,7 +51,8 @@ public class SignupService : ISignupService
     private static string NormalizeTin(string? tin) =>
         new string((tin ?? "").Trim().Where(char.IsDigit).ToArray());
 
-    private async Task<int> GetTinStatusAsync(string tin)
+    // Virtual so tests can stand in for the database function (InMemory cannot run SQL).
+    protected virtual async Task<int> GetTinStatusAsync(string tin)
     {
         return await _dbContext.Database
             .SqlQueryRaw<int>("SELECT check_tin_signup_status({0}) AS \"Value\"", tin)
@@ -190,7 +192,7 @@ public class SignupService : ISignupService
                 }
             }
             await _dbContext.SaveChangesAsync();
-            _logger.LogInformation("Soft-deleted {Count} stale TemporaryMember row(s) for {Email}", stale.Count, email);
+            _logger.LogInformation("Soft-deleted {Count} stale TemporaryMember row(s) for {Email}", stale.Count, EmailMask.Mask(email));
         }
 
         // 5. Create TemporaryMember
@@ -214,7 +216,18 @@ public class SignupService : ISignupService
         _dbContext.TemporaryMembers.Add(tempMember);
         await _dbContext.SaveChangesAsync();
 
-        await _email.SendOtpAsync(email, otp);
+        var sent = await _mail.SendEmailAsync(
+            AuthEmailTemplates.SignupOtp(email, otp, (int)OtpChallengeStore.CodeLifetime.TotalMinutes));
+        if (!sent)
+        {
+            await DiscardUnsentSignupAsync(tempMember, email, permit);
+            return new RegisterResponse
+            {
+                Success = false,
+                Code    = "EmailSendFailed",
+                Message = "We could not send the verification code. Please try again in a moment."
+            };
+        }
 
         _logger.LogInformation("Signup OTP sent for session {GlobalIdentity}", newGlobalIdentity);
 
@@ -224,6 +237,33 @@ public class SignupService : ISignupService
             Message = "Registration successful. Please check your email for the OTP.",
             TempSignupToken = newGlobalIdentity
         };
+    }
+
+    /// <summary>
+    /// The OTP email for this request was not delivered: undo only what this request did.
+    /// <paramref name="created"/> is the entity instance this request added and saved; no other
+    /// row is looked up or touched. Stale rows soft-deleted earlier stay soft-deleted (their
+    /// codes were already revoked).
+    /// </summary>
+    private async Task DiscardUnsentSignupAsync(TemporaryMember created, string email, SendPermit permit)
+    {
+        _otp.Revoke(AuthCacheKeys.SignupOtp(created.GlobalIdentity!));
+        _otp.ReleaseSend(AuthCacheKeys.SignupSends(email), permit);
+
+        if (_dbContext.Entry(created).State == EntityState.Unchanged)
+        {
+            _dbContext.TemporaryMembers.Remove(created);
+            try
+            {
+                await _dbContext.SaveChangesAsync();
+            }
+            catch (Exception ex)
+            {
+                // The row stays, but its code is revoked so it cannot be used.
+                _logger.LogError("Could not remove unsent signup row {GlobalIdentity} ({ExceptionType})",
+                    created.GlobalIdentity, ex.GetType().Name);
+            }
+        }
     }
 
     public async Task<SignupVerifyOtpResult> VerifyOtpAsync(VerifyOtpRequest request)
@@ -345,7 +385,7 @@ public class SignupService : ISignupService
 
         _tickets.Complete(AuthTicketStore.SignupVerified, globalId);
 
-        _logger.LogInformation("Member {MemberId} created via signup for {Email}", newMember.MemberId, memberUser.UserName);
+        _logger.LogInformation("Member {MemberId} created via signup for {Email}", newMember.MemberId, EmailMask.Mask(memberUser.UserName));
 
         var sessionToken = await _issuer.IssueAsync(newMember.MemberId, memberUser.UserName);
         return new SignupSetPasswordResult.Success(sessionToken, "Member");

@@ -48,6 +48,8 @@ public class SignupController : ControllerBase
                     Response.Headers.RetryAfter = wait.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 return StatusCode(StatusCodes.Status429TooManyRequests, result);
             }
+            if (result.Code == "EmailSendFailed")
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, result);
             // "SignupPassInvalid" (missing, expired, used up or wrong TIN) falls through to 400.
             return BadRequest(result);
         }

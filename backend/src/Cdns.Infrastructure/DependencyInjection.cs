@@ -1,8 +1,9 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Cdns.Application.Auth;
 using Cdns.Application.Interfaces;
+using Cdns.Application.Email;
+using Cdns.Infrastructure.Email;
 using Cdns.Infrastructure.ExternalServices;
-using Cdns.Infrastructure.Notifications;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
 using Cdns.Infrastructure.Services.Auth;
@@ -69,7 +70,7 @@ public static class DependencyInjection
             services.AddScoped<IEregService, FakeEregService>();
         else
             services.AddScoped<IEregService, ClosedEregService>();
-        services.AddScoped<IEmailService, LoggingEmailService>();
+        services.AddEmail(configuration);
         services.AddScoped<IAuthResultIssuer, MemberLoginSessionIssuer>();
         services.AddScoped<ILoginService, LoginService>();
         services.AddScoped<IMasterActivationService, MasterActivationService>();
@@ -97,6 +98,21 @@ public static class DependencyInjection
         services.AddSingleton<IProfileImageStorage, FileSystemProfileImageStorage>();
         services.AddScoped<IProfileService, ProfileService>();
 
+        return services;
+    }
+
+    /// <summary>
+    /// SMTP options (bound from "Smtp", validated at startup) and the mail service. Shared by the
+    /// API and the Worker; with Smtp:Enabled=false nothing is required, so the Worker starts.
+    /// </summary>
+    private static IServiceCollection AddEmail(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<SmtpOptions>()
+            .Bind(configuration.GetSection(SmtpOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<SmtpOptions>, SmtpOptionsValidator>();
+        services.AddSingleton<ISmtpTransport, SmtpClientTransport>();
+        services.AddSingleton<IMailService, MailService>();
         return services;
     }
 }

@@ -10,8 +10,11 @@ public enum OtpCheckResult
     Invalid
 }
 
-/// <summary>Outcome of asking to send a code: allowed, or refused with the wait in seconds.</summary>
-public readonly record struct SendPermit(bool Allowed, int RetryAfterSeconds);
+/// <summary>
+/// Outcome of asking to send a code: allowed, or refused with the wait in seconds.
+/// <see cref="RecordedAt"/> identifies the recorded send so <see cref="OtpChallengeStore.ReleaseSend"/> can undo it.
+/// </summary>
+public readonly record struct SendPermit(bool Allowed, int RetryAfterSeconds, DateTimeOffset RecordedAt = default);
 
 /// <summary>
 /// One-time codes held in <see cref="IMemoryCache"/> (like the login lockout counter).
@@ -80,7 +83,31 @@ public sealed class OtpChallengeStore
 
             log.Sends.Add(now);
             _cache.Set(key, log, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = SendWindow });
-            return new SendPermit(true, 0);
+            return new SendPermit(true, 0, now);
+        }
+    }
+
+    /// <summary>
+    /// Undoes the send recorded by <paramref name="permit"/> (the email was never delivered):
+    /// frees both the 60-second cooldown and its place in the hourly count, in one locked step.
+    /// A refused permit, or one already released, changes nothing.
+    /// </summary>
+    public void ReleaseSend(string sendKey, SendPermit permit)
+    {
+        if (!permit.Allowed) return;
+
+        var key = SendLogPrefix + sendKey;
+        lock (_gate)
+        {
+            var log = _cache.Get<SendLog>(key);
+            if (log is null) return;
+
+            var index = log.Sends.IndexOf(permit.RecordedAt);
+            if (index < 0) return;
+
+            log.Sends.RemoveAt(index);
+            if (log.Sends.Count == 0)
+                _cache.Remove(key);
         }
     }
 

@@ -1,10 +1,11 @@
 using Cdns.Application.Auth;
-using Cdns.Application.Interfaces;
+using Cdns.Application.Email;
 using Cdns.Application.Security;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 
 namespace Cdns.Infrastructure.Services.Auth;
 
@@ -12,22 +13,25 @@ public class PasswordResetService : IPasswordResetService
 {
     private readonly CdnsDbContext _db;
     private readonly IPasswordHasher _hasher;
-    private readonly IEmailService _email;
+    private readonly IMailService _mail;
     private readonly IMemoryCache _cache;
     private readonly OtpChallengeStore _otp;
+    private readonly ILogger<PasswordResetService> _logger;
 
     public PasswordResetService(
         CdnsDbContext db,
         IPasswordHasher hasher,
-        IEmailService email,
+        IMailService mail,
         IMemoryCache cache,
-        OtpChallengeStore otp)
+        OtpChallengeStore otp,
+        ILogger<PasswordResetService> logger)
     {
         _db = db;
         _hasher = hasher;
-        _email = email;
+        _mail = mail;
         _cache = cache;
         _otp = otp;
+        _logger = logger;
     }
 
     public async Task<SendOtpResult> SendOtpAsync(string userName, CancellationToken ct = default)
@@ -52,12 +56,25 @@ public class PasswordResetService : IPasswordResetService
         memberUser.LastOtpGeneratedDateTime = DateTimeOffset.UtcNow;
         await _db.SaveChangesAsync(ct);
 
-        // Fall back to UserName (email) if Member.Email is not populated
-        var toEmail = memberUser.Member.Email ?? memberUser.UserName;
-        await _email.SendOtpAsync(toEmail, otp, ct);
+        // Sent inline. The endpoint answers 200 whatever happens here.
+        var toEmail = ResolveRecipient(memberUser.Member.Email, memberUser.UserName);
+        var sent = await _mail.SendEmailAsync(
+            AuthEmailTemplates.PasswordResetOtp(toEmail, otp, (int)OtpChallengeStore.CodeLifetime.TotalMinutes),
+            ct);
+        if (!sent)
+        {
+            // Never delivered: give back the cooldown and the hourly slot.
+            _otp.ReleaseSend(AuthCacheKeys.ResetSends(userName), permit);
+            _logger.LogWarning("Password reset code for {Recipient} not delivered; send limit released",
+                EmailMask.Mask(toEmail));
+        }
 
         return new SendOtpResult.Sent();
     }
+
+    /// <summary>The account email, or the login user name (an email in this system) when it is blank.</summary>
+    internal static string ResolveRecipient(string? memberEmail, string userName) =>
+        string.IsNullOrWhiteSpace(memberEmail) ? userName : memberEmail.Trim();
 
     public async Task<VerifyOtpResult> VerifyOtpAsync(string userName, string otp, CancellationToken ct = default)
     {
