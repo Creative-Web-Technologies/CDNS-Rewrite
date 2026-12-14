@@ -12,10 +12,11 @@ function getDotWindow(currentPage, totalPages, maxDots = 9) {
   return Array.from({ length: end - start + 1 }, (_, i) => start + i);
 }
 
-export default function DotPagination({ page, totalCount, pageSize, onPageChange }) {
+// alwaysShow: render even when everything fits on one page ("Page 1 of 1").
+export default function DotPagination({ page, totalCount, pageSize, onPageChange, alwaysShow = false }) {
   const shouldReduce = useReducedMotion();
   const totalPages = Math.ceil(totalCount / pageSize);
-  if (totalCount <= pageSize) return null;
+  if (!alwaysShow && totalCount <= pageSize) return null;
 
   const start = (page - 1) * pageSize + 1;
   const end = Math.min(page * pageSize, totalCount);

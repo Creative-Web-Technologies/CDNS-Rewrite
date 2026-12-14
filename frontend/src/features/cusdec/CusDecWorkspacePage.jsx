@@ -12,6 +12,7 @@ import {
   acknowledge, disclaim, complete, reopen,
 } from './cusdecApi';
 import { useCusDecList } from './useCusDecList';
+import { useFitPageSize } from './useFitPageSize';
 import { cusDecFeatures } from './features';
 import { isGateError, gateBlockedInfo, cusDecErrorMessage } from './errorMessages';
 import SubscriptionStrip from './SubscriptionStrip';
@@ -20,8 +21,6 @@ import CusDecCard from './CusDecCard';
 import CusDecModal from './CusDecModal';
 import DisclaimDialog from './DisclaimDialog';
 import './cusdec.css';
-
-const PAGE_SIZE = 4;
 
 const TABS = [
   { key: 'tracking',   label: 'Tracking' },
@@ -227,6 +226,32 @@ export default function CusDecWorkspacePage({ portal }) {
     return () => { alive = false; };
   }, [subId]);
 
+  // ── List page size ───────────────────────────────────────────────────────
+  // Desktop: as many whole cards as fit the list area. ≤768px: fixed 10.
+  // pageSize is null until measured; the list does not fetch before then.
+  const [listEl, setListEl] = useState(null);
+  const pageRef = useRef(page);
+  useLayoutEffect(() => { pageRef.current = page; });
+
+  // Keep the first visible card on screen when the size changes on resize.
+  const handleSizeChange = useCallback((prevSize, nextSize) => {
+    const current = pageRef.current;
+    const firstIndex = (current - 1) * prevSize;
+    const nextPage = Math.floor(firstIndex / nextSize) + 1;
+    if (nextPage === current) return;
+    setSearchParamsRef.current((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('page', String(nextPage));
+      return next;
+    }, { replace: true });
+  }, []);
+
+  const { pageSize, measureCards } = useFitPageSize({
+    listEl,
+    tab,
+    onSizeChange: handleSizeChange,
+  });
+
   const {
     items, setItems, itemsSubId, totalCount,
     loading: listLoading, error: listError, refetch: refetchList,
@@ -236,9 +261,27 @@ export default function CusDecWorkspacePage({ portal }) {
     trackingState,
     filters: appliedFilters,
     page,
-    pageSize: PAGE_SIZE,
+    pageSize,
     subscriptionType: strip?.subscriptionType,
   });
+
+  // Re-measure card height after the rendered cards change (shrink-only).
+  useEffect(() => { measureCards(); }, [items, measureCards]);
+
+  // Never land on a page past the end (e.g. Back from Containers, or a resize).
+  // Guarded so a stale count from another subscription or an in-flight load
+  // cannot move the page.
+  useEffect(() => {
+    if (listLoading || !hasLoadedOnce || pageSize == null) return;
+    if (!strip || itemsSubId !== subId) return;
+    const last = Math.max(1, Math.ceil(totalCount / pageSize));
+    if (page <= last) return;
+    setSearchParamsRef.current((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('page', String(last));
+      return next;
+    }, { replace: true });
+  }, [listLoading, hasLoadedOnce, pageSize, totalCount, page, strip, itemsSubId, subId]);
 
   useEffect(() => {
     if (!listError) return;
@@ -493,7 +536,7 @@ export default function CusDecWorkspacePage({ portal }) {
     strip?.containersBlocked === false;
 
   return (
-    <PageTransition>
+    <PageTransition className="cd-page-fit">
       <div className="cd-stack">
         {/* Strip — skeleton / error / loaded */}
         {stripLoading && (
@@ -582,7 +625,7 @@ export default function CusDecWorkspacePage({ portal }) {
               role="tabpanel"
               id={`cd-tabpanel-${tab}`}
               aria-labelledby={`cd-tab-${tab}`}
-              className="cd-tabpanel-wrapper"
+              className="cd-tabpanel-wrapper cd-fit-list"
             >
               {/* Filter area */}
               <FilterBar
@@ -651,7 +694,10 @@ export default function CusDecWorkspacePage({ portal }) {
               </div>
 
               {/* Declaration list — fixed-height area keeps pagination anchored */}
-              <div className={`cd-list-area${listLoading && hasLoadedOnce ? ' cd-list-area--loading' : ''}`}>
+              <div
+                ref={setListEl}
+                className={`cd-list-area${listLoading && hasLoadedOnce ? ' cd-list-area--loading' : ''}`}
+              >
                 {/* Thin progress bar during subsequent (non-first) loads */}
                 {listLoading && hasLoadedOnce && (
                   <div className="cd-list-progress" aria-hidden="true" />
@@ -671,12 +717,14 @@ export default function CusDecWorkspacePage({ portal }) {
                       }
                     />
                   </div>
-                ) : (listLoading && !hasLoadedOnce) || !listMatchesStrip ? (
+                ) : (listLoading && !hasLoadedOnce) || !listMatchesStrip || pageSize == null ? (
                   /* First load — or a subscription switch where the strip resolved
                      before the list (itemsSubId still points at the old sub) — show
-                     the skeleton rather than rendering old cards under the new strip. */
+                     the skeleton rather than rendering old cards under the new strip.
+                     Before the size is measured, one skeleton card is shown so the
+                     card height can be measured. */
                   <ul className="cd-list" aria-busy="true" aria-label="Loading declarations">
-                    {Array.from({ length: PAGE_SIZE }, (_, k) => (
+                    {Array.from({ length: pageSize ?? 1 }, (_, k) => (
                       <li key={k} className="cd-list-item"><SkeletonCard /></li>
                     ))}
                   </ul>
@@ -766,13 +814,14 @@ export default function CusDecWorkspacePage({ portal }) {
               </div>
 
               {/* Pagination — rendered outside cd-list-area; min-height above keeps it anchored */}
-              {listMatchesStrip && totalCount > PAGE_SIZE && (
+              {listMatchesStrip && pageSize != null && totalCount > 0 && (
                 <div className="cd-pagination-block">
                   <DotPagination
                     page={page}
                     totalCount={totalCount}
-                    pageSize={PAGE_SIZE}
+                    pageSize={pageSize}
                     onPageChange={setPage}
+                    alwaysShow
                   />
                 </div>
               )}

@@ -1902,3 +1902,52 @@
   .cd-subbar { flex-direction: column; align-items: flex-start; }
   .cd-subbar-right { width: 100%; flex-wrap: wrap; }
 }
+
+/* ── Desktop fit layout: list fills the viewport, pager pinned at the bottom ─ */
+/* Only the CusDec list page renders .cd-fit-list, so :has() limits every rule */
+/* here to that page. Dashboard, Containers and the rest keep normal scrolling. */
+/* At 768px and below the page scrolls normally with 10 cards per page.        */
+@media (min-width: 769px) {
+  .pl-shell:has(.cd-fit-list) {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .pl-shell:has(.cd-fit-list) .pl-main { min-height: 0; }
+  .pl-shell:has(.cd-fit-list) .pl-content {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .pl-shell:has(.cd-fit-list) .cd-page-fit {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .pl-shell:has(.cd-fit-list) .cd-page-fit > .cd-stack {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .pl-shell:has(.cd-fit-list) .cd-page-fit > .cd-stack > .cd-strip,
+  .pl-shell:has(.cd-fit-list) .cd-page-fit > .cd-stack > .cd-tabbar {
+    flex-shrink: 0;
+  }
+  .pl-shell:has(.cd-fit-list) .cd-page-fit > .cd-stack > .cd-fit-list {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .pl-shell:has(.cd-fit-list) .cd-fit-list > * { flex-shrink: 0; }
+  .pl-shell:has(.cd-fit-list) .cd-fit-list > .cd-list-area {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .pl-shell:has(.cd-fit-list) .cd-fit-list > .cd-pagination-block {
+    margin-top: 0;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+}

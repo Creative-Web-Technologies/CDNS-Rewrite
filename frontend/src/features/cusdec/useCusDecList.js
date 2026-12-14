@@ -31,7 +31,8 @@ export function buildListParams(subId, tab, trackingState, filters, page, pageSi
   return params;
 }
 
-export function useCusDecList({ subId, tab, trackingState, filters, page, pageSize = 4, subscriptionType }) {
+// pageSize null means "not measured yet": no request is sent until it is known.
+export function useCusDecList({ subId, tab, trackingState, filters, page, pageSize, subscriptionType }) {
   const [items, setItems] = useState([]);
   // Which subId the current items/totalCount belong to. Set in the same success
   // path as setItems, from the subId the request was made for (not the latest
@@ -44,7 +45,7 @@ export function useCusDecList({ subId, tab, trackingState, filters, page, pageSi
   const reqIdRef = useRef(0);
 
   const load = useCallback(async () => {
-    if (!subId) return;
+    if (!subId || pageSize == null) return;
     const reqId = ++reqIdRef.current;
     const requestedSubId = subId;
     setLoading(true);
