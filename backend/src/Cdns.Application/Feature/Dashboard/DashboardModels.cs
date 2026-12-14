@@ -84,7 +84,15 @@ public sealed record CompanyDashboardSummary(
 public sealed record StatusEvent(string? CdnsStatus, DateTime? At, int? Sequence);
 
 /// <summary>A declaration visible to the dashboard, with its resolved status history.</summary>
-public sealed record CusDecView(DateTime? RegisteredAt, IReadOnlyList<StatusEvent> Events);
+/// <remarks>
+/// <see cref="LatestRule"/> is the newest status row matching the completion-rule
+/// lookup (both status tables, hidden rows included). Its <c>CountsAsExit</c>
+/// decides "exited". Null when no row matches.
+/// </remarks>
+public sealed record CusDecView(
+    DateTime? RegisteredAt,
+    IReadOnlyList<StatusEvent> Events,
+    Cdns.Application.Feature.Cusdec.CompletionRuleMatch? LatestRule = null);
 
 /// <summary>A member subscription, reduced to the fields the count rules need.</summary>
 public sealed record SubscriptionView(int StatusEnum, DateTimeOffset? ExpiryDate);

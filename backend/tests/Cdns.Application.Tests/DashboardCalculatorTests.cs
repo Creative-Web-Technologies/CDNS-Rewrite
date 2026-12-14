@@ -8,8 +8,19 @@ public class DashboardCalculatorTests
 {
     private static readonly DateTime Base = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
+    // The four seeded completion rules, evaluated exactly as the dashboard does.
+    private static readonly Cdns.Application.Feature.Cusdec.CompletionRuleSet Rules = new(
+    [
+        new("700", "", true),
+        new("Totally exited", "", true),
+        new("900", "", false),
+        new("Cancelled", "", false),
+    ]);
+
     private static CusDecView CusDec(DateTime? registered, params (string Cdns, DateTime At, int Seq)[] events) =>
-        new(registered, events.Select(e => new StatusEvent(e.Cdns, e.At, e.Seq)).ToList());
+        new(registered,
+            events.Select(e => new StatusEvent(e.Cdns, e.At, e.Seq)).ToList(),
+            Rules.Evaluate(events.Select(e => ((string?)e.Cdns, (DateTime?)e.At)), null));
 
     // ── Current status & classification ──────────────────────────────────────
 

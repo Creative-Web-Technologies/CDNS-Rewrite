@@ -119,6 +119,8 @@ public class CusDecController : ControllerBase
             CusDecActionStatus.AlreadyDisclaimed => Conflict(new { code = "AlreadyDisclaimed" }),
             CusDecActionStatus.AlreadyClaimed   => Conflict(new { code = "AlreadyClaimed" }),
             CusDecActionStatus.NotClaimed       => Conflict(new { code = "NotClaimed" }),
+            CusDecActionStatus.NotClaimant      => Conflict(new { code = "NotClaimant" }),
+            CusDecActionStatus.NotReadyToComplete => Conflict(new { code = "NotReadyToComplete" }),
             _ => StatusCode(500),
         };
     }

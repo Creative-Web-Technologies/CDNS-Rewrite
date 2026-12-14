@@ -222,17 +222,16 @@ public sealed class CusDecService : ICusDecService
         // ── 4. Batch-load statuses for the page rows only ─────────────────────
         var pageIds = pageRows.ConvertAll(r => r.CusDecId);
 
-        // IsExited: one EXISTS query per status table, in-progress rows only.
-        List<long> inProgressIds = tab == "tracking"
-            ? pageRows.Where(r => r.ClaimedById != null).Select(r => r.CusDecId).ToList()
-            : [];
-        var exitedIds = await LoadExitedIdsAsync(inProgressIds, ct);
+        // Completion rule (lookup-driven): IsExited, CanComplete and CanReopen.
+        var rules = await CusDecCompletionRuleLoader.LoadRulesAsync(_db, ct);
+        var ruleMatches = await CusDecCompletionRuleLoader.EvaluateAsync(
+            _db, rules, pageRows.Select(r => (r.CusDecId, r.Office)), ct);
 
         var resolver = await AsycudaStatusResolver.LoadAsync(_db, ct);
         var statusMap = await LoadStatusMapAsync(pageIds, resolver.DefaultHiddenAsycudaCodes, ct);
 
         // ── 5. Build DTOs ──────────────────────────────────────────────────────
-        var dtos = await BuildDtosAsync(pageRows, tab, statusMap, resolver, exitedIds, ct);
+        var dtos = await BuildDtosAsync(pageRows, tab, statusMap, resolver, ruleMatches, ct);
 
         var blocked = IsAcknowledgementOnly(sub.SubscriptionActionTypeEnum);
         return CusDecAccess<CusDecListResponse>.Ok(
@@ -324,9 +323,16 @@ public sealed class CusDecService : ICusDecService
 
         if (disclaimedBy is not null) return CusDecActionResponse.Of(CusDecActionStatus.AlreadyDisclaimed);
         if (claimedBy is null)        return CusDecActionResponse.Of(CusDecActionStatus.NotClaimed);
+        if (claimedBy != _currentUser.MemberId) return CusDecActionResponse.Of(CusDecActionStatus.NotClaimant);
 
         if (completedAt is null) // idempotent
         {
+            // Completion guard: a status history row must match the lookup (both tables).
+            var completeRules = await CusDecCompletionRuleLoader.LoadRulesAsync(_db, ct);
+            var completeMatch = (await CusDecCompletionRuleLoader.EvaluateAsync(
+                _db, completeRules, [(cusDecId, cusDec.OfficeCode)], ct))[cusDecId];
+            if (completeMatch is null) return CusDecActionResponse.Of(CusDecActionStatus.NotReadyToComplete);
+
             var now = _clock.Now().UtcDateTime;
             var me = _currentUser.MemberId;
             if (isDeclarant) { cusDec.DeclarantCompletedById = me; cusDec.DeclarantCompletedDateTime = now; }
@@ -352,6 +358,11 @@ public sealed class CusDecService : ICusDecService
             return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
 
         var completedAt = isDeclarant ? cusDec.DeclarantCompletedDateTime : cusDec.ConsigneeCompletedDateTime;
+        // Only the claimant may reopen (also refused when nobody has claimed it).
+        var reopenClaimedBy = isDeclarant ? cusDec.DeclarantClaimedById : cusDec.ConsigneeClaimedById;
+        if (reopenClaimedBy != _currentUser.MemberId)
+            return CusDecActionResponse.Of(CusDecActionStatus.NotClaimant);
+
         if (completedAt is not null) // no-op if not completed
         {
             if (isDeclarant) { cusDec.DeclarantCompletedById = null; cusDec.DeclarantCompletedDateTime = null; }
@@ -401,10 +412,10 @@ public sealed class CusDecService : ICusDecService
         var statusMap = await LoadStatusMapAsync([cusDecId], resolver.DefaultHiddenAsycudaCodes, ct);
         var (currentStatus, lastUpdate) = ComputeStatus(pageRow, statusMap, resolver);
 
-        var exitedIds = tab == "tracking" && claimedById is not null
-            ? await LoadExitedIdsAsync([cusDecId], ct)
-            : new HashSet<long>();
-        var isExited = exitedIds.Contains(cusDecId);
+        var detailRules = await CusDecCompletionRuleLoader.LoadRulesAsync(_db, ct);
+        var detailMatch = (await CusDecCompletionRuleLoader.EvaluateAsync(
+            _db, detailRules, [(cusDecId, cusDec.OfficeCode)], ct))[cusDecId];
+        var isExited = tab == "tracking" && claimedById is not null && detailMatch is { CountsAsExit: true };
 
         // Items — cap at 1 000, flag if more exist
         var rawItems = await _db.CusDecItems
@@ -559,10 +570,15 @@ public sealed class CusDecService : ICusDecService
         var statusRows = merged.Select(r => new StatusRow(cusDecId, r.Status, r.At));
         var (currentStatus, lastUpdate) = ResolveCurrentStatus(statusRows, office, resolver);
 
-        var exitedIds = state == "inprogress"
-            ? await LoadExitedIdsAsync([cusDecId], ct)
-            : new HashSet<long>();
-        var isExited = exitedIds.Contains(cusDecId);
+        // Completion rule: exited (newest match counts as exit) and canComplete (any
+        // match, claimant only). Both only while the declaration is in progress.
+        var timelineRules = await CusDecCompletionRuleLoader.LoadRulesAsync(_db, ct);
+        var timelineMatch = (await CusDecCompletionRuleLoader.EvaluateAsync(
+            _db, timelineRules, [(cusDecId, office)], ct))[cusDecId];
+        var isExited = state == "inprogress" && timelineMatch is { CountsAsExit: true };
+        var canComplete = state == "inprogress"
+            && claimedById == _currentUser.MemberId
+            && timelineMatch is not null;
 
         return CusDecAccess<CusDecTimelineDto>.Ok(new CusDecTimelineDto(
             visible,
@@ -570,7 +586,8 @@ public sealed class CusDecService : ICusDecService
             currentStatus,
             ToDto(lastUpdate),
             isExited,
-            state));
+            state,
+            canComplete));
     }
 
     // ── Endpoint 8: office codes ──────────────────────────────────────────────
@@ -745,37 +762,8 @@ public sealed class CusDecService : ICusDecService
             .ToDictionary(g => g.Key, g => g.ToList());
     }
 
-    // ── IsExited batch check (in-progress rows on current page only) ──────────
-
-    // Raw ASYCUDA status strings that signal exit — compared against s.Status directly,
-    // not against the CDNS-mapped label, and regardless of a row's IsShow flag.
-    private static readonly string[] ExitRawStatuses =
-        [DashboardCalculator.ExitedStatus, DashboardCalculator.CancelledStatus];
-
-    private async Task<HashSet<long>> LoadExitedIdsAsync(
-        List<long> inProgressIds, CancellationToken ct)
-    {
-        if (inProgressIds.Count == 0) return [];
-
-        var fromNormal = await _db.CusDecStatuses
-            .Where(s => s.CusDecId != null
-                     && inProgressIds.Contains(s.CusDecId!.Value)
-                     && s.Status != null
-                     && ExitRawStatuses.Contains(s.Status))
-            .Select(s => s.CusDecId!.Value)
-            .Distinct()
-            .ToListAsync(ct);
-
-        var fromInspect = await _db.CusDecInspectStatuses
-            .Where(s => s.CusDecId != null
-                     && inProgressIds.Contains(s.CusDecId!.Value)
-                     && ExitRawStatuses.Contains(s.Status))
-            .Select(s => s.CusDecId!.Value)
-            .Distinct()
-            .ToListAsync(ct);
-
-        return [..fromNormal, ..fromInspect];
-    }
+    // Exit and completion are decided by the completion-rule lookup
+    // (CusDecCompletionRuleLoader), not by status text here.
 
     // Shared helper: pick the newest non-hidden row from a pre-merged list.
     // Used by both the list page (via ComputeStatus) and the detail/timeline endpoints.
@@ -825,10 +813,10 @@ public sealed class CusDecService : ICusDecService
 
         // Determine tab from column state (the row may have changed since the last list load)
         var tab = DeriveTab(row);
-        HashSet<long> exitedIds = tab == "tracking" && row.ClaimedById != null
-            ? await LoadExitedIdsAsync([row.CusDecId], ct)
-            : [];
-        var dtos = await BuildDtosAsync([row], tab, statusMap, resolver, exitedIds, ct);
+        var singleRules = await CusDecCompletionRuleLoader.LoadRulesAsync(_db, ct);
+        var singleMatches = await CusDecCompletionRuleLoader.EvaluateAsync(
+            _db, singleRules, [(row.CusDecId, row.Office)], ct);
+        var dtos = await BuildDtosAsync([row], tab, statusMap, resolver, singleMatches, ct);
         return dtos[0];
     }
 
@@ -836,7 +824,7 @@ public sealed class CusDecService : ICusDecService
         List<PageRow> rows, string tab,
         Dictionary<long, List<StatusRow>> statusMap,
         AsycudaStatusResolver resolver,
-        HashSet<long> exitedIds,
+        Dictionary<long, CompletionRuleMatch?> ruleMatches,
         CancellationToken ct)
     {
         var memberIds = rows
@@ -883,7 +871,15 @@ public sealed class CusDecService : ICusDecService
                 row.DisclaimedById is { } did ? names.GetValueOrDefault(did) : null,
                 ToDto(row.CompletedAt),
                 row.CompletedById is { } pid ? names.GetValueOrDefault(pid) : null,
-                rowTab == "tracking" && rowState == "inprogress" && exitedIds.Contains(row.CusDecId));
+                // IsExited: newest completion-rule match counts as exit (in progress only).
+                rowTab == "tracking" && rowState == "inprogress"
+                    && ruleMatches.GetValueOrDefault(row.CusDecId) is { CountsAsExit: true },
+                // CanComplete: any rule match, and only the claimant may complete.
+                rowTab == "tracking" && rowState == "inprogress"
+                    && row.ClaimedById == _currentUser.MemberId
+                    && ruleMatches.GetValueOrDefault(row.CusDecId) is not null,
+                // CanReopen: only the claimant may reopen.
+                rowTab == "completed" && row.ClaimedById == _currentUser.MemberId);
         }).ToList();
     }
 

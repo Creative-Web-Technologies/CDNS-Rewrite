@@ -30,6 +30,8 @@ const CUSDEC_MESSAGES = {
   AlreadyDisclaimed: 'A colleague already disclaimed this declaration.',
   AlreadyClaimed:    'A colleague already acknowledged this declaration.',
   NotClaimed:        'This declaration has not been acknowledged yet.',
+  NotClaimant:       'Only the member who acknowledged this declaration can complete or reopen it.',
+  NotReadyToComplete: 'This declaration has not reached a status that allows completion yet.',
 };
 
 export function cusDecErrorMessage(code) {

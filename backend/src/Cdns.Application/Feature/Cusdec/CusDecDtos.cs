@@ -70,7 +70,9 @@ public sealed record CusDecListItemDto(
     string? DisclaimedByName,
     DateTimeOffset? CompletedAt,
     string? CompletedByName,
-    bool IsExited);
+    bool IsExited,
+    bool CanComplete,   // in progress, claimed by the caller, and a completion-rule match exists
+    bool CanReopen);    // completed, and the caller is the claimant
 
 /// <summary>Paged list response plus the OnlyForAcknowledgement container flag.</summary>
 public sealed record CusDecListResponse(
@@ -165,7 +167,8 @@ public sealed record CusDecTimelineDto(
     string? CurrentStatus,
     DateTimeOffset? LastUpdate,
     bool IsExited,
-    string State);  // "inprogress" | "completed"
+    string State,   // "inprogress" | "completed"
+    bool CanComplete);
 
 // ── Access wrapper ───────────────────────────────────────────────────────────
 
@@ -195,6 +198,8 @@ public enum CusDecActionStatus
     AlreadyDisclaimed,  // acknowledge rejected: already disclaimed → 409
     AlreadyClaimed,     // disclaim rejected: already claimed → 409
     NotClaimed,         // complete rejected: not yet acknowledged → 409
+    NotClaimant,        // complete/reopen rejected: caller is not the claimant → 409
+    NotReadyToComplete, // complete rejected: no completion-rule match → 409
 }
 
 /// <summary>

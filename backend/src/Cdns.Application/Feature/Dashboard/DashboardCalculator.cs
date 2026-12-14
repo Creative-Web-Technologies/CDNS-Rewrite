@@ -32,8 +32,11 @@ public static class DashboardCalculator
         return latest?.CdnsStatus;
     }
 
-    public static bool IsExited(CusDecView cusDec) =>
-        string.Equals(CurrentStatus(cusDec), ExitedStatus, StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// Exited = the newest completion-rule match counts as an exit. Read from the
+    /// rule lookup, not from the displayed status label.
+    /// </summary>
+    public static bool IsExited(CusDecView cusDec) => cusDec.LatestRule is { CountsAsExit: true };
 
     public static bool IsCancelled(CusDecView cusDec) =>
         string.Equals(CurrentStatus(cusDec), CancelledStatus, StringComparison.OrdinalIgnoreCase);
@@ -157,10 +160,14 @@ public static class DashboardCalculator
 
     // The exit moment is the current (latest) event's timestamp, since a
     // declaration is only "exited" when its current status is the exit status.
-    private static DateTime? ExitMoment(CusDecView cusDec) => cusDec.Events
-        .OrderBy(e => e.Sequence ?? int.MinValue)
-        .ThenBy(e => e.At ?? DateTime.MinValue)
-        .LastOrDefault()?.At;
+    private static DateTime? ExitMoment(CusDecView cusDec)
+    {
+        if (cusDec.LatestRule is { CountsAsExit: true, At: { } ruleAt }) return ruleAt;
+        return cusDec.Events
+            .OrderBy(e => e.Sequence ?? int.MinValue)
+            .ThenBy(e => e.At ?? DateTime.MinValue)
+            .LastOrDefault()?.At;
+    }
 
     private static DateTime? FirstMoment(CusDecView cusDec) => cusDec.Events
         .Where(e => e.At is not null)

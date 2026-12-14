@@ -343,9 +343,10 @@ public class CusDecServiceTests
     }
 
     [Fact]
-    public async Task IsExited_CancelledCountsAsExit()
+    public async Task IsExited_CancelledIsNotExit()
     {
-        var h = NewHarness(nameof(IsExited_CancelledCountsAsExit), new FakeCurrentUser(MemberOwner));
+        // "Cancelled" matches a rule (CanComplete) but counts_as_exit = false.
+        var h = NewHarness(nameof(IsExited_CancelledIsNotExit), new FakeCurrentUser(MemberOwner));
         await using var _ = h.Db;
 
         AddCusDec(h.Db, 1, declarantClaimedBy: MemberOwner);
@@ -353,7 +354,9 @@ public class CusDecServiceTests
         await h.Db.SaveChangesAsync();
 
         var list = (await h.Service.GetCusDecsAsync(SubId, Query(tab: "tracking", state: "inprogress"))).Value!;
-        Assert.True(Assert.Single(list.Items).IsExited);
+        var item = Assert.Single(list.Items);
+        Assert.False(item.IsExited);
+        Assert.True(item.CanComplete);
     }
 
     [Fact]
@@ -467,6 +470,7 @@ public class CusDecServiceTests
 
         AddCusDec(h.Db, 1, consigneeCompanyId: CompanyId, declarantCompanyId: 999,
             consigneeClaimedBy: MemberOwner);
+        AddStatus(h.Db, 1, "700", StatusBase); // completion rule match (exit)
         await h.Db.SaveChangesAsync();
 
         var r = await h.Service.CompleteAsync(SubId, 1);
@@ -673,6 +677,7 @@ public class CusDecServiceTests
         var h = NewHarness(nameof(Complete_SetsColumnAndReturnsCompletedTab), new FakeCurrentUser(MemberOwner));
         await using var _ = h.Db;
         AddCusDec(h.Db, 1, declarantClaimedBy: MemberOwner);
+        AddStatus(h.Db, 1, "700", StatusBase); // completion rule match (exit)
         await h.Db.SaveChangesAsync();
 
         var r = await h.Service.CompleteAsync(SubId, 1);
@@ -762,18 +767,16 @@ public class CusDecServiceTests
     }
 
     [Fact]
-    public async Task Reopen_IsNoopWhenNew()
+    public async Task Reopen_RefusedForNonClaimant_NewRow()
     {
-        // Reopening an unclaimed (New) declaration is a no-op — CompletedDateTime is
-        // null, so nothing is cleared and the row stays New.
-        var h = NewHarness(nameof(Reopen_IsNoopWhenNew), new FakeCurrentUser(MemberOwner));
+        // Only the claimant may reopen. An unclaimed (New) row is refused and unchanged.
+        var h = NewHarness(nameof(Reopen_RefusedForNonClaimant_NewRow), new FakeCurrentUser(MemberOwner));
         await using var _ = h.Db;
         AddCusDec(h.Db, 1); // unclaimed, New
         await h.Db.SaveChangesAsync();
 
         var r = await h.Service.ReopenAsync(SubId, 1);
-        Assert.Equal(CusDecActionStatus.Ok, r.Status);
-        Assert.Equal("new", r.Item!.State);
+        Assert.Equal(CusDecActionStatus.NotClaimant, r.Status);
         Assert.Null((await h.Db.CusDecs.FindAsync(1L))!.DeclarantCompletedById);
     }
 

@@ -862,17 +862,17 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("description");
 
-                    b.Property<bool>("IsDeleted")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false)
-                        .HasColumnName("is_deleted");
-
                     b.Property<bool>("IsDefault")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)
                         .HasColumnName("is_default");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_deleted");
 
                     b.Property<int>("NoOfActiveDuration")
                         .HasColumnType("integer")
@@ -1337,6 +1337,73 @@ namespace Cdns.Infrastructure.Migrations
                         .HasFilter("declarant_claimed_by_id IS NULL AND declarant_disclaimed_by_id IS NULL");
 
                     b.ToTable("cus_decs", (string)null);
+                });
+
+            modelBuilder.Entity("Cdns.Domain.Entities.CusdecTables.CusDecCompletionRule", b =>
+                {
+                    b.Property<int>("CompletionRuleId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("completion_rule_id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("CompletionRuleId"));
+
+                    b.Property<bool>("CountsAsExit")
+                        .HasColumnType("boolean")
+                        .HasColumnName("counts_as_exit");
+
+                    b.Property<string>("OfficeCode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("")
+                        .HasColumnName("office_code");
+
+                    b.Property<string>("StatusValue")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("status_value");
+
+                    b.HasKey("CompletionRuleId")
+                        .HasName("pk_cus_dec_completion_rules");
+
+                    b.HasIndex("StatusValue", "OfficeCode")
+                        .IsUnique()
+                        .HasDatabaseName("ix_cus_dec_completion_rules_status_value_office_code");
+
+                    b.ToTable("cus_dec_completion_rules", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            CompletionRuleId = -1,
+                            CountsAsExit = true,
+                            OfficeCode = "",
+                            StatusValue = "700"
+                        },
+                        new
+                        {
+                            CompletionRuleId = -2,
+                            CountsAsExit = true,
+                            OfficeCode = "",
+                            StatusValue = "Totally exited"
+                        },
+                        new
+                        {
+                            CompletionRuleId = -3,
+                            CountsAsExit = false,
+                            OfficeCode = "",
+                            StatusValue = "900"
+                        },
+                        new
+                        {
+                            CompletionRuleId = -4,
+                            CountsAsExit = false,
+                            OfficeCode = "",
+                            StatusValue = "Cancelled"
+                        });
                 });
 
             modelBuilder.Entity("Cdns.Domain.Entities.CusdecTables.CusDecContainer", b =>

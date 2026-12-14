@@ -239,17 +239,19 @@ function RowActions({
         >
           Tracking
         </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={anyBusy}
-          onClick={() => onReopen(cusDecId)}
-          aria-busy={isBusy}
-        >
-          {isBusy
-            ? <><Loader2 size={14} className="cd-spin" aria-hidden="true" /> Reopening…</>
-            : 'Reopen'}
-        </Button>
+        {item.canReopen && (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={anyBusy}
+            onClick={() => onReopen(cusDecId)}
+            aria-busy={isBusy}
+          >
+            {isBusy
+              ? <><Loader2 size={14} className="cd-spin" aria-hidden="true" /> Reopening…</>
+              : 'Reopen'}
+          </Button>
+        )}
       </div>
     );
   }

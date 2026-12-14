@@ -1,7 +1,9 @@
 using Cdns.Application.Feature.Dashboard;
 using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Persistence;
+using Cdns.Application.Feature.Cusdec;
 using Cdns.Infrastructure.Services;
+using Cdns.Infrastructure.Services.Cusdec;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cdns.Infrastructure.Services.Dashboard;
@@ -56,17 +58,29 @@ internal static class DashboardSupport
                     .Where(s => s.CusDecId == c.CusDecId)
                     .Select(s => new { s.Status, s.StatusDateTime, s.CusDecStatusNumber })
                     .ToList(),
+                InspectStatuses = db.CusDecInspectStatuses
+                    .Where(s => s.CusDecId == c.CusDecId)
+                    .Select(s => new { s.Status, s.StatusDateTime })
+                    .ToList(),
             })
             .ToListAsync(ct);
 
         var resolver = await AsycudaStatusResolver.LoadAsync(db, ct);
+        var rules = await CusDecCompletionRuleLoader.LoadRulesAsync(db, ct);
 
+        // "Exited" is decided by the completion-rule lookup (newest match, both
+        // status tables, hidden rows included). The status labels above are only
+        // used for the current-status logic, which is unchanged.
         return rows.Select(c => new CusDecView(
             c.RegistrationDate,
             c.Statuses
                 .Select(s => new StatusEvent(
                     resolver.ToCdns(s.Status, c.OfficeCode), s.StatusDateTime, s.CusDecStatusNumber))
-                .ToList()))
+                .ToList(),
+            rules.Evaluate(
+                c.Statuses.Select(s => (s.Status, s.StatusDateTime))
+                    .Concat(c.InspectStatuses.Select(s => (s.Status, s.StatusDateTime))),
+                c.OfficeCode)))
             .ToList();
     }
 

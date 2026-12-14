@@ -7,7 +7,6 @@ import { motion, useReducedMotion } from 'motion/react';
 import Modal from '../../components/ui/Modal';
 import { Button, Pill } from '../../components/ui';
 import { formatDate, formatDatetime, formatDatetimeCompact } from './formatHelpers';
-import { COMPLETE_REQUIRES_EXIT } from './features';
 import { getCusDecDetail, getCusDecTimeline } from './cusdecApi';
 
 const MODAL_TABS = [
@@ -168,13 +167,13 @@ export default function CusDecModal({
 
   const isBusy = busyId === displayed?.cusDecId;
 
-  // Complete button: use timeline's isExited/state, not the list row
+  // Complete button: the server decides (completion-rule match and the caller is the
+  // claimant). The timeline response carries canComplete; the list row is not used.
   const timelineData = timelineState.status === 'success' ? timelineState.data : null;
   const showCompleteBtn =
     activeTab === 'tracking' &&
-    timelineData?.isExited === true &&
-    timelineData?.state === 'inprogress' &&
-    (!COMPLETE_REQUIRES_EXIT || timelineData?.isExited);
+    timelineData?.canComplete === true &&
+    timelineData?.state === 'inprogress';
 
   let footer;
   if (showCompleteBtn) {

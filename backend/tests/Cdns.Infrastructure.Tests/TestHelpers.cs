@@ -20,7 +20,23 @@ internal static class TestHelpers
             .UseInMemoryDatabase(name)
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
             .Options;
-        return new CdnsDbContext(options);
+        var db = new CdnsDbContext(options);
+        SeedCompletionRules(db);
+        return db;
+    }
+
+    /// <summary>
+    /// The four rows the migration inserts. Test-only; the seed classes are not touched.
+    /// </summary>
+    public static void SeedCompletionRules(CdnsDbContext db)
+    {
+        if (db.CusDecCompletionRules.Any()) return;
+        db.CusDecCompletionRules.AddRange(
+            new Cdns.Domain.Entities.CusdecTables.CusDecCompletionRule { StatusValue = "700", OfficeCode = "", CountsAsExit = true },
+            new Cdns.Domain.Entities.CusdecTables.CusDecCompletionRule { StatusValue = "Totally exited", OfficeCode = "", CountsAsExit = true },
+            new Cdns.Domain.Entities.CusdecTables.CusDecCompletionRule { StatusValue = "900", OfficeCode = "", CountsAsExit = false },
+            new Cdns.Domain.Entities.CusdecTables.CusDecCompletionRule { StatusValue = "Cancelled", OfficeCode = "", CountsAsExit = false });
+        db.SaveChanges();
     }
 
     /// <summary>A real SubscriptionAccessService over the given context.</summary>
