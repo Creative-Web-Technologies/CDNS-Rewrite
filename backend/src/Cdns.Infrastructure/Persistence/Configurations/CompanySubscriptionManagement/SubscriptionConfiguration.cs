@@ -48,6 +48,6 @@ public class SubscriptionConfiguration : IEntityTypeConfiguration<Subscription>
 
         builder.HasIndex(x => x.IsDefault)
                .IsUnique()
-               .HasFilter("\"is_default\" = true AND \"is_deleted\" = false");
+               .HasFilter("[is_default] = 1 AND [is_deleted] = 0");
     }
 }

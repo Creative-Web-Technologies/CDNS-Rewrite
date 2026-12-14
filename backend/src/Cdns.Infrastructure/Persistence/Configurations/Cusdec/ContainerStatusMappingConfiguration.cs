@@ -22,11 +22,11 @@ public class ContainerStatusMappingConfiguration : IEntityTypeConfiguration<Cont
 
         builder.Property(x => x.AsycudaStatusKey)
             .HasColumnName("asycuda_status_key")
-            .HasComputedColumnSql("lower(btrim(asycuda_status))", stored: true);
+            .HasComputedColumnSql("lower(trim(asycuda_status))", stored: true);
 
         builder.Property(x => x.AsycudaDescriptionKey)
             .HasColumnName("asycuda_description_key")
-            .HasComputedColumnSql("lower(btrim(asycuda_description))", stored: true);
+            .HasComputedColumnSql("lower(trim(asycuda_description))", stored: true);
 
         builder.HasIndex(x => new { x.AsycudaStatusKey, x.AsycudaDescriptionKey }).IsUnique();
     }
