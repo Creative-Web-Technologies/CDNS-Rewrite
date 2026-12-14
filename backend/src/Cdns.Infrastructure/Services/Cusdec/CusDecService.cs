@@ -5,6 +5,7 @@ using Cdns.Application.Interfaces;
 using Cdns.Domain.Entities.Company;
 using Cdns.Domain.Entities.CompanySubscriptionManagement;
 using Cdns.Domain.Entities.CusdecTables;
+using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -127,26 +128,6 @@ public sealed class CusDecService : ICusDecService
         // ── 1. Build SQL query (tab + state + search + office + date range) ────
         var q = BuildTabQuery(SideScoped(sub), isDeclarant, tab, state);
 
-        // OnlyMine: filter to declarations claimed/disclaimed by the signed-in member.
-        // The column compared is the same one written by AcknowledgeAsync (ClaimedById)
-        // and DisclaimAsync (DisclaimedById). Ignored on views where the toggle is hidden.
-        if (query.OnlyMine)
-        {
-            var me = _currentUser.MemberId;
-            if (tab == "disclaimed")
-            {
-                q = isDeclarant
-                    ? q.Where(c => c.DeclarantDisclaimedById == me)
-                    : q.Where(c => c.ConsigneeDisclaimedById == me);
-            }
-            else if (tab == "tracking" && state == "inprogress")
-            {
-                q = isDeclarant
-                    ? q.Where(c => c.DeclarantClaimedById == me)
-                    : q.Where(c => c.ConsigneeClaimedById == me);
-            }
-        }
-
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var s = query.Search.Trim().ToLower();
@@ -248,7 +229,7 @@ public sealed class CusDecService : ICusDecService
         var sub = access.Value!;
         var isDeclarant = IsDeclarant(sub);
 
-        var cusDec = await _db.CusDecs.FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
+        var cusDec = await ActionScoped(sub).FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
         if (cusDec is null || !BelongsToSubscription(cusDec, sub, isDeclarant))
             return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
 
@@ -279,7 +260,7 @@ public sealed class CusDecService : ICusDecService
         var sub = access.Value!;
         var isDeclarant = IsDeclarant(sub);
 
-        var cusDec = await _db.CusDecs.FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
+        var cusDec = await ActionScoped(sub).FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
         if (cusDec is null || !BelongsToSubscription(cusDec, sub, isDeclarant))
             return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
 
@@ -313,7 +294,7 @@ public sealed class CusDecService : ICusDecService
         var sub = access.Value!;
         var isDeclarant = IsDeclarant(sub);
 
-        var cusDec = await _db.CusDecs.FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
+        var cusDec = await ActionScoped(sub).FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
         if (cusDec is null || !BelongsToSubscription(cusDec, sub, isDeclarant))
             return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
 
@@ -353,7 +334,7 @@ public sealed class CusDecService : ICusDecService
         var sub = access.Value!;
         var isDeclarant = IsDeclarant(sub);
 
-        var cusDec = await _db.CusDecs.FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
+        var cusDec = await ActionScoped(sub).FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
         if (cusDec is null || !BelongsToSubscription(cusDec, sub, isDeclarant))
             return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
 
@@ -620,6 +601,10 @@ public sealed class CusDecService : ICusDecService
     private IQueryable<CusDec> SideScoped(MemberSubscription sub) =>
         _scope.CusDecsScopedTo(sub);
 
+    // Action endpoints (acknowledge, disclaim, complete, reopen) and their response item.
+    private IQueryable<CusDec> ActionScoped(MemberSubscription sub) =>
+        _scope.CusDecsForActionScopedTo(sub);
+
     private static IQueryable<CusDec> BuildTabQuery(
         IQueryable<CusDec> q, bool isDeclarant, string tab, string state)
     {
@@ -792,7 +777,7 @@ public sealed class CusDecService : ICusDecService
         MemberSubscription sub, long cusDecId, CancellationToken ct)
     {
         var isDeclarant = IsDeclarant(sub);
-        var row = await SideScoped(sub)
+        var row = await ActionScoped(sub)
             .Where(c => c.CusDecId == cusDecId)
             .Select(c => new PageRow(
                 c.CusDecId, c.CusDecNumber, c.CusDecDate, c.RegistrationDate, c.OfficeCode,
@@ -845,6 +830,13 @@ public sealed class CusDecService : ICusDecService
                 names[m.MemberId] = NameOf(m.FirstName, m.LastName);
         }
 
+        // A Member sees a name only for their own actions. Colleague names are withheld so a
+        // response (e.g. acknowledge on a colleague's claim) does not reveal who acted.
+        var viewerId = _currentUser.MemberId;
+        var isMemberView = _currentUser.MemberType == MemberType.Member;
+        string? NameFor(long? actorId) =>
+            actorId is { } id && (!isMemberView || id == viewerId) ? names.GetValueOrDefault(id) : null;
+
         return rows.Select(row =>
         {
             var (currentStatus, lastUpdate) = ComputeStatus(row, statusMap, resolver);
@@ -866,11 +858,11 @@ public sealed class CusDecService : ICusDecService
                 rowTab,
                 rowState,
                 ToDto(row.ClaimedAt),
-                row.ClaimedById is { } cid ? names.GetValueOrDefault(cid) : null,
+                NameFor(row.ClaimedById),
                 ToDto(row.DisclaimedAt),
-                row.DisclaimedById is { } did ? names.GetValueOrDefault(did) : null,
+                NameFor(row.DisclaimedById),
                 ToDto(row.CompletedAt),
-                row.CompletedById is { } pid ? names.GetValueOrDefault(pid) : null,
+                NameFor(row.CompletedById),
                 // IsExited: newest completion-rule match counts as exit (in progress only).
                 rowTab == "tracking" && rowState == "inprogress"
                     && ruleMatches.GetValueOrDefault(row.CusDecId) is { CountsAsExit: true },

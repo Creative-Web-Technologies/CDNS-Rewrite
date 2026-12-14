@@ -132,7 +132,7 @@ public class CusDecCompletionRuleTests
     }
 
     private static CusDecListQuery TrackingQuery() =>
-        new("tracking", "inprogress", null, null, null, null, null, 1, 10, null, null, null, false);
+        new("tracking", "inprogress", null, null, null, null, null, 1, 10, null, null, null);
 
     // ── List flags ───────────────────────────────────────────────────────────
 
@@ -359,11 +359,12 @@ public class CusDecCompletionRuleTests
         await h.Db.SaveChangesAsync();
 
         var completed = new CusDecListQuery("completed", "all", null, null, null, null, null, 1, 10,
-            null, null, null, false);
+            null, null, null);
         var items = (await h.Service.GetCusDecsAsync(SubId, completed)).Value!.Items
             .ToDictionary(i => i.CusDecId);
         Assert.True(items[1].CanReopen);
-        Assert.False(items[2].CanReopen);
+        // A colleague's completed row is hidden from a Member (see CusDecMemberVisibilityTests).
+        Assert.False(items.ContainsKey(2));
     }
 
     // ── Timeline flags ───────────────────────────────────────────────────────
@@ -385,9 +386,9 @@ public class CusDecCompletionRuleTests
         Assert.True(mine.IsExited);
         Assert.True(mine.CanComplete);
 
-        var others = (await h.Service.GetCusDecTimelineAsync(SubId, 2)).Value!;
-        Assert.True(others.IsExited);
-        Assert.False(others.CanComplete);
+        // A colleague's claim has no timeline for a Member (404), so no completion flags.
+        var others = await h.Service.GetCusDecTimelineAsync(SubId, 2);
+        Assert.Equal(SubscriptionAccessCode.NotFound, others.Code);
 
         var noMatch = (await h.Service.GetCusDecTimelineAsync(SubId, 3)).Value!;
         Assert.False(noMatch.IsExited);

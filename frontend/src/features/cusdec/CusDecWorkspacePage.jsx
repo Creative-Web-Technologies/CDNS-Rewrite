@@ -89,7 +89,6 @@ export default function CusDecWorkspacePage({ portal }) {
 
   const [trackingState, setTrackingState] = useState('all');
   const [filters, setFilters] = useState(INITIAL_FILTERS);
-  const [onlyMine, setOnlyMine] = useState(false);
 
   const debouncedSearch = useDebounce(filters.search, 300);
   const debouncedCusDecNumber = useDebounce(filters.cusDecNumber, 300);
@@ -200,7 +199,6 @@ export default function CusDecWorkspacePage({ portal }) {
     if (isSubIdChange) {
       setTrackingState('all');
       setFilters(INITIAL_FILTERS);
-      setOnlyMine(false);
       setSearchParamsRef.current({ tab: 'tracking', page: '1' }, { replace: true });
     }
 
@@ -229,16 +227,6 @@ export default function CusDecWorkspacePage({ portal }) {
     return () => { alive = false; };
   }, [subId]);
 
-  // The toggle is shown only on member portal, inprogress sub-tab or disclaimed tab.
-  const showMineToggle =
-    portal === 'member' &&
-    ((tab === 'tracking' && trackingState === 'inprogress') || tab === 'disclaimed');
-
-  function handleMineChange(value) {
-    setOnlyMine(value);
-    setPage(1);
-  }
-
   const {
     items, setItems, itemsSubId, totalCount,
     loading: listLoading, error: listError, refetch: refetchList,
@@ -250,7 +238,6 @@ export default function CusDecWorkspacePage({ portal }) {
     page,
     pageSize: PAGE_SIZE,
     subscriptionType: strip?.subscriptionType,
-    onlyMine,
   });
 
   useEffect(() => {
@@ -304,7 +291,6 @@ export default function CusDecWorkspacePage({ portal }) {
   function handleTabChange(newTab) {
     setFilters(INITIAL_FILTERS);
     setTrackingState('all');
-    setOnlyMine(false);
     setSearchParams({ tab: newTab, page: '1' });
   }
 
@@ -329,7 +315,6 @@ export default function CusDecWorkspacePage({ portal }) {
   function handleClearFilters() {
     setFilters(INITIAL_FILTERS);
     setTrackingState('all');
-    setOnlyMine(false);
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.set('page', '1');
@@ -484,7 +469,7 @@ export default function CusDecWorkspacePage({ portal }) {
   if (!subId) return null;
 
   const counts = strip?.counts;
-  const hasFilters = onlyMine || Object.entries(appliedFilters).some(([k, v]) => k !== 'sort' ? v : v !== 'newest');
+  const hasFilters = Object.entries(appliedFilters).some(([k, v]) => k !== 'sort' ? v : v !== 'newest');
 
   // True only when the loaded list items belong to the same subscription the
   // strip belongs to. During a subscription switch the strip can resolve before
@@ -607,9 +592,6 @@ export default function CusDecWorkspacePage({ portal }) {
                 filters={filters}
                 onChange={handleFilterChange}
                 onClear={handleClearFilters}
-                showMineToggle={showMineToggle}
-                onlyMine={onlyMine}
-                onMineChange={handleMineChange}
               />
 
               {/* Sub-bar */}
@@ -629,7 +611,7 @@ export default function CusDecWorkspacePage({ portal }) {
                             type="button"
                             className={`cd-state-btn${isActive ? ' cd-state-btn--active' : ''}`}
                             aria-pressed={isActive}
-                            onClick={() => { setTrackingState(key); setOnlyMine(false); setPage(1); }}
+                            onClick={() => { setTrackingState(key); setPage(1); }}
                           >
                             {isActive && !shouldReduce && (
                               <motion.span
