@@ -415,6 +415,7 @@ public class CusDecCompletionRuleTests
         Assert.Equal(1, summary.Clearances.TotalExited);
         Assert.Equal(1, summary.CusDecs.Exited);
         Assert.Equal(1, summary.CusDecs.Cancelled);
-        Assert.Equal(1, summary.MonthlyCompleted.Single(m => m.Month == 6).Count);
+        // An exit alone no longer counts; the member must complete it.
+        Assert.Equal(0, summary.MonthlyCompleted.Single(m => m.Month == 6).Count);
     }
 }

@@ -30,7 +30,7 @@ export default function PerformanceAnnually({ data, loading }) {
         >
           <div className="dash-figure__chart">
             <ResponsiveContainer width="100%" height={180}>
-              <BarChart data={chartData} margin={{ top: 4, right: 4, bottom: 0, left: -24 }}>
+              <BarChart data={chartData} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
                 <XAxis
                   dataKey="label"
                   interval={0}

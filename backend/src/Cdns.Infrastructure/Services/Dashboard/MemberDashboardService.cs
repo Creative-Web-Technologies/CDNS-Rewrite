@@ -76,7 +76,7 @@ public sealed class MemberDashboardService : IMemberDashboardService
                 requestStatuses, subs, today),
             CusDecs: DashboardCalculator.CountCusDecs(visible),
             DeclarationStatus: declarationStatus,
-            MonthlyCompleted: DashboardCalculator.MonthlyCompleted(visible, nowColombo.Year),
+            MonthlyCompleted: await MemberCompletionQuery.MonthlyAsync(_db, memberId, nowColombo.Year, ct),
             Weekly: weekly,
             WeeklyAverage: DashboardCalculator.WeeklyAverage(weekly),
             Clearances: DashboardCalculator.Clearances(visible),
