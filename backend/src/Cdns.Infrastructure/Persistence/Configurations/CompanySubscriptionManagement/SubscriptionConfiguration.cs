@@ -44,7 +44,7 @@ public class SubscriptionConfiguration : IEntityTypeConfiguration<Subscription>
                .HasDefaultValue(0);
 
         builder.Property(x => x.CreatedDateTime)
-               .HasDefaultValueSql("now()");
+               .HasDefaultValueSql("SYSUTCDATETIME()");
 
         builder.HasIndex(x => x.IsDefault)
                .IsUnique()

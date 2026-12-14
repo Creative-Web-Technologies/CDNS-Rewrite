@@ -14,7 +14,7 @@ public class UserConfigurations : IEntityTypeConfiguration<User>
         builder.Property(x => x.UserName).HasMaxLength(200).IsRequired();
         builder.Property(x => x.Password).HasMaxLength(500);
         builder.Property(x => x.PasswordSalt).HasMaxLength(500);
-        builder.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+        builder.Property(x => x.CreatedAt).HasDefaultValueSql("SYSUTCDATETIME()");
         
         builder.Property(x => x.IsActive).HasDefaultValue(false);
         builder.Property(x => x.IsSuspended).HasDefaultValue(false);

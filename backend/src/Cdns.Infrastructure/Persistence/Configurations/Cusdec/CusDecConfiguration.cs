@@ -25,7 +25,7 @@ public class CusDecConfiguration : IEntityTypeConfiguration<CusDec>
 
         builder.Property(x => x.LastSyncDateTime)
             .IsRequired()
-            .HasDefaultValueSql("now()");
+            .HasDefaultValueSql("SYSUTCDATETIME()");
 
         builder.Property(x => x.IsReadyToProcess).IsRequired().HasDefaultValue(false);
         builder.Property(x => x.CanNotProcess).IsRequired().HasDefaultValue(false);
@@ -40,7 +40,7 @@ public class CusDecConfiguration : IEntityTypeConfiguration<CusDec>
         builder.Property(x => x.Channel).HasMaxLength(50);
         builder.Property(x => x.CusDecType).HasMaxLength(50);
 
-        builder.Property(x => x.CanNotProcessReason).HasColumnType("text");
+        builder.Property(x => x.CanNotProcessReason);
 
         builder.Property(x => x.DeclarantCompanyName).HasMaxLength(500);
         builder.Property(x => x.ConsigneeCompanyName).HasMaxLength(500);

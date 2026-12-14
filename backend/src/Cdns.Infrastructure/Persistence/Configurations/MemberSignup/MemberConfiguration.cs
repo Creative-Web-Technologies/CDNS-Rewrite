@@ -25,7 +25,7 @@ public class MemberConfiguration : IEntityTypeConfiguration<Member>
 
         builder.HasIndex(x => x.Email)
             .IsUnique()
-            .HasFilter("is_deleted = false");
+            .HasFilter("[is_deleted] = 0");
 
         builder.HasQueryFilter(x => !x.IsDeleted);
     }

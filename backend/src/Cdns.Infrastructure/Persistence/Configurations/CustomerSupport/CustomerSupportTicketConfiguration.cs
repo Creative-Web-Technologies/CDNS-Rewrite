@@ -25,7 +25,7 @@ public class CustomerSupportTicketConfiguration : IEntityTypeConfiguration<Custo
                .HasMaxLength(20);
 
         builder.Property(x => x.CreatedDateTime)
-               .HasDefaultValueSql("now()")
+               .HasDefaultValueSql("SYSUTCDATETIME()")
                .IsRequired();
 
         builder.Property(x => x.IsCompleted)

@@ -22,7 +22,7 @@ public class CusDecContainerConfiguration : IEntityTypeConfiguration<CusDecConta
 
         builder.Property(x => x.LastSyncDate)
             .IsRequired()
-            .HasDefaultValueSql("CURRENT_TIMESTAMP");
+            .HasDefaultValueSql("SYSUTCDATETIME()");
 
         builder.Property(x => x.ContainerPassNumber)
             .IsRequired()

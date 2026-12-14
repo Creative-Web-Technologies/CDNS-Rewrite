@@ -32,7 +32,7 @@ public class CusDecPaymentSummaryConfiguration
 
         builder.Property(x => x.LastSyncDateTime)
             .IsRequired()
-            .HasDefaultValueSql("CURRENT_TIMESTAMP");
+            .HasDefaultValueSql("SYSUTCDATETIME()");
 
         // Natural key: each (Declarant, Consignee) TIN pair represents one aggregate row.
         // The legacy MERGE procs upsert on this exact pair; no FK to CusDec is correct —

@@ -10,7 +10,7 @@ public class TemporaryMemberConfiguration : IEntityTypeConfiguration<TemporaryMe
     public void Configure(EntityTypeBuilder<TemporaryMember> builder)
     {
         builder.HasKey(x => x.TemporaryMemberId);
-        builder.Property(x => x.TemporaryMemberId).UseIdentityByDefaultColumn();
+        builder.Property(x => x.TemporaryMemberId).UseIdentityColumn();
 
         builder.Property(x => x.FirstName).HasMaxLength(200);
         builder.Property(x => x.LastName).HasMaxLength(200);
@@ -23,7 +23,7 @@ public class TemporaryMemberConfiguration : IEntityTypeConfiguration<TemporaryMe
 
         builder.Property(x => x.CreatedDateTime)
                .IsRequired()
-               .HasDefaultValueSql("now()");
+               .HasDefaultValueSql("SYSUTCDATETIME()");
 
         builder.Property(x => x.IsDeleted).HasDefaultValue(false);
 

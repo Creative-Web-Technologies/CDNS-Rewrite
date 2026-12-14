@@ -18,7 +18,7 @@ public class CusDecContainerStatusConfiguration : IEntityTypeConfiguration<CusDe
 
         builder.Property(x => x.LastSyncDate)
             .IsRequired()
-            .HasDefaultValueSql("CURRENT_TIMESTAMP");
+            .HasDefaultValueSql("SYSUTCDATETIME()");
 
         builder.HasOne(x => x.CusDecContainer)
             .WithMany()

@@ -17,7 +17,7 @@ public class CusDecInspectionConfiguration : IEntityTypeConfiguration<CusDecInsp
 
         builder.Property(x => x.LastSyncDateTime)
             .IsRequired()
-            .HasDefaultValueSql("CURRENT_TIMESTAMP");
+            .HasDefaultValueSql("SYSUTCDATETIME()");
 
         builder.Property(x => x.FrdNfr).HasMaxLength(100);
         builder.Property(x => x.FrdUni).HasMaxLength(100);

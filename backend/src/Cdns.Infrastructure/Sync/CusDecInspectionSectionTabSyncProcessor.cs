@@ -3,8 +3,8 @@ using Cdns.Application.DTOs.Sync;
 using Cdns.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Npgsql;
-using NpgsqlTypes;
+using System.Data;
+using Microsoft.Data.SqlClient;
 
 namespace Cdns.Infrastructure.Sync;
 
@@ -26,14 +26,14 @@ public class CusDecInspectionSectionTabSyncProcessor
             return;
         }
 
-        var now = DateTime.UtcNow;
+        var now = DateTimeOffset.UtcNow;
         var json = JsonSerializer.Serialize(rows);
 
-        var rowsParam = new NpgsqlParameter("p_rows", NpgsqlDbType.Jsonb) { Value = json };
-        var nowParam = new NpgsqlParameter("p_now", NpgsqlDbType.TimestampTz) { Value = now };
+        var rowsParam = new SqlParameter("@p_rows", SqlDbType.NVarChar, -1) { Value = json };
+        var nowParam = new SqlParameter("@p_now", SqlDbType.DateTimeOffset) { Value = now };
 
         await _db.Database.ExecuteSqlRawAsync(
-            "SELECT sync_cus_dec_inspection_section_tab(@p_rows, @p_now)",
+            "EXEC dbo.sync_cus_dec_inspection_section_tab @p_rows, @p_now",
             new object[] { rowsParam, nowParam },
             cancellationToken);
     }

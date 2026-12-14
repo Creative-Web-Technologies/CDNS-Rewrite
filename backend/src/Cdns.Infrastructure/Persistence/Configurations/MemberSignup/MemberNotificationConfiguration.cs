@@ -11,7 +11,7 @@ public class MemberNotificationConfiguration : IEntityTypeConfiguration<MemberNo
     public void Configure(EntityTypeBuilder<MemberNotification> builder)
     {
         builder.HasKey(x => x.MemberNotificationId);
-        builder.Property(x => x.MemberNotificationId).UseIdentityByDefaultColumn();
+        builder.Property(x => x.MemberNotificationId).UseIdentityColumn();
 
         builder.Property(x => x.Title).HasMaxLength(500);
         // Message has no max length, which maps to text

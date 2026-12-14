@@ -45,7 +45,7 @@ public class CusDecReadyToProcessSettingConfiguration
 
         builder.Property(x => x.CreatedDateTime)
             .IsRequired()
-            .HasDefaultValueSql("CURRENT_TIMESTAMP");
+            .HasDefaultValueSql("SYSUTCDATETIME()");
 
         builder.Property(x => x.IsDeleted)
             .IsRequired()

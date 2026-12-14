@@ -9,20 +9,20 @@ public class MemberLoginSessionConfiguration : IEntityTypeConfiguration<MemberLo
     public void Configure(EntityTypeBuilder<MemberLoginSession> builder)
     {
         builder.HasKey(x => x.MemberLoginSessionId);
-        builder.Property(x => x.MemberLoginSessionId).UseIdentityByDefaultColumn();
+        builder.Property(x => x.MemberLoginSessionId).UseIdentityColumn();
 
         builder.Property(x => x.SessionId).IsRequired();
         builder.HasIndex(x => x.SessionId).IsUnique();   // one row per session; login merges on it
 
         builder.Property(x => x.UserName)
                .IsRequired()
-               .HasColumnType("citext");
+               ;
 
         // Key: no max length, which maps to text
 
         builder.Property(x => x.LoginDateTime)
                .IsRequired()
-               .HasDefaultValueSql("now()");
+               .HasDefaultValueSql("SYSUTCDATETIME()");
 
         // New FK (legacy had none); confirmed safe, 0 orphans
         builder.HasOne(x => x.Member)

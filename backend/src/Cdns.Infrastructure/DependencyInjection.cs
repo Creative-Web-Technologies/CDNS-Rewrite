@@ -45,7 +45,7 @@ public static class DependencyInjection
         services.AddSingleton<UtcDateTimeOffsetInterceptor>();
         services.AddSingleton<UtcDateTimeOffsetCommandInterceptor>();
         services.AddDbContext<CdnsDbContext>((sp, options) =>
-            options.UseNpgsql(connectionString)
+            options.UseSqlServer(connectionString)
                    .UseSnakeCaseNamingConvention()
                    .AddInterceptors(
                        sp.GetRequiredService<UtcDateTimeOffsetInterceptor>(),

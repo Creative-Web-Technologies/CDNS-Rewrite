@@ -13,9 +13,9 @@ public class CusDecStatusMappingConfiguration : IEntityTypeConfiguration<CusDecS
         builder.Property(x => x.CusDecStatusMappingId).ValueGeneratedOnAdd();
 
         builder.Property(x => x.AsycudaStatus).HasMaxLength(500);
-        builder.Property(x => x.AsycudaDescription).HasColumnType("text");
+        builder.Property(x => x.AsycudaDescription);
         builder.Property(x => x.CdnsStatus).HasMaxLength(500);
-        builder.Property(x => x.CdnsDescription).HasColumnType("text");
+        builder.Property(x => x.CdnsDescription);
 
         builder.Property(x => x.IsShow).IsRequired().HasDefaultValue(true);
 

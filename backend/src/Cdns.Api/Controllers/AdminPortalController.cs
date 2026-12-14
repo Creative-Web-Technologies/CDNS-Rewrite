@@ -422,13 +422,13 @@ public sealed class AdminPortalController(
         {
             var pattern = $"%{searchTerm}%";
             query = query.Where(row =>
-                EF.Functions.ILike(row.fullName, pattern)
-                || EF.Functions.ILike(row.email ?? "", pattern)
-                || EF.Functions.ILike(row.mobile ?? "", pattern)
-                || EF.Functions.ILike(row.memberType, pattern)
-                || EF.Functions.ILike(row.status, pattern)
-                || EF.Functions.ILike(row.companyName ?? "", pattern)
-                || EF.Functions.ILike(row.tinNumber ?? "", pattern));
+                EF.Functions.Like(row.fullName, pattern)
+                || EF.Functions.Like(row.email ?? "", pattern)
+                || EF.Functions.Like(row.mobile ?? "", pattern)
+                || EF.Functions.Like(row.memberType, pattern)
+                || EF.Functions.Like(row.status, pattern)
+                || EF.Functions.Like(row.companyName ?? "", pattern)
+                || EF.Functions.Like(row.tinNumber ?? "", pattern));
         }
 
         var totalCount = await query.CountAsync(ct);
@@ -557,14 +557,14 @@ public sealed class AdminPortalController(
         if (!string.IsNullOrEmpty(companyNameFilter))
         {
             var pattern = $"%{companyNameFilter}%";
-            query = query.Where(row => EF.Functions.ILike(row.companyName, pattern));
+            query = query.Where(row => EF.Functions.Like(row.companyName, pattern));
         }
 
         var tinFilter = tinNumber?.Trim();
         if (!string.IsNullOrEmpty(tinFilter))
         {
             var pattern = $"%{tinFilter}%";
-            query = query.Where(row => EF.Functions.ILike(row.tinNumber, pattern));
+            query = query.Where(row => EF.Functions.Like(row.tinNumber, pattern));
         }
 
         var memberEmailFilter = memberEmail?.Trim();
@@ -572,7 +572,7 @@ public sealed class AdminPortalController(
         {
             var pattern = $"%{memberEmailFilter}%";
             query = query.Where(row =>
-                EF.Functions.ILike(row.memberEmail ?? "", pattern));
+                EF.Functions.Like(row.memberEmail ?? "", pattern));
         }
 
         var memberNameFilter = memberName?.Trim();
@@ -580,7 +580,7 @@ public sealed class AdminPortalController(
         {
             var pattern = $"%{memberNameFilter}%";
             query = query.Where(row =>
-                EF.Functions.ILike(row.memberName ?? "", pattern));
+                EF.Functions.Like(row.memberName ?? "", pattern));
         }
 
         var searchFilter = search?.Trim();
@@ -588,12 +588,12 @@ public sealed class AdminPortalController(
         {
             var pattern = $"%{searchFilter}%";
             query = query.Where(row =>
-                EF.Functions.ILike(row.companyName, pattern)
-                || EF.Functions.ILike(row.tinNumber, pattern)
-                || EF.Functions.ILike(row.memberEmail ?? "", pattern)
-                || EF.Functions.ILike(row.mobile ?? "", pattern)
-                || EF.Functions.ILike(row.memberName ?? "", pattern)
-                || EF.Functions.ILike(row.designation ?? "", pattern));
+                EF.Functions.Like(row.companyName, pattern)
+                || EF.Functions.Like(row.tinNumber, pattern)
+                || EF.Functions.Like(row.memberEmail ?? "", pattern)
+                || EF.Functions.Like(row.mobile ?? "", pattern)
+                || EF.Functions.Like(row.memberName ?? "", pattern)
+                || EF.Functions.Like(row.designation ?? "", pattern));
         }
 
         var totalCount = await query.CountAsync(ct);
@@ -862,14 +862,14 @@ public sealed class AdminPortalController(
         {
             var pattern = $"%{searchTerm}%";
             query = query.Where(item =>
-                EF.Functions.ILike(item.name, pattern)
-                || EF.Functions.ILike(item.actionName, pattern)
-                || EF.Functions.ILike(item.typeName, pattern)
-                || EF.Functions.ILike(item.statusName, pattern)
-                || EF.Functions.ILike(item.amount.ToString(), pattern)
-                || EF.Functions.ILike(item.duration.ToString(), pattern)
-                || EF.Functions.ILike(item.usage.ToString(), pattern)
-                || EF.Functions.ILike(item.totalPaidAmount.ToString(), pattern));
+                EF.Functions.Like(item.name, pattern)
+                || EF.Functions.Like(item.actionName, pattern)
+                || EF.Functions.Like(item.typeName, pattern)
+                || EF.Functions.Like(item.statusName, pattern)
+                || EF.Functions.Like(item.amount.ToString(), pattern)
+                || EF.Functions.Like(item.duration.ToString(), pattern)
+                || EF.Functions.Like(item.usage.ToString(), pattern)
+                || EF.Functions.Like(item.totalPaidAmount.ToString(), pattern));
         }
 
         var totalCount = await query.CountAsync(ct);
@@ -971,12 +971,12 @@ public sealed class AdminPortalController(
             var includesTime = searchTerm.Contains(':');
 
             query = query.Where(row =>
-                EF.Functions.ILike(row.cusDecNumber ?? "", pattern)
-                || EF.Functions.ILike(row.officeCode ?? "", pattern)
-                || EF.Functions.ILike(row.declarantTinNumber ?? "", pattern)
-                || EF.Functions.ILike(row.consigneeTinNumber ?? "", pattern)
-                || EF.Functions.ILike(row.declarantDisclaimedBy ?? "", pattern)
-                || EF.Functions.ILike(row.consigneeDisclaimedBy ?? "", pattern)
+                EF.Functions.Like(row.cusDecNumber ?? "", pattern)
+                || EF.Functions.Like(row.officeCode ?? "", pattern)
+                || EF.Functions.Like(row.declarantTinNumber ?? "", pattern)
+                || EF.Functions.Like(row.consigneeTinNumber ?? "", pattern)
+                || EF.Functions.Like(row.declarantDisclaimedBy ?? "", pattern)
+                || EF.Functions.Like(row.consigneeDisclaimedBy ?? "", pattern)
                 || (isDateSearch
                     && row.declarantDisclaimedDateTime.HasValue
                     && row.declarantDisclaimedDateTime.Value.Year == searchedDate.Year
@@ -1074,11 +1074,11 @@ public sealed class AdminPortalController(
         {
             var pattern = $"%{searchTerm}%";
             query = query.Where(item =>
-                EF.Functions.ILike(item.fullName, pattern)
-                || EF.Functions.ILike(item.email ?? "", pattern)
-                || EF.Functions.ILike(item.mobile ?? "", pattern)
-                || EF.Functions.ILike(item.companyName ?? "", pattern)
-                || EF.Functions.ILike(item.tinNumber ?? "", pattern));
+                EF.Functions.Like(item.fullName, pattern)
+                || EF.Functions.Like(item.email ?? "", pattern)
+                || EF.Functions.Like(item.mobile ?? "", pattern)
+                || EF.Functions.Like(item.companyName ?? "", pattern)
+                || EF.Functions.Like(item.tinNumber ?? "", pattern));
         }
 
         var totalCount = await query.CountAsync(ct);
@@ -1293,8 +1293,8 @@ public sealed class AdminPortalController(
         {
             var pattern = $"%{searchTerm}%";
             loginQuery = loginQuery.Where(item =>
-                EF.Functions.ILike(item.IpAddress ?? "", pattern)
-                || EF.Functions.ILike(item.UserAgent ?? "", pattern));
+                EF.Functions.Like(item.IpAddress ?? "", pattern)
+                || EF.Functions.Like(item.UserAgent ?? "", pattern));
         }
 
         var loginTotalCount = await loginQuery.CountAsync(ct);
@@ -1423,10 +1423,10 @@ public sealed class AdminPortalController(
         {
             var pattern = $"%{searchTerm}%";
             query = query.Where(row =>
-                EF.Functions.ILike(row.fullName, pattern)
-                || EF.Functions.ILike(row.email ?? "", pattern)
-                || EF.Functions.ILike(row.ipAddress ?? "", pattern)
-                || EF.Functions.ILike(row.userAgent ?? "", pattern));
+                EF.Functions.Like(row.fullName, pattern)
+                || EF.Functions.Like(row.email ?? "", pattern)
+                || EF.Functions.Like(row.ipAddress ?? "", pattern)
+                || EF.Functions.Like(row.userAgent ?? "", pattern));
         }
 
         var totalCount = await query.CountAsync(ct);

@@ -16,7 +16,7 @@ public class CusDecInspectionSectionTabConfiguration : IEntityTypeConfiguration<
 
         builder.Property(x => x.LastSyncDateTime)
             .IsRequired()
-            .HasDefaultValueSql("CURRENT_TIMESTAMP");
+            .HasDefaultValueSql("SYSUTCDATETIME()");
 
         builder.HasOne(x => x.CusDec)
             .WithMany()

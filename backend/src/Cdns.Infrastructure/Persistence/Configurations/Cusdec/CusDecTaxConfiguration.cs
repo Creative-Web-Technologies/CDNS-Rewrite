@@ -20,7 +20,7 @@ public class CusDecTaxConfiguration : IEntityTypeConfiguration<CusDecTax>
 
         builder.Property(x => x.LastSyncDate)
             .IsRequired()
-            .HasDefaultValueSql("CURRENT_TIMESTAMP");
+            .HasDefaultValueSql("SYSUTCDATETIME()");
 
         builder.HasOne(x => x.CusDec)
             .WithMany()

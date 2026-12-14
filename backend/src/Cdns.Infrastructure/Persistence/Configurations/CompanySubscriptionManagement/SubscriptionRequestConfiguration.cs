@@ -17,7 +17,7 @@ public class SubscriptionRequestConfiguration : IEntityTypeConfiguration<Subscri
         builder.Property(x => x.MemberId).IsRequired();
 
         builder.Property(x => x.RequestedDateTime)
-               .HasDefaultValueSql("now()")
+               .HasDefaultValueSql("SYSUTCDATETIME()")
                .IsRequired();
 
         builder.Property(x => x.SubscriptionRequestNumber)
@@ -31,7 +31,7 @@ public class SubscriptionRequestConfiguration : IEntityTypeConfiguration<Subscri
 
         // PostgreSQL function for NEWID() / UUID generation
         builder.Property(x => x.GlobalIdentity)
-               .HasDefaultValueSql("gen_random_uuid()")
+               .HasDefaultValueSql("NEWID()")
                .IsRequired();
 
         builder.Property(x => x.IsDeleted)

@@ -28,7 +28,7 @@ public class CusDecInspectStatusConfiguration
 
         builder.Property(x => x.LastSyncDateTime)
             .IsRequired()
-            .HasDefaultValueSql("CURRENT_TIMESTAMP");
+            .HasDefaultValueSql("SYSUTCDATETIME()");
 
         // Foreign Key: CusDecId -> CusDec
         builder.HasOne(x => x.CusDec)

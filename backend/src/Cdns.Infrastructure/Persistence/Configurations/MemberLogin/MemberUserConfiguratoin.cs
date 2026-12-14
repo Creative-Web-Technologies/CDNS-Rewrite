@@ -16,7 +16,7 @@ public class MemberUserConfiguration : IEntityTypeConfiguration<MemberUser>
         // citext keeps the legacy case-insensitive behaviour. The 200-char limit is app validation.
         builder.Property(x => x.UserName)
                .IsRequired()
-               .HasColumnType("citext");
+               ;
         builder.HasIndex(x => x.UserName).IsUnique();   // legacy UQ_MemberUser_UserName
 
         // Legacy PBKDF2 hash and salt, kept as-is so migrated members can still log in
@@ -33,7 +33,7 @@ public class MemberUserConfiguration : IEntityTypeConfiguration<MemberUser>
         builder.Property(x => x.IsActiveOtp).HasDefaultValue(false);
         builder.Property(x => x.RequiredEregVerification).HasDefaultValue(false);
         builder.Property(x => x.IsWrongAttempt).HasDefaultValue(false);
-        builder.Property(x => x.LastLoginAttemptDateTime).HasDefaultValueSql("now()");
+        builder.Property(x => x.LastLoginAttemptDateTime).HasDefaultValueSql("SYSUTCDATETIME()");
 
         builder.HasOne(x => x.Member)
                .WithOne()

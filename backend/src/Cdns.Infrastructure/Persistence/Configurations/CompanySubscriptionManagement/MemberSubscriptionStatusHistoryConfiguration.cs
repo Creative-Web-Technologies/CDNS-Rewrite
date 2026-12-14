@@ -18,7 +18,7 @@ public class MemberSubscriptionStatusHistoryConfiguration : IEntityTypeConfigura
                .IsRequired();
 
         builder.Property(x => x.CreatedDateTime)
-               .HasDefaultValueSql("now()")
+               .HasDefaultValueSql("SYSUTCDATETIME()")
                .IsRequired();
 
         // Foreign Key: MemberSubscription

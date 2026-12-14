@@ -81,7 +81,6 @@ public class CdnsDbContext : DbContext
  
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.HasPostgresExtension("citext");
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(CdnsDbContext).Assembly);
     }
 }

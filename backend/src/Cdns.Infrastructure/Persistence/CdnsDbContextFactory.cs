@@ -26,7 +26,7 @@ public class CdnsDbContextFactory : IDesignTimeDbContextFactory<CdnsDbContext>
 
         var optionsBuilder = new DbContextOptionsBuilder<CdnsDbContext>();
         optionsBuilder
-            .UseNpgsql(connectionString,
+            .UseSqlServer(connectionString,
                 x => x.MigrationsHistoryTable("__EFMigrationsHistory"))
             .UseSnakeCaseNamingConvention();
 

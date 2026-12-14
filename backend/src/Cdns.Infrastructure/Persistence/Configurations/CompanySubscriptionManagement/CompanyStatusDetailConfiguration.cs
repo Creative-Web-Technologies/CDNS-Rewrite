@@ -19,7 +19,7 @@ public class CompanyStatusDetailConfiguration : IEntityTypeConfiguration<Company
         
         // Default timestamp using PostgreSQL function
         builder.Property(x => x.CreatedDateTime)
-               .HasDefaultValueSql("now()")
+               .HasDefaultValueSql("SYSUTCDATETIME()")
                .IsRequired();
 
         // Foreign Key Relationship to Company

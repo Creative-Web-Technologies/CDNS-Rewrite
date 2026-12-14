@@ -9,7 +9,7 @@ public class MemberActivityLogConfiguration : IEntityTypeConfiguration<MemberAct
     public void Configure(EntityTypeBuilder<MemberActivityLog> builder)
     {
         builder.HasKey(x => x.MemberActivityLogId);
-        builder.Property(x => x.MemberActivityLogId).UseIdentityByDefaultColumn();
+        builder.Property(x => x.MemberActivityLogId).UseIdentityColumn();
 
         builder.Property(x => x.Activity).HasMaxLength(200);
         builder.Property(x => x.StoredProcedureName).HasMaxLength(300);
@@ -17,7 +17,7 @@ public class MemberActivityLogConfiguration : IEntityTypeConfiguration<MemberAct
 
         // LogDateTime stays nullable like legacy until the NullLog check returns 0.
         // If it does, make the property non-nullable and add:
-        // builder.Property(x => x.LogDateTime).IsRequired().HasDefaultValueSql("now()");
+        // builder.Property(x => x.LogDateTime).IsRequired().HasDefaultValueSql("SYSUTCDATETIME()");
 
         // Nullable FK. Legacy rows with MemberId = 0 are loaded as NULL.
         builder.HasOne(x => x.Member)

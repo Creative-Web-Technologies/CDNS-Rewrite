@@ -21,7 +21,7 @@ public class SystemActivityLogConfiguration : IEntityTypeConfiguration<SystemAct
                .HasMaxLength(300);
 
         builder.Property(x => x.LogDateTime)
-               .HasDefaultValueSql("now()");
+               .HasDefaultValueSql("SYSUTCDATETIME()");
 
         // Foreign Key: Employee (Restrict Delete)
         builder.HasOne(x => x.Employee)

@@ -34,7 +34,7 @@ public class SignupService : ISignupService
     private async Task<int> GetTinStatusAsync(string tin)
     {
         return await _dbContext.Database
-            .SqlQueryRaw<int>("SELECT check_tin_signup_status({0}) AS \"Value\"", tin)
+            .SqlQueryRaw<int>("SELECT dbo.check_tin_signup_status({0}) AS \"Value\"", tin)
             .FirstOrDefaultAsync();
     }
 
