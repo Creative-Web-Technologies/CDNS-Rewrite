@@ -22,12 +22,13 @@ internal static class MemberCompletionQuery
     public static async Task<IReadOnlyList<MonthlyCompletedPoint>> MonthlyAsync(
         CdnsDbContext db, long memberId, int year, CancellationToken ct)
     {
-        var (fromUtc, toUtc) = MemberCompletionMonthly.YearBoundsUtc(year);
+        // Upper bound only: a CusDec's earliest completion may be in an earlier year,
+        // and the helper must see it to decide the year, so no lower bound here.
+        var (_, toUtc) = MemberCompletionMonthly.YearBoundsUtc(year);
 
         var declarant = await db.CusDecs
             .Where(c => c.DeclarantCompletedById == memberId
                 && c.DeclarantDisclaimedById == null
-                && c.DeclarantCompletedDateTime >= fromUtc
                 && c.DeclarantCompletedDateTime < toUtc)
             .Select(c => new { c.CusDecId, At = c.DeclarantCompletedDateTime!.Value })
             .ToListAsync(ct);
@@ -35,7 +36,6 @@ internal static class MemberCompletionQuery
         var consignee = await db.CusDecs
             .Where(c => c.ConsigneeCompletedById == memberId
                 && c.ConsigneeDisclaimedById == null
-                && c.ConsigneeCompletedDateTime >= fromUtc
                 && c.ConsigneeCompletedDateTime < toUtc)
             .Select(c => new { c.CusDecId, At = c.ConsigneeCompletedDateTime!.Value })
             .ToListAsync(ct);
@@ -45,5 +45,38 @@ internal static class MemberCompletionQuery
             .Concat(consignee.Select(x => (x.CusDecId, x.At)));
 
         return MemberCompletionMonthly.Build(completions, year);
+    }
+
+    /// <summary>
+    /// Member-specific completions for the "Weekly comparison" card: the same rules as
+    /// <see cref="MonthlyAsync"/>, bucketed into the four Colombo windows ending on
+    /// <paramref name="today"/>. The database filter has only an upper bound (the end
+    /// of the newest window), so each CusDec's earliest completion is exact even when
+    /// it falls before the oldest window.
+    /// </summary>
+    public static async Task<IReadOnlyList<WeeklyPoint>> WeeklyAsync(
+        CdnsDbContext db, long memberId, DateOnly today, CancellationToken ct, int weeks = 4)
+    {
+        var (_, toUtc) = MemberCompletionWeekly.WindowBoundsUtc(today, weeks);
+
+        var declarant = await db.CusDecs
+            .Where(c => c.DeclarantCompletedById == memberId
+                && c.DeclarantDisclaimedById == null
+                && c.DeclarantCompletedDateTime < toUtc)
+            .Select(c => new { c.CusDecId, At = c.DeclarantCompletedDateTime!.Value })
+            .ToListAsync(ct);
+
+        var consignee = await db.CusDecs
+            .Where(c => c.ConsigneeCompletedById == memberId
+                && c.ConsigneeDisclaimedById == null
+                && c.ConsigneeCompletedDateTime < toUtc)
+            .Select(c => new { c.CusDecId, At = c.ConsigneeCompletedDateTime!.Value })
+            .ToListAsync(ct);
+
+        var completions = declarant
+            .Select(x => (x.CusDecId, x.At))
+            .Concat(consignee.Select(x => (x.CusDecId, x.At)));
+
+        return MemberCompletionWeekly.Build(completions, today, weeks);
     }
 }

@@ -62,7 +62,8 @@ public sealed class MemberDashboardService : IMemberDashboardService
 
         var visible = await DashboardSupport.LoadVisibleCusDecsAsync(_db, scopes, ct);
         var nowColombo = SriLankaTime.ToColombo(now.UtcDateTime);
-        var weekly = DashboardCalculator.Weekly(visible, DateOnly.FromDateTime(nowColombo));
+        var weekly = await MemberCompletionQuery.WeeklyAsync(
+            _db, memberId, DateOnly.FromDateTime(nowColombo), ct);
 
         var nearest = usableSubs
             .OrderBy(s => s.ExpiryDate)

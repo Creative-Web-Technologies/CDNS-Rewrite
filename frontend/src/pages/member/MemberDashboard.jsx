@@ -45,6 +45,7 @@ export default function MemberDashboard() {
               summary={summary}
               loading={loading}
               statusRows={memberStatusRows(summary?.declarationStatus)}
+              weeklyMetric="completed"
             />
             <div className="dash-row">
               <TotalClearances clearances={summary?.clearances} loading={loading} />

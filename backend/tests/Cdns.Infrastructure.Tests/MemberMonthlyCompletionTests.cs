@@ -180,6 +180,25 @@ public class MemberMonthlyCompletionTests
     }
 
     [Fact]
+    public async Task One_side_in_December_and_other_side_in_January_counts_only_in_December()
+    {
+        using var db = NewDb();
+        // Earliest completion by me is 20 Dec 2025 (previous year); the January 2026
+        // completion on the other side must not count the CusDec again in 2026.
+        AddCusDec(db, 11,
+            declarantCompletedBy: Me, declarantCompletedAt: Utc(2025, 12, 20, 10),
+            consigneeCompletedBy: Me, consigneeCompletedAt: Utc(2026, 1, 10, 10));
+        await db.SaveChangesAsync();
+
+        var months2026 = await MemberMonthly(db, Now2026);
+        var months2025 = await MemberMonthly(db, new DateTimeOffset(2025, 6, 15, 6, 0, 0, TimeSpan.Zero));
+
+        Assert.All(months2026, m => Assert.Equal(0, m.Count));
+        Assert.Equal(1, Count(months2025, 12));
+        Assert.Equal(1, months2025.Sum(m => m.Count));
+    }
+
+    [Fact]
     public async Task Utc_31_Dec_20h_counts_in_January_for_Colombo_year_2027()
     {
         using var db = NewDb();
