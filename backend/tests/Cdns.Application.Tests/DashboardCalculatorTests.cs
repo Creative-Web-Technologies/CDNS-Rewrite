@@ -64,28 +64,6 @@ public class DashboardCalculatorTests
         Assert.True(DashboardCalculator.IsExited(c));
     }
 
-    // ── Monthly completed ────────────────────────────────────────────────────
-
-    [Fact]
-    public void MonthlyCompleted_counts_exits_by_month_and_returns_all_twelve()
-    {
-        var cusDecs = new[]
-        {
-            CusDec(Base, ("Registered", Base, 1), ("Totally exited", new DateTime(2026, 2, 10, 0, 0, 0, DateTimeKind.Utc), 2)),
-            CusDec(Base, ("Registered", Base, 1), ("Totally exited", new DateTime(2026, 2, 20, 0, 0, 0, DateTimeKind.Utc), 2)),
-            CusDec(Base, ("Registered", Base, 1), ("Totally exited", new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), 2)),
-            CusDec(Base, ("Registered", Base, 1), ("Totally exited", new DateTime(2025, 12, 1, 0, 0, 0, DateTimeKind.Utc), 2)), // prior year ignored
-            CusDec(Base, ("Registered", Base, 1)),                                   // not exited, ignored
-        };
-
-        var monthly = DashboardCalculator.MonthlyCompleted(cusDecs, 2026);
-
-        Assert.Equal(12, monthly.Count);
-        Assert.Equal(2, monthly.Single(m => m.Month == 2).Count);
-        Assert.Equal(1, monthly.Single(m => m.Month == 5).Count);
-        Assert.Equal(0, monthly.Single(m => m.Month == 1).Count);
-    }
-
     // ── Weekly ───────────────────────────────────────────────────────────────
 
     [Fact]

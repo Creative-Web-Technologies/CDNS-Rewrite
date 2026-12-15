@@ -59,30 +59,6 @@ public static class DashboardCalculator
     }
 
     /// <summary>
-    /// Count of declarations that exited in each month (1..12) of the given year.
-    /// Always returns all twelve months so the chart axis is complete.
-    /// </summary>
-    public static IReadOnlyList<MonthlyCompletedPoint> MonthlyCompleted(
-        IEnumerable<CusDecView> cusDecs, int year)
-    {
-        var counts = new int[12];
-        foreach (var c in cusDecs)
-        {
-            if (!IsExited(c)) continue;
-            var exitAt = ExitMoment(c);
-            if (exitAt is { } at)
-            {
-                var local = SriLankaTime.ToColombo(at);
-                if (local.Year == year)
-                    counts[local.Month - 1]++;
-            }
-        }
-        return Enumerable.Range(1, 12)
-            .Select(m => new MonthlyCompletedPoint(m, counts[m - 1]))
-            .ToList();
-    }
-
-    /// <summary>
     /// Registered-declaration counts for the last <paramref name="weeks"/> rolling
     /// 7-day windows ending on <paramref name="today"/>, oldest window first.
     /// </summary>

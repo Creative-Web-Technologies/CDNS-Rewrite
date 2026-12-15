@@ -3,9 +3,23 @@ import { Card, EmptyState } from '../ui';
 import Skeleton from './Skeleton';
 import { COLORS, monthInitial, formatNumber } from './format';
 
-// PerformanceAnnually — bar chart of declarations completed (exited) per month,
-// with the year total underneath.
-export default function PerformanceAnnually({ data, loading }) {
+// Wording per metric. 'member' (Member portal, default) keeps the existing text.
+// 'company' (Master portal) says the counts are completions by the company's members.
+const METRIC_TEXT = {
+  member: {
+    caption: 'Total this year',
+    message: 'Completed declarations will appear here once they exit.',
+  },
+  company: {
+    caption: 'Completed this year',
+    message: 'Completed declarations will appear here once a member completes them.',
+  },
+};
+
+// PerformanceAnnually — bar chart of declarations completed per month, with the
+// year total underneath. `metric` picks the wording only; the counts come from the API.
+export default function PerformanceAnnually({ data, loading, metric = 'member' }) {
+  const text = METRIC_TEXT[metric] ?? METRIC_TEXT.member;
   const months = data ?? [];
   const total = months.reduce((sum, m) => sum + (m.count ?? 0), 0);
   const chartData = months.map((m) => ({ label: monthInitial(m.month), count: m.count ?? 0 }));
@@ -18,7 +32,7 @@ export default function PerformanceAnnually({ data, loading }) {
         <div className="dash-chart-empty">
           <EmptyState
             title="No completed declarations yet"
-            message="Completed declarations will appear here once they exit."
+            message={text.message}
             className="dash-empty--compact"
           />
         </div>
@@ -43,7 +57,7 @@ export default function PerformanceAnnually({ data, loading }) {
             </ResponsiveContainer>
           </div>
           <figcaption className="dash-figure__caption">
-            Total this year: <strong>{formatNumber(total)}</strong>
+            {text.caption}: <strong>{formatNumber(total)}</strong>
           </figcaption>
         </figure>
       )}

@@ -118,6 +118,7 @@ export default function CompanyDashboard() {
               summary={summary}
               loading={loading}
               statusRows={masterStatusRows(summary?.declarationStatus)}
+              annualMetric="company"
             />
             <div className="dash-row">
               <TotalClearances clearances={summary?.clearances} loading={loading} />

@@ -11,8 +11,8 @@ using Cdns.Infrastructure.Services.Dashboard;
 namespace Cdns.Infrastructure.Tests;
 
 /// <summary>
-/// Member "Performance annually" counts (MemberDashboardService.MonthlyCompleted),
-/// plus a check that the Master (company) dashboard still counts exits.
+/// Member "Performance annually" counts (MemberCompletionQuery.MonthlyAsync).
+/// The Master's version is covered by CompanyMonthlyCompletionTests.
 /// Database provider: InMemory (no Postgres connection).
 /// </summary>
 public class MemberMonthlyCompletionTests
@@ -240,7 +240,7 @@ public class MemberMonthlyCompletionTests
     }
 
     [Fact]
-    public async Task Master_dashboard_still_counts_exits_not_member_completions()
+    public async Task Member_exit_without_member_completion_counts_nothing()
     {
         using var db = NewDb();
 
@@ -270,34 +270,7 @@ public class MemberMonthlyCompletionTests
         });
         await db.SaveChangesAsync();
 
-        var usable = new List<MemberSubscription>
-        {
-            new()
-            {
-                MemberSubscriptionId = 1000,
-                MemberId = Me,
-                CompanyId = 10,
-                SubscriptionTypeEnum = (int)SubscriptionType.Declarant,
-                MemberSubscriptionStatusEnum = (int)MemberSubscriptionStatusEnum.Activate,
-                StartDate = new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero),
-                ExpiryDate = new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero),
-                PaidAmount = 0m,
-                SubscriptionName = "Test",
-                NoOfActiveDuration = 1,
-                SubscriptionRequestId = 0,
-                SubscriptionId = 0,
-                Company = new Company { CompanyId = 10, CompanyName = "Co", TinNumber = Tin },
-            },
-        };
-
-        var master = new CompanyDashboardService(
-            db, new FakeMasterUser(Me), new FakeBusinessClock(Now2026), new StubAccess(usable));
-        var masterSummary = await master.GetSummaryAsync();
-
-        // Master: the exit is counted in February (unchanged rule).
-        Assert.Equal(1, Count(masterSummary.MonthlyCompleted, 2));
-
-        // Member: the same CusDec was never completed by this member, so nothing counts.
+        // Member: the exit is not a member completion, so nothing counts.
         var memberMonths = await MemberMonthly(db, Now2026);
         Assert.Equal(0, memberMonths.Sum(m => m.Count));
     }

@@ -102,7 +102,7 @@ public sealed class CompanyDashboardService : ICompanyDashboardService
                 requestStatuses, subs, today),
             CusDecs: DashboardCalculator.CountCusDecs(visible),
             DeclarationStatus: declarationStatus,
-            MonthlyCompleted: DashboardCalculator.MonthlyCompleted(visible, nowColombo.Year),
+            MonthlyCompleted: await CompanyCompletionQuery.MonthlyAsync(_db, companyIds, nowColombo.Year, ct),
             Weekly: weekly,
             WeeklyAverage: DashboardCalculator.WeeklyAverage(weekly),
             Clearances: DashboardCalculator.Clearances(visible),
