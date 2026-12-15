@@ -74,6 +74,25 @@ public sealed class CompletionRuleSet
         return anyUndated ? new CompletionRuleMatch(undatedExit, null) : null;
     }
 
+    /// <summary>
+    /// The earliest dated status row that matches an exit rule (every matching rule
+    /// says exit, the same test <see cref="Evaluate"/> uses). Null when no dated row
+    /// matches an exit rule. Undated rows cannot give a time and are ignored.
+    /// </summary>
+    public DateTime? FirstExitAt(IEnumerable<(string? Status, DateTime? At)> rows, string? office)
+    {
+        var officeKey = Normalise(office);
+        DateTime? first = null;
+        foreach (var row in rows)
+        {
+            if (row.At is not { } at) continue;
+            var matched = MatchingRules(row.Status, officeKey).ToList();
+            if (matched.Count == 0 || !matched.All(r => r.CountsAsExit)) continue;
+            if (first is null || at < first) first = at;
+        }
+        return first;
+    }
+
     private IEnumerable<(string Key, string Office, bool CountsAsExit)> MatchingRules(
         string? status, string officeKey)
     {

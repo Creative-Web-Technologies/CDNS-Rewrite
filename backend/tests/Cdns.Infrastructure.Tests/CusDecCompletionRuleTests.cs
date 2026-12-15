@@ -412,7 +412,8 @@ public class CusDecCompletionRuleTests
             TestHelpers.AccessService(h.Db, h.Clock, h.Keys));
         var summary = await dashboard.GetSummaryAsync();
 
-        Assert.Equal(1, summary.Clearances.TotalExited);
+        // The fixture sets no RegistrationDate, so the clearance card skips this declaration.
+        Assert.Equal(0, summary.Clearances.Declarations);
         Assert.Equal(1, summary.CusDecs.Exited);
         Assert.Equal(1, summary.CusDecs.Cancelled);
         // An exit alone no longer counts; the member must complete it.

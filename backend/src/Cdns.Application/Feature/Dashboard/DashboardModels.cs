@@ -13,6 +13,13 @@ public sealed record WeeklyPoint(DateOnly WeekStart, int Registered);
 
 public sealed record ClearanceSummary(int TotalExited, double? AvgClearanceHours);
 
+/// <summary>
+/// The member's "Total clearances" card: average registration→exit time (null when
+/// no declaration qualifies), the total of the same times in hours, and how many
+/// declarations contributed a time. See <see cref="MemberClearances"/>.
+/// </summary>
+public sealed record MemberClearanceSummary(double? AvgClearanceHours, double TotalHours, int Declarations);
+
 public sealed record NearestExpiry(
     string CompanyName,
     string SubscriptionType,
@@ -60,7 +67,7 @@ public sealed record MemberDashboardSummary(
     IReadOnlyList<MonthlyCompletedPoint> MonthlyCompleted,
     IReadOnlyList<WeeklyPoint> Weekly,
     double WeeklyAverage,
-    ClearanceSummary Clearances,
+    MemberClearanceSummary Clearances,
     NearestExpiry? NearestExpiry,
     IReadOnlyList<DashboardNotification> RecentNotifications);
 

@@ -2,7 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { Button, PageTransition } from '../../components/ui';
 import {
-  Banner, WorkspaceActivity, TotalClearances, PriorityStream,
+  Banner, WorkspaceActivity, MemberTotalClearances, PriorityStream,
   SubscriptionQuota, DashboardError, useDashboardSummary,
 } from '../../components/dashboard';
 import { usePortalChrome } from '../../components/portal/portalChrome';
@@ -48,7 +48,7 @@ export default function MemberDashboard() {
               weeklyMetric="completed"
             />
             <div className="dash-row">
-              <TotalClearances clearances={summary?.clearances} loading={loading} />
+              <MemberTotalClearances clearances={summary?.clearances} loading={loading} />
               <PriorityStream notifications={summary?.recentNotifications} portal="member" loading={loading} />
               <SubscriptionQuota nearest={summary?.nearestExpiry} counts={summary?.subscriptions} loading={loading} />
             </div>

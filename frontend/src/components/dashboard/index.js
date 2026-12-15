@@ -5,6 +5,7 @@ export { default as PerformanceAnnually } from './PerformanceAnnually';
 export { default as WeeklyComparison } from './WeeklyComparison';
 export { default as StatusCard } from './StatusCard';
 export { default as TotalClearances } from './TotalClearances';
+export { default as MemberTotalClearances } from './MemberTotalClearances';
 export { default as PriorityStream } from './PriorityStream';
 export { default as SubscriptionQuota } from './SubscriptionQuota';
 export { default as PaymentSummaryCard } from './PaymentSummaryCard';

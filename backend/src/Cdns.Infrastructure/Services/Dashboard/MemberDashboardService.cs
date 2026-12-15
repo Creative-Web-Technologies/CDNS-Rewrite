@@ -80,7 +80,7 @@ public sealed class MemberDashboardService : IMemberDashboardService
             MonthlyCompleted: await MemberCompletionQuery.MonthlyAsync(_db, memberId, nowColombo.Year, ct),
             Weekly: weekly,
             WeeklyAverage: DashboardCalculator.WeeklyAverage(weekly),
-            Clearances: DashboardCalculator.Clearances(visible),
+            Clearances: await MemberClearanceQuery.LoadAsync(_db, memberId, ct),
             NearestExpiry: nearest,
             RecentNotifications: await DashboardSupport.LoadRecentNotificationsAsync(_db, memberId, ct));
     }
