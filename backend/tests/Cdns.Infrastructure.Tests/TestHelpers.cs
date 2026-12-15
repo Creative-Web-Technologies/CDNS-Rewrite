@@ -46,7 +46,7 @@ internal static class TestHelpers
     public static CdnsDbContext CreateNpgsqlContext(string connectionString)
     {
         var options = new DbContextOptionsBuilder<CdnsDbContext>()
-            .UseNpgsql(connectionString)
+            .UseSqlServer(connectionString)
             .UseSnakeCaseNamingConvention()
             .Options;
         return new CdnsDbContext(options);

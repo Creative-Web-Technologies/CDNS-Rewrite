@@ -22,7 +22,7 @@ public class CusDecSyncProcessorTests
     // this test writes real rows into your local dev Postgres.
     private static readonly string TestConnectionString =
     Environment.GetEnvironmentVariable("CDNS_TEST_CONNECTION")
-    ?? "Host=localhost;Port=5432;Database=cdns_test;Username=postgres;Password=postgres";
+    ?? "Server=localhost;Database=cdns_test;Trusted_Connection=True;TrustServerCertificate=True";
 
     // An external system number that's extremely unlikely to collide with any real
     // ASYCUDA instance ID, so this test never touches real data even accidentally.

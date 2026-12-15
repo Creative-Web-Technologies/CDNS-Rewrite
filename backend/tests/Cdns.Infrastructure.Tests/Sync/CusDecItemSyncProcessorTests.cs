@@ -20,7 +20,7 @@ public class CusDecItemSyncProcessorTests
 
     private static readonly string TestConnectionString =
         Environment.GetEnvironmentVariable("CDNS_TEST_CONNECTION")
-        ?? "Host=localhost;Port=5432;Database=cdns_test;Username=postgres;Password=postgres";
+        ?? "Server=localhost;Database=cdns_test;Trusted_Connection=True;TrustServerCertificate=True";
 
     private sealed class TestHostEnvironment : IHostEnvironment
     {

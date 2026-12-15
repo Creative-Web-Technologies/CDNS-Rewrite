@@ -2260,7 +2260,7 @@ public class CusDecSqlTranslationTests
 {
     private static CdnsDbContext CreateNpgsqlContext() =>
         new(new DbContextOptionsBuilder<CdnsDbContext>()
-            .UseNpgsql("Host=placeholder;Database=placeholder")
+            .UseSqlServer("Server=placeholder;Database=placeholder")
             .Options);
 
     [Fact]

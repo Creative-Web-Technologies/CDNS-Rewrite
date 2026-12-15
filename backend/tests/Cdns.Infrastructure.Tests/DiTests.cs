@@ -20,7 +20,7 @@ public class DiTests
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Default"] = "Host=localhost;Database=ditest_throwaway;Username=x;Password=x",
+                ["ConnectionStrings:Default"] = "Server=localhost;Database=ditest_throwaway;Trusted_Connection=True;TrustServerCertificate=True",
                 ["Cdns:MemberSubscriptionSecret"] = "test-secret-for-di-test",
             })
             .Build();

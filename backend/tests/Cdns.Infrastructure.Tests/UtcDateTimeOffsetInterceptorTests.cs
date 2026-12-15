@@ -1,6 +1,6 @@
 using Cdns.Domain.Entities.CompanySubscriptionManagement;
 using Cdns.Infrastructure.Persistence;
-using Npgsql;
+using Microsoft.Data.SqlClient;
 
 namespace Cdns.Infrastructure.Tests;
 
@@ -111,7 +111,7 @@ public class UtcDateTimeOffsetInterceptorTests
         var localDt = new DateTime(2026, 11, 16, 0, 0, 0, DateTimeKind.Unspecified);
         var colomboParam = new DateTimeOffset(localDt, Colombo.GetUtcOffset(localDt)); // +05:30
 
-        using var cmd = new NpgsqlCommand("SELECT 1 WHERE @today <= expiry_date");
+        using var cmd = new SqlCommand("SELECT 1 WHERE @today <= expiry_date");
         cmd.Parameters.AddWithValue("today", colomboParam);
 
         UtcDateTimeOffsetCommandInterceptor.NormalizeParameters(cmd);
@@ -126,7 +126,7 @@ public class UtcDateTimeOffsetInterceptorTests
     {
         var utcParam = new DateTimeOffset(2026, 11, 15, 18, 30, 0, TimeSpan.Zero);
 
-        using var cmd = new NpgsqlCommand("SELECT 1 WHERE @today <= expiry_date");
+        using var cmd = new SqlCommand("SELECT 1 WHERE @today <= expiry_date");
         cmd.Parameters.AddWithValue("today", utcParam);
 
         UtcDateTimeOffsetCommandInterceptor.NormalizeParameters(cmd);
