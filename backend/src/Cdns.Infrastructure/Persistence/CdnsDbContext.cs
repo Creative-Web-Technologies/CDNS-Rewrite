@@ -6,7 +6,7 @@ using Cdns.Domain.Entities.CusdecTables;
 using Cdns.Domain.Entities.CompanySubscriptionManagement;
 using Cdns.Domain.Entities.SystemInfrastructureAuditing;
 using Cdns.Domain.Entities.CustomerSupportTickets; 
-
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace Cdns.Infrastructure.Persistence;
 
@@ -75,13 +75,19 @@ public class CdnsDbContext : DbContext
     public DbSet<OfficeCode> OfficeCodes => Set<OfficeCode>();
     public DbSet<CustomerSupportTicket> CustomerSupportTickets => Set<CustomerSupportTicket>();
 
-
-
-
- 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(CdnsDbContext).Assembly);
     }
-}
+
+    // SQL Server's datetime2 has no time zone. All stored values are UTC,
+    // so mark them as UTC when reading them back.
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
+    }
+
+    private sealed class UtcDateTimeConverter()
+        : ValueConverter<DateTime, DateTime>(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+    }
 
