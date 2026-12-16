@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useContext } from 'react';
 import { useNavigate, Navigate } from 'react-router-dom';
 import { ArrowLeft, AlertCircle } from 'lucide-react';
 import { Button, Card, PageTransition, Pill } from '../../../components/ui';
+import { PortalChromeContext } from '../../../components/portal/portalChrome';
 import { apiGet, apiPost } from '../../../lib/api';
 import { useNumericIdParam } from '../../../lib/useNumericIdParam';
 import './request-detail.css';
@@ -47,6 +48,18 @@ export default function RequestDetailPage() {
       .catch((err) => { if (alive) { setError(err.status === 404 ? 'not_found' : 'error'); setLoading(false); } });
     return () => { alive = false; };
   }, [id]);
+
+  // Portal header: "Request {number}" once this id's record has loaded, else
+  // "Request" (loading, not found, or the previous record still in state after
+  // the id changes). usePortalChrome only applies once on mount, so the header is
+  // set here whenever the title changes, and cleared when the page unmounts.
+  const { setChrome } = useContext(PortalChromeContext);
+  const shown = !loading && req?.subscriptionRequestId === id ? req : null;
+  const headerTitle = shown ? `Request ${shown.requestNumber ?? `#${shown.subscriptionRequestId}`}` : 'Request';
+  useEffect(() => {
+    setChrome({ title: headerTitle, subtitle: 'Status and details of one request.' });
+  }, [setChrome, headerTitle]);
+  useEffect(() => () => setChrome({}), [setChrome]);
 
   async function handleCancel() {
     setCancelling(true);
@@ -103,17 +116,9 @@ export default function RequestDetailPage() {
           </button>
         </div>
 
-        <div className="rd-header">
-          <div>
-            <h1 className="rd-title">Request {req.requestNumber ?? `#${req.subscriptionRequestId}`}</h1>
-            <p className="rd-subtitle">Status and details of one request.</p>
-          </div>
-          <Pill tone={statusTone(req.status)}>{req.status}</Pill>
-        </div>
-
         <div className="rd-layout">
           <div className="rd-main">
-            <Card title="Request details">
+            <Card title="Request details" actions={<Pill tone={statusTone(req.status)}>{req.status}</Pill>}>
               <div className="rd-details">
                 <DetailRow label="Request no." value={req.requestNumber} />
                 <DetailRow label="Requested on" value={formatDate(req.requestedDateTime)} />

@@ -110,16 +110,6 @@ export default function RequestsPage() {
   return (
     <PageTransition>
       <div className="req-stack">
-        <div className="req-page-header">
-          <div>
-            <h1 className="req-page-title">Subscription requests</h1>
-            <p className="req-page-subtitle">Requests you have sent to companies.</p>
-          </div>
-          <Button icon={Plus} onClick={() => navigate('/member/requests/new')}>
-            New request
-          </Button>
-        </div>
-
         <Card title="Filter">
           <div className="req-filters">
             <div className="req-filter-row">
@@ -180,7 +170,6 @@ export default function RequestsPage() {
                     icon={ClipboardList}
                     title="No requests found"
                     message="You haven't sent any subscription requests yet, or none match your filters."
-                    action={<Button icon={Plus} onClick={() => navigate('/member/requests/new')}>New request</Button>}
                   />
                 }
               />

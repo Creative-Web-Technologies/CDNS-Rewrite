@@ -36,6 +36,7 @@ export default function SubscriptionsPage() {
   const [retryCount, setRetryCount] = useState(0);
 
   usePortalChrome({
+    subtitle: 'Your active subscriptions. Each one opens its own CusDec workspace.',
     actions: (
       <Button icon={Plus} onClick={() => navigate('/member/requests/new')}>
         New subscription request
@@ -58,16 +59,6 @@ export default function SubscriptionsPage() {
   return (
     <PageTransition>
       <div className="sub-stack">
-        <div className="sub-page-header">
-          <div>
-            <h1 className="sub-page-title">My subscriptions</h1>
-            <p className="sub-page-subtitle">Your active subscriptions. Each one opens its own CusDec workspace.</p>
-          </div>
-          <Button icon={Plus} onClick={() => navigate('/member/requests/new')}>
-            New subscription request
-          </Button>
-        </div>
-
         <div className="sub-banner" role="note">
           <Info size={16} aria-hidden="true" className="sub-banner__icon" />
           <span>Subscriptions are issued by the company master. To get a new one, send a subscription request to the company.</span>
@@ -96,11 +87,6 @@ export default function SubscriptionsPage() {
               icon={BadgeCheck}
               title="No active subscriptions"
               message="You don't have any active subscriptions yet. Send a subscription request to a company to get started."
-              action={
-                <Button icon={Plus} onClick={() => navigate('/member/requests/new')}>
-                  New subscription request
-                </Button>
-              }
             />
           </Card>
         ) : (
@@ -111,7 +97,7 @@ export default function SubscriptionsPage() {
                   <TypePill type={sub.subscriptionType} />
                   <Pill tone="green">Active</Pill>
                 </div>
-                <h3 className="sub-card__company">{sub.companyName}</h3>
+                <h2 className="sub-card__company">{sub.companyName}</h2>
                 <p className="sub-card__tin">TIN: {sub.companyTin}</p>
                 <p className="sub-card__plan">{sub.planName} · {sub.planDuration}</p>
                 <p className="sub-card__expires">Expires: {formatDate(sub.expiryDate)}</p>
