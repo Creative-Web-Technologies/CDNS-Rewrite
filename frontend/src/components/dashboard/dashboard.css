@@ -139,6 +139,27 @@
 @media (max-width: 1080px) { .dash-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 680px)  { .dash-row { grid-template-columns: 1fr; } }
 
+/* Tablet (681–1080px): two columns. A row of three leaves its third card alone
+   in the first column, so that card spans both columns instead. Cards in a row
+   stretch to the same height. Its content is laid out wide: status counts and
+   payment lines sit side by side. Desktop and phone are unchanged. */
+@media (min-width: 681px) and (max-width: 1080px) {
+  .dash-row { align-items: stretch; }
+  .dash-row > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .dash-row > :last-child:nth-child(odd) .dash-status,
+  .dash-row > :last-child:nth-child(odd) .dash-pay {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px 24px;
+  }
+  .dash-row > :last-child:nth-child(odd) .dash-status { flex: initial; }
+  .dash-row > :last-child:nth-child(odd) .dash-pay__row {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+  }
+}
+
 /* Compact consistent height; cards grow beyond this only when real data demands it. */
 .dash-row .ui-card { min-height: 300px; }
 @media (max-width: 680px) { .dash-row .ui-card { min-height: 240px; } }
