@@ -28,7 +28,12 @@ public sealed record MemberClearanceInput(
 /// </summary>
 public static class MemberClearances
 {
-    public static MemberClearanceSummary Build(IEnumerable<MemberClearanceInput> items)
+    /// <param name="items">One entry per declaration.</param>
+    /// <param name="averageDecimals">
+    /// Places the average is rounded to. The member card uses 2; the master card uses 1.
+    /// The total is always rounded to 1 place, from the unrounded times.
+    /// </param>
+    public static MemberClearanceSummary Build(IEnumerable<MemberClearanceInput> items, int averageDecimals = 2)
     {
         var hours = new List<double>();
         foreach (var item in items)
@@ -45,7 +50,7 @@ public static class MemberClearances
             return new MemberClearanceSummary(null, 0, 0);
 
         return new MemberClearanceSummary(
-            AvgClearanceHours: Math.Round(hours.Average(), 2),
+            AvgClearanceHours: Math.Round(hours.Average(), averageDecimals),
             TotalHours: Math.Round(hours.Sum(), 1),
             Declarations: hours.Count);
     }

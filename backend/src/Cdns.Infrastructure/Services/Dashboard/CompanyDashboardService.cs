@@ -106,7 +106,8 @@ public sealed class CompanyDashboardService : ICompanyDashboardService
             MonthlyCompleted: await CompanyCompletionQuery.MonthlyAsync(_db, companyIds, nowColombo.Year, ct),
             Weekly: weekly,
             WeeklyAverage: DashboardCalculator.WeeklyAverage(weekly),
-            Clearances: DashboardCalculator.Clearances(visible),
+            Clearances: MemberClearances.Build(
+                await CompanyCompletionQuery.ClearanceInputsAsync(_db, companyIds, ct), averageDecimals: 1),
             RecentNotifications: await DashboardSupport.LoadRecentNotificationsAsync(_db, masterId, ct),
             PaymentSummary: await LoadPaymentSummaryAsync(companyKeys, ct));
     }

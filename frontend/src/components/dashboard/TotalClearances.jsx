@@ -3,13 +3,17 @@ import { Card, EmptyState } from '../ui';
 import Skeleton from './Skeleton';
 import { formatNumber, formatHours } from './format';
 
-// TotalClearances — average clearance time as the headline figure, with the
-// fully-exited count as a secondary line. Compact empty state when no
-// declarations have exited yet.
+// Total hours shown to one decimal place, with thousands separators.
+const hoursFormat = new Intl.NumberFormat('en-LK', { maximumFractionDigits: 1 });
+
+// TotalClearances — master "Total clearances" card. Average registration→exit time is the
+// headline; the total of the same times and the declaration count sit under it, in the
+// same wording as the member card. Compact empty state when nothing has exited yet.
 export default function TotalClearances({ clearances, loading }) {
   const c = clearances ?? {};
-  const total = c.totalExited ?? 0;
+  const declarations = c.declarations ?? 0;
   const avg = formatHours(c.avgClearanceHours ?? null);
+  const totalHours = c.totalHours ?? 0;
 
   return (
     <Card eyebrow="Clearances" title="Total clearances">
@@ -18,25 +22,22 @@ export default function TotalClearances({ clearances, loading }) {
           <Skeleton h={44} w={120} />
           <Skeleton h={14} w={160} style={{ marginTop: 8 }} />
         </div>
-      ) : total === 0 ? (
+      ) : declarations === 0 || !avg ? (
         <div className="dash-card-empty">
           <EmptyState
             icon={Timer}
             title="No clearances yet"
-            message="Average clearance time will appear once declarations have fully exited."
+            message="Average clearance time will appear once declarations completed for your companies have fully exited."
             className="dash-empty--compact"
           />
         </div>
-      ) : avg ? (
+      ) : (
         <div className="dash-clear">
           <span className="dash-clear__num">{avg}</span>
           <span className="dash-clear__label">Average clearance time</span>
-          <p className="dash-clear__sub">{formatNumber(total)} declarations fully exited</p>
-        </div>
-      ) : (
-        <div className="dash-clear">
-          <span className="dash-clear__num">{formatNumber(total)}</span>
-          <span className="dash-clear__label">Declarations fully exited</span>
+          <p className="dash-clear__sub">
+            {hoursFormat.format(totalHours)} h in total across {formatNumber(declarations)} declarations
+          </p>
         </div>
       )}
     </Card>

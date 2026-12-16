@@ -4,9 +4,8 @@ using Cdns.Application.Feature.Dashboard;
 namespace Cdns.Application.Tests;
 
 /// <summary>
-/// The member "Total clearances" card: registration to first exit row, exited only,
-/// skip rules, average and total rounding. Also checks that the Master calculator
-/// still works from status events, so the member rule did not leak into it.
+/// The "Total clearances" cards (member and master share this calculator): registration to
+/// first exit row, exited only, skip rules, average and total rounding.
 /// </summary>
 public class MemberClearancesTests
 {
@@ -99,21 +98,21 @@ public class MemberClearancesTests
     }
 
     [Fact]
-    public void Master_calculator_still_uses_first_status_event_without_registration()
+    public void Master_average_is_rounded_once_to_one_decimal_from_unrounded_times()
     {
-        // Master rule: first status event to exit, no registration date needed.
-        var cusDec = new CusDecView(
-            RegisteredAt: null,
-            Events:
-            [
-                new StatusEvent("Registered", Reg, 1),
-                new StatusEvent(DashboardCalculator.ExitedStatus, Reg.AddHours(10), 2),
-            ],
-            LatestRule: new CompletionRuleMatch(true, Reg.AddHours(10)));
+        // Times 10.04 h and 10.04 h → average 10.04 → one decimal 10.0. The total is 20.08 → 20.1.
+        var summary = MemberClearances.Build([Exited(10.04), Exited(10.04)], averageDecimals: 1);
 
-        var clearances = DashboardCalculator.Clearances([cusDec]);
+        Assert.Equal(10.0, summary.AvgClearanceHours);
+        Assert.Equal(20.1, summary.TotalHours);
+        Assert.Equal(2, summary.Declarations);
+    }
 
-        Assert.Equal(1, clearances.TotalExited);
-        Assert.Equal(10.0, clearances.AvgClearanceHours);
+    [Fact]
+    public void Member_default_average_keeps_two_decimals()
+    {
+        var summary = MemberClearances.Build([Exited(10.04), Exited(10.04)]);
+
+        Assert.Equal(10.04, summary.AvgClearanceHours);
     }
 }

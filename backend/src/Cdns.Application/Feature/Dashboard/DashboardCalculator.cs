@@ -66,26 +66,6 @@ public static class DashboardCalculator
     }
 
     /// <summary>
-    /// Total exited plus the mean first-status→exit-status time in hours. The
-    /// average only considers exited declarations that have both a first and an
-    /// exit timestamp; when none qualify it is null (not derivable).
-    /// </summary>
-    public static ClearanceSummary Clearances(IEnumerable<CusDecView> cusDecs)
-    {
-        var exited = cusDecs.Where(IsExited).ToList();
-        var durations = new List<double>();
-        foreach (var c in exited)
-        {
-            var first = FirstMoment(c);
-            var exit = ExitMoment(c);
-            if (first is { } f && exit is { } e && e >= f)
-                durations.Add((e - f).TotalHours);
-        }
-        double? avg = durations.Count == 0 ? null : Math.Round(durations.Average(), 2);
-        return new ClearanceSummary(exited.Count, avg);
-    }
-
-    /// <summary>
     /// Pending / active / expired subscription counts.
     /// Pending counts requests still awaiting a response; active and expired are
     /// derived from member subscriptions against <paramref name="today"/>.
@@ -112,20 +92,4 @@ public static class DashboardCalculator
         return new SubscriptionCounts(pending, active, expired);
     }
 
-    // The exit moment is the current (latest) event's timestamp, since a
-    // declaration is only "exited" when its current status is the exit status.
-    private static DateTime? ExitMoment(CusDecView cusDec)
-    {
-        if (cusDec.LatestRule is { CountsAsExit: true, At: { } ruleAt }) return ruleAt;
-        return cusDec.Events
-            .OrderBy(e => e.Sequence ?? int.MinValue)
-            .ThenBy(e => e.At ?? DateTime.MinValue)
-            .LastOrDefault()?.At;
-    }
-
-    private static DateTime? FirstMoment(CusDecView cusDec) => cusDec.Events
-        .Where(e => e.At is not null)
-        .Select(e => e.At)
-        .DefaultIfEmpty(null)
-        .Min();
 }

@@ -79,35 +79,6 @@ public class DashboardCalculatorTests
         Assert.Equal(0.75, DashboardCalculator.WeeklyAverage(weekly));
     }
 
-    // ── Clearances ───────────────────────────────────────────────────────────
-
-    [Fact]
-    public void Clearances_averages_first_to_exit_hours_only_for_exited()
-    {
-        var cusDecs = new[]
-        {
-            CusDec(Base, ("Registered", Base, 1), ("Totally exited", Base.AddHours(10), 2)), // 10h
-            CusDec(Base, ("Registered", Base, 1), ("Totally exited", Base.AddHours(20), 2)), // 20h
-            CusDec(Base, ("Registered", Base, 1)),                                           // not exited
-        };
-
-        var clearances = DashboardCalculator.Clearances(cusDecs);
-
-        Assert.Equal(2, clearances.TotalExited);
-        Assert.Equal(15.0, clearances.AvgClearanceHours);
-    }
-
-    [Fact]
-    public void Clearances_avg_is_null_when_no_exited_declarations()
-    {
-        var cusDecs = new[] { CusDec(Base, ("Registered", Base, 1)) };
-
-        var clearances = DashboardCalculator.Clearances(cusDecs);
-
-        Assert.Equal(0, clearances.TotalExited);
-        Assert.Null(clearances.AvgClearanceHours);
-    }
-
     // ── Subscription counts ──────────────────────────────────────────────────
 
     [Fact]

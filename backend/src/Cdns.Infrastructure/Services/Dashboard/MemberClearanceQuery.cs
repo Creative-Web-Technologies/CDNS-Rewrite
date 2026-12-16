@@ -1,4 +1,5 @@
 using Cdns.Application.Feature.Dashboard;
+using Cdns.Domain.Entities.CusdecTables;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Services.Cusdec;
 using Microsoft.EntityFrameworkCore;
@@ -26,12 +27,24 @@ internal static class MemberClearanceQuery
     public static async Task<MemberClearanceSummary> LoadAsync(
         CdnsDbContext db, long memberId, CancellationToken ct)
     {
-        var declarations = await db.CusDecs
+        var declarations = db.CusDecs
             .Where(c =>
                 ((c.DeclarantClaimedById == memberId || c.DeclarantCompletedById == memberId)
                     && c.DeclarantDisclaimedById == null)
                 || ((c.ConsigneeClaimedById == memberId || c.ConsigneeCompletedById == memberId)
-                    && c.ConsigneeDisclaimedById == null))
+                    && c.ConsigneeDisclaimedById == null));
+
+        return MemberClearances.Build(await InputsAsync(db, declarations, ct));
+    }
+
+    /// <summary>
+    /// Loads the clearance inputs (registration, exit match, first exit row) for the given
+    /// declarations. Shared by the member and master clearance cards.
+    /// </summary>
+    internal static async Task<IReadOnlyList<MemberClearanceInput>> InputsAsync(
+        CdnsDbContext db, IQueryable<CusDec> declarationSource, CancellationToken ct)
+    {
+        var declarations = await declarationSource
             .Select(c => new
             {
                 c.OfficeCode,
@@ -49,7 +62,7 @@ internal static class MemberClearanceQuery
 
         var rules = await CusDecCompletionRuleLoader.LoadRulesAsync(db, ct);
 
-        var inputs = declarations.Select(d =>
+        return declarations.Select(d =>
         {
             var rows = d.Statuses
                 .Select(s => ((string?)s.Status, (DateTime?)s.StatusDateTime))
@@ -59,8 +72,6 @@ internal static class MemberClearanceQuery
                 d.RegistrationDate,
                 rules.Evaluate(rows, d.OfficeCode),
                 rules.FirstExitAt(rows, d.OfficeCode));
-        });
-
-        return MemberClearances.Build(inputs);
+        }).ToList();
     }
 }

@@ -11,8 +11,6 @@ public sealed record MonthlyCompletedPoint(int Month, int Count);
 
 public sealed record WeeklyPoint(DateOnly WeekStart, int Registered);
 
-public sealed record ClearanceSummary(int TotalExited, double? AvgClearanceHours);
-
 /// <summary>
 /// The member's "Total clearances" card: average registration→exit time (null when
 /// no declaration qualifies), the total of the same times in hours, and how many
@@ -78,7 +76,7 @@ public sealed record CompanyDashboardSummary(
     IReadOnlyList<MonthlyCompletedPoint> MonthlyCompleted,
     IReadOnlyList<WeeklyPoint> Weekly,
     double WeeklyAverage,
-    ClearanceSummary Clearances,
+    MemberClearanceSummary Clearances,
     IReadOnlyList<DashboardNotification> RecentNotifications,
     PaymentSummary PaymentSummary);
 
