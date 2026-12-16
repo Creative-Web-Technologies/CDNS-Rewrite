@@ -6,6 +6,7 @@ using Cdns.Infrastructure.Email;
 using Cdns.Infrastructure.ExternalServices;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
+using Cdns.Infrastructure.Services.Activity;
 using Cdns.Infrastructure.Services.Auth;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -72,6 +73,7 @@ public static class DependencyInjection
             services.AddScoped<IEregService, ClosedEregService>();
         services.AddEmail(configuration);
         services.AddScoped<IAuthResultIssuer, MemberLoginSessionIssuer>();
+        services.AddScoped<IMemberActivityLogger, MemberActivityLogger>();
         services.AddScoped<ILoginService, LoginService>();
         services.AddScoped<IMasterActivationService, MasterActivationService>();
         services.AddScoped<IPasswordResetService, PasswordResetService>();

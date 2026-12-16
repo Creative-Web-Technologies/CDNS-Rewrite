@@ -1,5 +1,6 @@
 using Cdns.Application.Auth;
 using Cdns.Application.Email;
+using Cdns.Application.Interfaces;
 using Cdns.Application.Security;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
@@ -17,6 +18,10 @@ public class PasswordResetService : IPasswordResetService
     private readonly IMemoryCache _cache;
     private readonly OtpChallengeStore _otp;
     private readonly ILogger<PasswordResetService> _logger;
+    private readonly IMemberActivityLogger _activity;
+
+    private const string SendOtpOperation = "PasswordResetService.SendOtpAsync";
+    private const string ResetOperation = "PasswordResetService.ResetPasswordAsync";
 
     public PasswordResetService(
         CdnsDbContext db,
@@ -24,7 +29,8 @@ public class PasswordResetService : IPasswordResetService
         IMailService mail,
         IMemoryCache cache,
         OtpChallengeStore otp,
-        ILogger<PasswordResetService> logger)
+        ILogger<PasswordResetService> logger,
+        IMemberActivityLogger activity)
     {
         _db = db;
         _hasher = hasher;
@@ -32,6 +38,7 @@ public class PasswordResetService : IPasswordResetService
         _cache = cache;
         _otp = otp;
         _logger = logger;
+        _activity = activity;
     }
 
     public async Task<SendOtpResult> SendOtpAsync(string userName, CancellationToken ct = default)
@@ -55,6 +62,7 @@ public class PasswordResetService : IPasswordResetService
         memberUser.IsActiveOtp = true;
         memberUser.LastOtpGeneratedDateTime = DateTimeOffset.UtcNow;
         await _db.SaveChangesAsync(ct);
+        await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.PasswordResetRequested, SendOtpOperation);
 
         // Sent inline. The endpoint answers 200 whatever happens here.
         var toEmail = ResolveRecipient(memberUser.Member.Email, memberUser.UserName);
@@ -123,6 +131,7 @@ public class PasswordResetService : IPasswordResetService
         memberUser.IsWrongAttempt = false;
 
         await _db.SaveChangesAsync(ct);
+        await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.PasswordReset, ResetOperation);
 
         _cache.Remove(AuthCacheKeys.WrongAttempts(memberUser.UserName));
 

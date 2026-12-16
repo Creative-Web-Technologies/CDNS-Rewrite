@@ -10,6 +10,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Cdns.Infrastructure.Tests.Activity;
 
 namespace Cdns.Infrastructure.Tests;
 
@@ -45,7 +46,7 @@ public class ProfileServiceTests
             http.HttpContext!.Request.Headers.Cookie = $"session_id={sid}";
 
         var svc = new ProfileService(db, new FakeCurrentUser(memberId), Hasher, storage,
-            new MemoryCache(new MemoryCacheOptions()), http);
+            new MemoryCache(new MemoryCacheOptions()), http, ActivityTestDoubles.RealLogger(db));
         return (svc, db, storage, http);
     }
 
@@ -72,6 +73,50 @@ public class ProfileServiceTests
             },
         });
         db.SaveChanges();
+    }
+
+    [Fact]
+    public async Task ChangePassword_Success_WritesOnePasswordChangedRow()
+    {
+        var (svc, db, _, _) = Build(nameof(ChangePassword_Success_WritesOnePasswordChangedRow), 1);
+        await using var _db = db;
+        SeedMemberUser(db, 1, "Current#123");
+
+        var result = await svc.ChangePasswordAsync("Current#123", "NewPass#123");
+
+        Assert.IsType<ChangePasswordResult.Success>(result);
+        var row = Assert.Single(db.MemberActivityLogs);
+        Assert.Equal(1, row.MemberId);
+        Assert.Equal("PasswordChanged", row.Activity);
+        Assert.DoesNotContain("NewPass", row.ActivityJson ?? "");
+        Assert.DoesNotContain("Current#123", row.ActivityJson ?? "");
+    }
+
+    [Fact]
+    public async Task ChangePassword_WrongCurrent_WritesNoActivityRow()
+    {
+        var (svc, db, _, _) = Build(nameof(ChangePassword_WrongCurrent_WritesNoActivityRow), 1);
+        await using var _db = db;
+        SeedMemberUser(db, 1, "Current#123");
+
+        await svc.ChangePasswordAsync("wrong", "NewPass#123");
+
+        Assert.Empty(db.MemberActivityLogs);
+    }
+
+    [Fact]
+    public async Task ChangeNotificationEmail_WritesOneRowWithoutTheAddress()
+    {
+        var (svc, db, _, _) = Build(nameof(ChangeNotificationEmail_WritesOneRowWithoutTheAddress), 1);
+        await using var _db = db;
+        SeedMemberUser(db, 1, "Current#123");
+
+        await svc.ChangeNotificationEmailAsync("alerts@x.lk");
+
+        var row = Assert.Single(db.MemberActivityLogs);
+        Assert.Equal("NotificationEmailChanged", row.Activity);
+        Assert.Equal(1, row.MemberId);
+        Assert.DoesNotContain("alerts@x.lk", row.ActivityJson ?? "");
     }
 
     [Fact]

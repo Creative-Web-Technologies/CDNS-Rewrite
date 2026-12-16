@@ -144,7 +144,8 @@ public class AuthEmailFlowTests
     }
 
     private PasswordResetService Reset(CdnsDbContext db, IMailService mail) =>
-        new(db, new Pbkdf2PasswordHasher(), mail, _cache, _otp, NullLogger<PasswordResetService>.Instance);
+        new(db, new Pbkdf2PasswordHasher(), mail, _cache, _otp, NullLogger<PasswordResetService>.Instance,
+            Cdns.Infrastructure.Tests.Activity.ActivityTestDoubles.RealLogger(db));
 
     [Fact]
     public async Task ForgotPassword_SendFails_StillSent_ReleasesPermit()

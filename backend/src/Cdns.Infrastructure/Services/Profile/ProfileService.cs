@@ -26,6 +26,10 @@ public sealed class ProfileService : IProfileService
     private readonly IProfileImageStorage _storage;
     private readonly IMemoryCache _cache;
     private readonly IHttpContextAccessor _http;
+    private readonly IMemberActivityLogger _activity;
+
+    private const string ChangePasswordOperation = "ProfileService.ChangePasswordAsync";
+    private const string ChangeEmailOperation = "ProfileService.ChangeNotificationEmailAsync";
 
     // Mirror LoginService so a wrong current password counts toward the same lockout.
     private const int MaxFailedAttempts = 5;
@@ -40,7 +44,8 @@ public sealed class ProfileService : IProfileService
         IPasswordHasher hasher,
         IProfileImageStorage storage,
         IMemoryCache cache,
-        IHttpContextAccessor http)
+        IHttpContextAccessor http,
+        IMemberActivityLogger activity)
     {
         _db = db;
         _currentUser = currentUser;
@@ -48,6 +53,7 @@ public sealed class ProfileService : IProfileService
         _storage = storage;
         _cache = cache;
         _http = http;
+        _activity = activity;
     }
 
     private async Task<MemberUser> LoadMemberUserAsync(CancellationToken ct)
@@ -153,6 +159,7 @@ public sealed class ProfileService : IProfileService
             _db.MemberLoginSessions.RemoveRange(others);
 
         await _db.SaveChangesAsync(ct);
+        await _activity.LogAsync(mu.MemberId, MemberActivityEvent.PasswordChanged, ChangePasswordOperation);
         return new ChangePasswordResult.Success();
     }
 
@@ -186,6 +193,7 @@ public sealed class ProfileService : IProfileService
 
         m.NotificationEmail = toStore;
         await _db.SaveChangesAsync(ct);
+        await _activity.LogAsync(mu.MemberId, MemberActivityEvent.NotificationEmailChanged, ChangeEmailOperation);
 
         var effective = NotificationEmailResolver.Resolve(m.NotificationEmail, m.Email, mu.UserName);
         return new ChangeNotificationEmailResult.Success(m.NotificationEmail, effective);

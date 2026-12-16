@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Cdns.Application.Auth;
 using Cdns.Application.Interfaces;
 using Cdns.Domain.Enums;
+using Microsoft.AspNetCore.Http;
 using Cdns.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -9,6 +10,31 @@ namespace Cdns.Api.Endpoints.Auth;
 
 public static class AuthEndpoints
 {
+    private const string LogoutOperation = "AuthEndpoints.Logout";
+
+    /// <summary>Deletes the caller's session row (if any), logs the logout, and clears the cookie.</summary>
+    public static async Task<IResult> LogoutAsync(
+        HttpContext ctx, CdnsDbContext db, IMemberActivityLogger activity, CancellationToken ct)
+    {
+        if (ctx.Request.Cookies.TryGetValue("session_id", out var rawSessionId) &&
+            Guid.TryParse(rawSessionId, out var sessionId))
+        {
+            var session = await db.MemberLoginSessions
+                .FirstOrDefaultAsync(s => s.SessionId == sessionId, ct);
+
+            if (session is not null)
+            {
+                var memberId = session.MemberId;
+                db.MemberLoginSessions.Remove(session);
+                await db.SaveChangesAsync(ct);
+                await activity.LogAsync(memberId, MemberActivityEvent.Logout, LogoutOperation);
+            }
+        }
+
+        ctx.Response.Cookies.Delete("session_id");
+        return Results.Ok();
+    }
+
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
         var auth = app.MapGroup("/api/auth");
@@ -61,24 +87,8 @@ public static class AuthEndpoints
         }).RequireAuthorization();
 
         // Invalidates the session row and clears the cookie
-        auth.MapPost("/logout", async (HttpContext ctx, CdnsDbContext db, CancellationToken ct) =>
-        {
-            if (ctx.Request.Cookies.TryGetValue("session_id", out var rawSessionId) &&
-                Guid.TryParse(rawSessionId, out var sessionId))
-            {
-                var session = await db.MemberLoginSessions
-                    .FirstOrDefaultAsync(s => s.SessionId == sessionId, ct);
-
-                if (session is not null)
-                {
-                    db.MemberLoginSessions.Remove(session);
-                    await db.SaveChangesAsync(ct);
-                }
-            }
-
-            ctx.Response.Cookies.Delete("session_id");
-            return Results.Ok();
-        });
+        auth.MapPost("/logout", (HttpContext ctx, CdnsDbContext db, IMemberActivityLogger activity, CancellationToken ct) =>
+            LogoutAsync(ctx, db, activity, ct));
 
         // Bot check happens once, at login. These steps are protected by the single-use,
         // 15-minute activation ticket that login issues.

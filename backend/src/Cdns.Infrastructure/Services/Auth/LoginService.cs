@@ -16,9 +16,11 @@ public class LoginService : ILoginService
     private readonly IAuthResultIssuer _issuer;
     private readonly IMemoryCache _cache;
     private readonly AuthTicketStore _tickets;
+    private readonly IMemberActivityLogger _activity;
 
     private const int MaxFailedAttempts = 5;
     private const int LockoutMinutes = 20;
+    private const string LoginOperation = "LoginService.LoginAsync";
 
     /// <summary>How long the master activation ticket issued at login stays valid.</summary>
     public static readonly TimeSpan ActivationTicketLifetime = TimeSpan.FromMinutes(15);
@@ -29,7 +31,8 @@ public class LoginService : ILoginService
         IEregService ereg,
         IAuthResultIssuer issuer,
         IMemoryCache cache,
-        AuthTicketStore tickets)
+        AuthTicketStore tickets,
+        IMemberActivityLogger activity)
     {
         _db = db;
         _hasher = hasher;
@@ -37,6 +40,7 @@ public class LoginService : ILoginService
         _issuer = issuer;
         _cache = cache;
         _tickets = tickets;
+        _activity = activity;
     }
 
 
@@ -86,9 +90,12 @@ public class LoginService : ILoginService
                     memberUser.IsWrongAttempt = true;
                     memberUser.LastLoginAttemptDateTime = DateTimeOffset.UtcNow;
                     await _db.SaveChangesAsync(ct);
+                    await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.LoginFailed, LoginOperation, "EregRejected");
+                    await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.AccountLocked, LoginOperation, "TooManyFailures");
                     return new LoginResult.AccountLocked();
                 }
 
+                await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.LoginFailed, LoginOperation, "EregRejected");
                 return new LoginResult.InvalidCredentials();
             }
 
@@ -124,8 +131,12 @@ public class LoginService : ILoginService
                 memberUser.IsWrongAttempt = true;
                 memberUser.LastLoginAttemptDateTime = DateTimeOffset.UtcNow;
                 await _db.SaveChangesAsync(ct);
+                await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.LoginFailed, LoginOperation, "WrongPassword");
+                await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.AccountLocked, LoginOperation, "TooManyFailures");
+                return new LoginResult.InvalidCredentials();
             }
 
+            await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.LoginFailed, LoginOperation, "WrongPassword");
             return new LoginResult.InvalidCredentials();
         }
 
@@ -135,6 +146,7 @@ public class LoginService : ILoginService
         await _db.SaveChangesAsync(ct);
 
         var sessionToken = await _issuer.IssueAsync(memberUser.MemberId, memberUser.UserName, ct);
+        await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.LoginSucceeded, LoginOperation);
         var portal = memberUser.MemberType == MemberType.CompanyMasterMember ? "Company" : "Member";
         return new LoginResult.Success(sessionToken, portal);
     }
