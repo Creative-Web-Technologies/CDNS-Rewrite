@@ -29,6 +29,7 @@ using Cdns.Infrastructure.Services.Profile;
 using Cdns.Infrastructure.Services.Subscriptions;
 using Cdns.Infrastructure.Services.Support;
 using Cdns.Infrastructure.Sync;
+using Cdns.Infrastructure.Services.Members;
 
 
 namespace Cdns.Infrastructure;
@@ -89,6 +90,7 @@ public static class DependencyInjection
         services.AddScoped<ISubscriptionAccessService, SubscriptionAccessService>();
         services.AddScoped<IMasterSubscriptionRequestService, MasterSubscriptionRequestService>();
         services.AddScoped<IMasterSubscriptionService, MasterSubscriptionService>();
+        services.AddScoped<IMasterMemberService, MasterMemberService>();
         services.AddScoped<CusDecSubscriptionScope>();
         services.AddScoped<ICusDecService, CusDecService>();
         services.AddScoped<IContainerService, ContainerService>();
