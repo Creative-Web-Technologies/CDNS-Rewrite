@@ -1,15 +1,5 @@
 .mr-stack { display: flex; flex-direction: column; gap: 20px; }
 
-.mr-page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-.mr-page-title { margin: 0; font-size: 20px; font-weight: 700; color: var(--ink); }
-.mr-page-subtitle { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
-
 .mr-filters { padding: 4px 0; }
 .mr-filter-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
 .mr-filter-field { display: flex; flex-direction: column; gap: 6px; min-width: 160px; flex: 1; }

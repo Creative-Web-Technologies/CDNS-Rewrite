@@ -120,13 +120,6 @@ export default function MasterSubscriptionsPage() {
   return (
     <PageTransition>
       <div className="ms-stack">
-        <div className="ms-page-header">
-          <div>
-            <h1 className="ms-page-title">Subscriptions</h1>
-            <p className="ms-page-subtitle">Subscriptions you have issued to members.</p>
-          </div>
-        </div>
-
         <Card title="Filter">
           <div className="ms-filters">
             <div className="ms-filter-row">

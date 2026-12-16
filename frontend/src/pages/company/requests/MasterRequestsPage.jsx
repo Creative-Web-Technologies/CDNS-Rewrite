@@ -114,13 +114,6 @@ export default function MasterRequestsPage() {
   return (
     <PageTransition>
       <div className="mr-stack">
-        <div className="mr-page-header">
-          <div>
-            <h1 className="mr-page-title">Subscription requests</h1>
-            <p className="mr-page-subtitle">Requests from members of companies you administer.</p>
-          </div>
-        </div>
-
         <Card title="Filter">
           <div className="mr-filters">
             <div className="mr-filter-row">
