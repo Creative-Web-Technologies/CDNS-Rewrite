@@ -13,10 +13,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Cdns.Infrastructure.Tests;
 
 /// <summary>
-/// Member vs Master visibility on the CusDec page. A Member sees only unclaimed
-/// declarations and their own; a colleague's claim or disclaim is hidden (404 on
-/// detail, timeline and offices). Acknowledge on a colleague's claim still returns Ok
-/// with the same shape, and reveals no colleague name. A Master sees the whole company side.
+/// Member and Master views of the company side of the CusDec page. A Member sees every
+/// company declaration, including colleagues' claims and disclaims, with colleague names.
+/// "Claimed by me" is an optional filter (OnlyMine). Acknowledge, disclaim, complete and
+/// reopen keep their rules: only the claimant can complete or reopen, and nobody can
+/// override an existing claim or disclaim. A Master sees the same company side.
 /// </summary>
 public class CusDecMemberVisibilityTests
 {
@@ -127,35 +128,41 @@ public class CusDecMemberVisibilityTests
     }
 
     private static CusDecListQuery Query(string tab = "tracking", string state = "all",
-        string? search = null, int page = 1, int pageSize = 10)
-        => new(tab, state, search, null, null, null, null, page, pageSize, null, null, null);
+        string? search = null, int page = 1, int pageSize = 10, bool onlyMine = false)
+        => new(tab, state, search, null, null, null, null, page, pageSize, null, null, null, onlyMine);
 
     private static long[] Ids(CusDecListResponse r) =>
         r.Items.Select(i => i.CusDecId).OrderBy(i => i).ToArray();
 
-    // ── Member: list, tabs, counts, paging, search ────────────────────────────
+    // ── Member: company-side list, tabs and counts (colleagues included) ─────
 
     [Fact]
-    public async Task Member_StripAndTabs_ShowOnlyUnclaimedAndOwn()
+    public async Task Member_List_ShowsColleaguesClaimedAndDisclaimedRows()
     {
-        var h = Build(nameof(Member_StripAndTabs_ShowOnlyUnclaimedAndOwn), new FakeCurrentUser(MeId), MeId);
+        var h = Build(nameof(Member_List_ShowsColleaguesClaimedAndDisclaimedRows), new FakeCurrentUser(MeId), MeId);
+        await using var _ = h.Db;
+
+        var tracking = (await h.Service.GetCusDecsAsync(SubId, Query("tracking"))).Value!;
+        Assert.Equal(new[] { UnclaimedA, MineInProgress, OtherInProgress, UnclaimedB }, Ids(tracking));
+
+        var completed = (await h.Service.GetCusDecsAsync(SubId, Query("completed"))).Value!;
+        Assert.Equal(new[] { MineCompleted, OtherCompleted }, Ids(completed));
+
+        var disclaimed = (await h.Service.GetCusDecsAsync(SubId, Query("disclaimed"))).Value!;
+        Assert.Equal(new[] { MineDisclaimed, OtherDisclaimed }, Ids(disclaimed));
+    }
+
+    [Fact]
+    public async Task Member_StripCounts_AreCompanyWide()
+    {
+        var h = Build(nameof(Member_StripCounts_AreCompanyWide), new FakeCurrentUser(MeId), MeId);
         await using var _ = h.Db;
 
         var counts = (await h.Service.GetSubscriptionStripAsync(SubId)).Value!.Counts;
         Assert.Equal(2, counts.TrackingNew);        // 1, 8
-        Assert.Equal(1, counts.TrackingInProgress); // 2 (not 5)
-        Assert.Equal(1, counts.Completed);          // 3 (not 6)
-        Assert.Equal(1, counts.Disclaimed);         // 4 (not 7)
-
-        var tracking = (await h.Service.GetCusDecsAsync(SubId, Query("tracking"))).Value!;
-        Assert.Equal(3, tracking.TotalCount);
-        Assert.Equal(new[] { UnclaimedA, MineInProgress, UnclaimedB }, Ids(tracking));
-
-        var completed = (await h.Service.GetCusDecsAsync(SubId, Query("completed"))).Value!;
-        Assert.Equal(new[] { MineCompleted }, Ids(completed));
-
-        var disclaimed = (await h.Service.GetCusDecsAsync(SubId, Query("disclaimed"))).Value!;
-        Assert.Equal(new[] { MineDisclaimed }, Ids(disclaimed));
+        Assert.Equal(2, counts.TrackingInProgress); // 2 and 5
+        Assert.Equal(2, counts.Completed);          // 3 and 6
+        Assert.Equal(2, counts.Disclaimed);         // 4 and 7
     }
 
     [Fact]
@@ -183,141 +190,261 @@ public class CusDecMemberVisibilityTests
         var page1 = (await h.Service.GetCusDecsAsync(SubId, Query("tracking", pageSize: 2, page: 1))).Value!;
         var page2 = (await h.Service.GetCusDecsAsync(SubId, Query("tracking", pageSize: 2, page: 2))).Value!;
 
-        Assert.Equal(3, page1.TotalCount);
+        Assert.Equal(4, page1.TotalCount);
         Assert.Equal(2, page1.Items.Count);
-        Assert.Equal(3, page2.TotalCount);
-        Assert.Single(page2.Items);
+        Assert.Equal(4, page2.TotalCount);
+        Assert.Equal(2, page2.Items.Count);
         var listed = Ids(page1).Concat(Ids(page2)).OrderBy(i => i).ToArray();
-        Assert.Equal(new[] { UnclaimedA, MineInProgress, UnclaimedB }, listed);
+        Assert.Equal(new[] { UnclaimedA, MineInProgress, OtherInProgress, UnclaimedB }, listed);
     }
 
     [Fact]
-    public async Task Member_Search_CannotFindColleagueClaim()
+    public async Task Member_Search_FindsColleagueClaim()
     {
-        var h = Build(nameof(Member_Search_CannotFindColleagueClaim), new FakeCurrentUser(MeId), MeId);
+        var h = Build(nameof(Member_Search_FindsColleagueClaim), new FakeCurrentUser(MeId), MeId);
         await using var _ = h.Db;
 
         var result = (await h.Service.GetCusDecsAsync(SubId, Query("tracking", search: "CD-5"))).Value!;
-        Assert.Equal(0, result.TotalCount);
-    }
-
-    // ── Member: detail, timeline, offices (404 for colleague's claim / disclaim) ─
-
-    [Fact]
-    public async Task Member_Detail_ColleagueClaimed_IsNotFound()
-    {
-        var h = Build(nameof(Member_Detail_ColleagueClaimed_IsNotFound), new FakeCurrentUser(MeId), MeId);
-        await using var _ = h.Db;
-
-        var r = await h.Service.GetCusDecDetailAsync(SubId, OtherInProgress);
-        Assert.False(r.IsOk);
-        Assert.Equal(SubscriptionAccessCode.NotFound, r.Code);
+        Assert.Equal(new[] { OtherInProgress }, Ids(result));
     }
 
     [Fact]
-    public async Task Member_Detail_ColleagueDisclaimed_IsNotFound()
+    public async Task Member_OfficeCodes_IncludeColleagueOffice()
     {
-        var h = Build(nameof(Member_Detail_ColleagueDisclaimed_IsNotFound), new FakeCurrentUser(MeId), MeId);
-        await using var _ = h.Db;
-
-        var r = await h.Service.GetCusDecDetailAsync(SubId, OtherDisclaimed);
-        Assert.Equal(SubscriptionAccessCode.NotFound, r.Code);
-    }
-
-    [Fact]
-    public async Task Member_Detail_Unclaimed_IsAllowed()
-    {
-        var h = Build(nameof(Member_Detail_Unclaimed_IsAllowed), new FakeCurrentUser(MeId), MeId);
-        await using var _ = h.Db;
-
-        var r = await h.Service.GetCusDecDetailAsync(SubId, UnclaimedA);
-        Assert.True(r.IsOk);
-        Assert.Equal(UnclaimedA, r.Value!.CusDecId);
-    }
-
-    [Fact]
-    public async Task Member_Timeline_ColleagueClaimed_IsNotFound()
-    {
-        var h = Build(nameof(Member_Timeline_ColleagueClaimed_IsNotFound), new FakeCurrentUser(MeId), MeId);
-        await using var _ = h.Db;
-
-        var r = await h.Service.GetCusDecTimelineAsync(SubId, OtherInProgress);
-        Assert.Equal(SubscriptionAccessCode.NotFound, r.Code);
-    }
-
-    [Fact]
-    public async Task Member_OfficeCodes_ExcludeColleagueOnlyOffice()
-    {
-        var h = Build(nameof(Member_OfficeCodes_ExcludeColleagueOnlyOffice), new FakeCurrentUser(MeId), MeId);
+        var h = Build(nameof(Member_OfficeCodes_IncludeColleagueOffice), new FakeCurrentUser(MeId), MeId);
         await using var _ = h.Db;
 
         var offices = (await h.Service.GetOfficeCodesAsync(SubId)).Value!;
         Assert.Contains("COL", offices);
-        Assert.DoesNotContain("XYZ", offices);
+        Assert.Contains("XYZ", offices);
     }
 
-    // ── Member: actions (item 4: acknowledge on a colleague's claim) ──────────
+    // ── Member: detail and timeline for colleague rows ───────────────────────
 
     [Fact]
-    public async Task Member_Acknowledge_ColleagueClaimed_ReturnsOk_RevealsNoNames_AndKeepsClaimer()
+    public async Task Member_Detail_ColleagueClaimedAndDisclaimed_IsOk()
     {
-        var h = Build(nameof(Member_Acknowledge_ColleagueClaimed_ReturnsOk_RevealsNoNames_AndKeepsClaimer),
+        var h = Build(nameof(Member_Detail_ColleagueClaimedAndDisclaimed_IsOk), new FakeCurrentUser(MeId), MeId);
+        await using var _ = h.Db;
+
+        Assert.True((await h.Service.GetCusDecDetailAsync(SubId, OtherInProgress)).IsOk);
+        Assert.True((await h.Service.GetCusDecDetailAsync(SubId, OtherDisclaimed)).IsOk);
+        Assert.True((await h.Service.GetCusDecTimelineAsync(SubId, OtherInProgress)).IsOk);
+    }
+
+    // ── Member: "Claimed by me" / "Disclaimed by me" filter (OnlyMine) ───────
+
+    [Fact]
+    public async Task Member_OnlyMine_OnTrackingAll_TotalMatchesPaging_CountsUnchanged()
+    {
+        var h = Build(nameof(Member_OnlyMine_OnTrackingAll_TotalMatchesPaging_CountsUnchanged),
+            new FakeCurrentUser(MeId), MeId);
+        await using var _ = h.Db;
+        h.Db.CusDecs.Add(new CusDec
+        {
+            CusDecId = 9, CusDecNumber = "CD-9", DeclarantCompanyId = CompanyId,
+            DeclarantClaimedById = MeId, DeclarantClaimedDateTime = StatusBase,
+            CusDecDate = StatusBase, OfficeCode = "COL", GlobalIdentity = Guid.NewGuid(),
+            CusDecExternalSystemNumber = 9, DeclarantCompanyName = "Decl Co", ConsigneeCompanyName = "Cons Co",
+        });
+        await h.Db.SaveChangesAsync();
+
+        var countsBefore = (await h.Service.GetSubscriptionStripAsync(SubId)).Value!.Counts;
+        var page1 = (await h.Service.GetCusDecsAsync(SubId, Query("tracking", pageSize: 1, page: 1, onlyMine: true))).Value!;
+        var page2 = (await h.Service.GetCusDecsAsync(SubId, Query("tracking", pageSize: 1, page: 2, onlyMine: true))).Value!;
+        var countsAfter = (await h.Service.GetSubscriptionStripAsync(SubId, onlyMine: true)).Value!.Counts;
+
+        // Only my two in-progress rows (2 and 9) are listed; the total and the pages agree.
+        Assert.Equal(2, page1.TotalCount);
+        Assert.Equal(2, page2.TotalCount);
+        Assert.Single(page1.Items);
+        Assert.Single(page2.Items);
+        Assert.Equal(new[] { MineInProgress, 9L }, Ids(page1).Concat(Ids(page2)).OrderBy(i => i).ToArray());
+
+        // Badges follow the toggle: In progress counts only my claims (2 and 9), not 5 as well.
+        Assert.Equal(3, countsBefore.TrackingInProgress); // 2, 5 and 9
+        Assert.Equal(2, countsAfter.TrackingInProgress);  // 2 and 9
+        Assert.Equal(countsBefore.TrackingNew, countsAfter.TrackingNew); // New is ignored by the toggle
+    }
+
+    [Fact]
+    public async Task Member_OnlyMine_OnInProgress_ShowsOnlyMine()
+    {
+        var h = Build(nameof(Member_OnlyMine_OnInProgress_ShowsOnlyMine), new FakeCurrentUser(MeId), MeId);
+        await using var _ = h.Db;
+
+        var on = (await h.Service.GetCusDecsAsync(SubId, Query("tracking", "inprogress", onlyMine: true))).Value!;
+        Assert.Equal(new[] { MineInProgress }, Ids(on));
+    }
+
+    [Fact]
+    public async Task Member_OnlyMine_OnCompleted_ShowsOnlyMine()
+    {
+        var h = Build(nameof(Member_OnlyMine_OnCompleted_ShowsOnlyMine), new FakeCurrentUser(MeId), MeId);
+        await using var _ = h.Db;
+
+        var on = (await h.Service.GetCusDecsAsync(SubId, Query("completed", onlyMine: true))).Value!;
+        Assert.Equal(new[] { MineCompleted }, Ids(on));
+    }
+
+    [Fact]
+    public async Task Member_OnlyMine_OnDisclaimed_ShowsOnlyMine()
+    {
+        var h = Build(nameof(Member_OnlyMine_OnDisclaimed_ShowsOnlyMine), new FakeCurrentUser(MeId), MeId);
+        await using var _ = h.Db;
+
+        var on = (await h.Service.GetCusDecsAsync(SubId, Query("disclaimed", onlyMine: true))).Value!;
+        Assert.Equal(new[] { MineDisclaimed }, Ids(on));
+    }
+
+    [Fact]
+    public async Task Member_OnlyMine_WithNoMatches_IsEmptyWithZeroTotal()
+    {
+        var h = Build(nameof(Member_OnlyMine_WithNoMatches_IsEmptyWithZeroTotal), new FakeCurrentUser(MeId), MeId);
+        await using var _ = h.Db;
+        var mine = await h.Db.CusDecs.SingleAsync(c => c.CusDecId == MineDisclaimed);
+        h.Db.CusDecs.Remove(mine);
+        await h.Db.SaveChangesAsync();
+
+        var r = (await h.Service.GetCusDecsAsync(SubId, Query("disclaimed", onlyMine: true))).Value!;
+        Assert.Equal(0, r.TotalCount);
+        Assert.Empty(r.Items);
+    }
+
+    // ── Member: colleague rows cannot be completed or reopened ───────────────
+
+    [Fact]
+    public async Task Member_ColleagueRows_HaveNoCompleteOrReopenFlags()
+    {
+        var h = Build(nameof(Member_ColleagueRows_HaveNoCompleteOrReopenFlags), new FakeCurrentUser(MeId), MeId);
+        await using var _ = h.Db;
+
+        var inProgress = (await h.Service.GetCusDecsAsync(SubId, Query("tracking", "inprogress"))).Value!;
+        var colleague = inProgress.Items.Single(i => i.CusDecId == OtherInProgress);
+        Assert.False(colleague.CanComplete);
+
+        var completed = (await h.Service.GetCusDecsAsync(SubId, Query("completed"))).Value!;
+        var colleagueDone = completed.Items.Single(i => i.CusDecId == OtherCompleted);
+        Assert.False(colleagueDone.CanReopen);
+    }
+
+    [Fact]
+    public async Task Member_CompleteAndReopen_ColleagueRows_ReturnNotClaimant()
+    {
+        var h = Build(nameof(Member_CompleteAndReopen_ColleagueRows_ReturnNotClaimant), new FakeCurrentUser(MeId), MeId);
+        await using var _ = h.Db;
+
+        Assert.Equal(CusDecActionStatus.NotClaimant, (await h.Service.CompleteAsync(SubId, OtherInProgress)).Status);
+        Assert.Equal(CusDecActionStatus.NotClaimant, (await h.Service.CompleteAsync(SubId, OtherCompleted)).Status);
+        Assert.Equal(CusDecActionStatus.NotClaimant, (await h.Service.ReopenAsync(SubId, OtherCompleted)).Status);
+
+        // Nothing was written to the colleague's rows.
+        var stored = await h.Db.CusDecs.AsNoTracking().SingleAsync(c => c.CusDecId == OtherCompleted);
+        Assert.Equal(OtherId, stored.DeclarantClaimedById);
+        Assert.NotNull(stored.DeclarantCompletedDateTime);
+    }
+
+    // ── Member: acknowledge, disclaim on colleague rows (behaviour as before 6d2248b) ─
+
+    [Fact]
+    public async Task Member_Acknowledge_ColleagueClaimed_ReturnsOk_ShowsColleagueName_KeepsClaimer()
+    {
+        var h = Build(nameof(Member_Acknowledge_ColleagueClaimed_ReturnsOk_ShowsColleagueName_KeepsClaimer),
             new FakeCurrentUser(MeId), MeId);
         await using var _ = h.Db;
 
         var response = await h.Service.AcknowledgeAsync(SubId, OtherInProgress);
 
-        Assert.Equal(SubscriptionAccessCode.Ok, response.Access);
         Assert.Equal(CusDecActionStatus.Ok, response.Status);
-        Assert.NotNull(response.Item);
-        Assert.Equal(OtherInProgress, response.Item!.CusDecId);
-        Assert.Null(response.Item.ClaimedByName);
-        Assert.Null(response.Item.DisclaimedByName);
-        Assert.Null(response.Item.CompletedByName);
-
-        // The colleague's claim is not overwritten.
+        Assert.Contains("Olive", response.Item!.ClaimedByName);
         var stored = await h.Db.CusDecs.AsNoTracking().SingleAsync(c => c.CusDecId == OtherInProgress);
-        Assert.Equal(OtherId, stored.DeclarantClaimedById);
+        Assert.Equal(OtherId, stored.DeclarantClaimedById);   // no override
     }
 
     [Fact]
-    public async Task Member_Acknowledge_ColleagueCompleted_ReturnsOk_RevealsNoNames()
+    public async Task Member_Acknowledge_ColleagueCompleted_ReturnsOk_NoWrite()
     {
-        var h = Build(nameof(Member_Acknowledge_ColleagueCompleted_ReturnsOk_RevealsNoNames),
-            new FakeCurrentUser(MeId), MeId);
+        var h = Build(nameof(Member_Acknowledge_ColleagueCompleted_ReturnsOk_NoWrite), new FakeCurrentUser(MeId), MeId);
         await using var _ = h.Db;
 
         var response = await h.Service.AcknowledgeAsync(SubId, OtherCompleted);
 
         Assert.Equal(CusDecActionStatus.Ok, response.Status);
-        Assert.NotNull(response.Item);
-        Assert.Null(response.Item!.ClaimedByName);
-        Assert.Null(response.Item.CompletedByName);
+        var stored = await h.Db.CusDecs.AsNoTracking().SingleAsync(c => c.CusDecId == OtherCompleted);
+        Assert.Equal(OtherId, stored.DeclarantClaimedById);
+        Assert.Equal(OtherId, stored.DeclarantCompletedById);
     }
 
     [Fact]
-    public async Task Member_Acknowledge_ColleagueDisclaimed_IsNotFound()
+    public async Task Member_Acknowledge_ColleagueDisclaimed_ReturnsAlreadyDisclaimed_NoWrite()
     {
-        var h = Build(nameof(Member_Acknowledge_ColleagueDisclaimed_IsNotFound), new FakeCurrentUser(MeId), MeId);
+        var h = Build(nameof(Member_Acknowledge_ColleagueDisclaimed_ReturnsAlreadyDisclaimed_NoWrite),
+            new FakeCurrentUser(MeId), MeId);
         await using var _ = h.Db;
 
         var response = await h.Service.AcknowledgeAsync(SubId, OtherDisclaimed);
 
-        Assert.Equal(CusDecActionStatus.CusDecNotFound, response.Status);
+        Assert.Equal(CusDecActionStatus.AlreadyDisclaimed, response.Status);
+        var stored = await h.Db.CusDecs.AsNoTracking().SingleAsync(c => c.CusDecId == OtherDisclaimed);
+        Assert.Equal(OtherId, stored.DeclarantDisclaimedById);
+        Assert.Null(stored.DeclarantClaimedById);
     }
 
     [Fact]
-    public async Task Member_Acknowledge_Unclaimed_ClaimsAndShowsOwnName()
+    public async Task Member_Disclaim_ColleagueClaimed_ReturnsAlreadyClaimed_NoWrite()
     {
-        var h = Build(nameof(Member_Acknowledge_Unclaimed_ClaimsAndShowsOwnName), new FakeCurrentUser(MeId), MeId);
+        var h = Build(nameof(Member_Disclaim_ColleagueClaimed_ReturnsAlreadyClaimed_NoWrite),
+            new FakeCurrentUser(MeId), MeId);
+        await using var _ = h.Db;
+
+        var response = await h.Service.DisclaimAsync(SubId, OtherInProgress);
+
+        Assert.Equal(CusDecActionStatus.AlreadyClaimed, response.Status);
+        var stored = await h.Db.CusDecs.AsNoTracking().SingleAsync(c => c.CusDecId == OtherInProgress);
+        Assert.Equal(OtherId, stored.DeclarantClaimedById);
+        Assert.Null(stored.DeclarantDisclaimedById);      // no override
+    }
+
+    [Fact]
+    public async Task Member_Disclaim_ColleagueDisclaimed_ReturnsOk_KeepsColleagueDisclaim()
+    {
+        var h = Build(nameof(Member_Disclaim_ColleagueDisclaimed_ReturnsOk_KeepsColleagueDisclaim),
+            new FakeCurrentUser(MeId), MeId);
+        await using var _ = h.Db;
+
+        var response = await h.Service.DisclaimAsync(SubId, OtherDisclaimed);
+
+        Assert.Equal(CusDecActionStatus.Ok, response.Status);
+        Assert.Contains("Olive", response.Item!.DisclaimedByName);
+        var stored = await h.Db.CusDecs.AsNoTracking().SingleAsync(c => c.CusDecId == OtherDisclaimed);
+        Assert.Equal(OtherId, stored.DeclarantDisclaimedById);   // permanent, not overwritten
+    }
+
+    [Fact]
+    public async Task Member_Acknowledge_Unclaimed_ClaimsForMe()
+    {
+        var h = Build(nameof(Member_Acknowledge_Unclaimed_ClaimsForMe), new FakeCurrentUser(MeId), MeId);
         await using var _ = h.Db;
 
         var response = await h.Service.AcknowledgeAsync(SubId, UnclaimedA);
 
         Assert.Equal(CusDecActionStatus.Ok, response.Status);
-        Assert.NotNull(response.Item!.ClaimedByName);          // own name is shown
+        Assert.NotNull(response.Item!.ClaimedByName);
         var stored = await h.Db.CusDecs.AsNoTracking().SingleAsync(c => c.CusDecId == UnclaimedA);
         Assert.Equal(MeId, stored.DeclarantClaimedById);
+    }
+
+    [Fact]
+    public async Task Member_Disclaim_Unclaimed_DisclaimsForMe()
+    {
+        var h = Build(nameof(Member_Disclaim_Unclaimed_DisclaimsForMe), new FakeCurrentUser(MeId), MeId);
+        await using var _ = h.Db;
+
+        var response = await h.Service.DisclaimAsync(SubId, UnclaimedB);
+
+        Assert.Equal(CusDecActionStatus.Ok, response.Status);
+        var stored = await h.Db.CusDecs.AsNoTracking().SingleAsync(c => c.CusDecId == UnclaimedB);
+        Assert.Equal(MeId, stored.DeclarantDisclaimedById);
     }
 
     [Fact]
@@ -331,21 +458,7 @@ public class CusDecMemberVisibilityTests
         Assert.Equal(CusDecActionStatus.AlreadyDisclaimed, response.Status);
     }
 
-    [Fact]
-    public async Task Member_CompleteAndDisclaim_OnColleagueClaim_UnchangedResponses()
-    {
-        var h = Build(nameof(Member_CompleteAndDisclaim_OnColleagueClaim_UnchangedResponses),
-            new FakeCurrentUser(MeId), MeId);
-        await using var _ = h.Db;
-
-        var complete = await h.Service.CompleteAsync(SubId, OtherInProgress);
-        var disclaim = await h.Service.DisclaimAsync(SubId, OtherInProgress);
-
-        Assert.Equal(CusDecActionStatus.NotClaimant, complete.Status);
-        Assert.Equal(CusDecActionStatus.AlreadyClaimed, disclaim.Status);
-    }
-
-    // ── Master: still sees the whole company side ─────────────────────────────
+    // ── Master: the same company side, unchanged ─────────────────────────────
 
     [Fact]
     public async Task Master_StripAndTabs_SeeColleaguesRows()
@@ -384,5 +497,16 @@ public class CusDecMemberVisibilityTests
 
         Assert.Equal(CusDecActionStatus.Ok, response.Status);
         Assert.NotNull(response.Item!.ClaimedByName);
+    }
+
+    [Fact]
+    public async Task Master_CompleteAndDisclaim_ColleagueClaim_ReturnUnchangedStatuses()
+    {
+        var h = Build(nameof(Master_CompleteAndDisclaim_ColleagueClaim_ReturnUnchangedStatuses),
+            new FakeMasterUser(MasterId), MasterId);
+        await using var _ = h.Db;
+
+        Assert.Equal(CusDecActionStatus.NotClaimant, (await h.Service.CompleteAsync(SubId, OtherInProgress)).Status);
+        Assert.Equal(CusDecActionStatus.AlreadyClaimed, (await h.Service.DisclaimAsync(SubId, OtherInProgress)).Status);
     }
 }

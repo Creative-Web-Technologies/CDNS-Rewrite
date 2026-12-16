@@ -11,7 +11,7 @@ import {
   getStrip, getOffices, getSubscriptions,
   acknowledge, disclaim, complete, reopen,
 } from './cusdecApi';
-import { useCusDecList } from './useCusDecList';
+import { useCusDecList, isMineToggleVisible } from './useCusDecList';
 import { useFitPageSize } from './useFitPageSize';
 import { cusDecFeatures } from './features';
 import { isGateError, gateBlockedInfo, cusDecErrorMessage } from './errorMessages';
@@ -35,9 +35,11 @@ const INITIAL_FILTERS = {
   office: '', fromDate: '', toDate: '', sort: 'newest',
 };
 
-function tabCount(counts, tab) {
+// Badges equal the list each one opens. With the toggle on, Tracking shows only my
+// claims (the In progress count), while New stays company-wide.
+function tabCount(counts, tab, onlyMine) {
   if (!counts) return null;
-  if (tab === 'tracking') return counts.trackingNew + counts.trackingInProgress;
+  if (tab === 'tracking') return onlyMine ? counts.trackingInProgress : counts.trackingNew + counts.trackingInProgress;
   if (tab === 'completed') return counts.completed;
   if (tab === 'disclaimed') return counts.disclaimed;
   return null;
@@ -87,6 +89,7 @@ export default function CusDecWorkspacePage({ portal }) {
   const pickerLink = `/${portal}/cusdecs`;
 
   const [trackingState, setTrackingState] = useState('all');
+  const [onlyMine, setOnlyMine] = useState(false);
   const [filters, setFilters] = useState(INITIAL_FILTERS);
 
   const debouncedSearch = useDebounce(filters.search, 300);
@@ -161,10 +164,18 @@ export default function CusDecWorkspacePage({ portal }) {
   const handleGateErrorRef = useRef(handleGateError);
   useLayoutEffect(() => { handleGateErrorRef.current = handleGateError; });
 
-  const refetchStrip = useCallback(async () => {
+  // Latest toggle value for refetches triggered by actions. Refetches are numbered so a
+  // slow response cannot overwrite a newer one (toggle flips, subscription switches).
+  const onlyMineRef = useRef(false);
+  useLayoutEffect(() => { onlyMineRef.current = onlyMine; });
+  const stripReqRef = useRef(0);
+
+  const refetchStrip = useCallback(async (mine = onlyMineRef.current) => {
     if (!subId) return;
+    const reqId = ++stripReqRef.current;
     try {
-      const data = await getStrip(subId);
+      const data = await getStrip(subId, mine);
+      if (reqId !== stripReqRef.current) return;
       setStrip(data);
     } catch (err) {
       const code = err?.code;
@@ -189,6 +200,7 @@ export default function CusDecWorkspacePage({ portal }) {
     prevSubIdRef.current = subId;
 
     let alive = true;
+    stripReqRef.current += 1; // drop any refetch still in flight for the previous subscription
     setStrip(null);
     setStripLoading(true);
     setStripError(null);
@@ -198,6 +210,7 @@ export default function CusDecWorkspacePage({ portal }) {
     if (isSubIdChange) {
       setTrackingState('all');
       setFilters(INITIAL_FILTERS);
+      setOnlyMine(false);
       setSearchParamsRef.current({ tab: 'tracking', page: '1' }, { replace: true });
     }
 
@@ -263,6 +276,7 @@ export default function CusDecWorkspacePage({ portal }) {
     page,
     pageSize,
     subscriptionType: strip?.subscriptionType,
+    onlyMine,
   });
 
   // Re-measure card height after the rendered cards change (shrink-only).
@@ -331,6 +345,17 @@ export default function CusDecWorkspacePage({ portal }) {
     });
   }
 
+  // The toggle is a member-only filter. It is on the member portal, and only where it applies.
+  const showMineToggle = portal === 'member' && isMineToggleVisible(tab, trackingState);
+
+  // Turning the toggle on or off goes back to page 1 and refreshes the badge counts.
+  function handleMineChange(value) {
+    setOnlyMine(value);
+    setPage(1);
+    refetchStrip(value);
+  }
+
+  // The toggle stays on across tabs. It resets only on subscription change and Clear filters.
   function handleTabChange(newTab) {
     setFilters(INITIAL_FILTERS);
     setTrackingState('all');
@@ -344,6 +369,7 @@ export default function CusDecWorkspacePage({ portal }) {
   function handleClearFilters() {
     setFilters(INITIAL_FILTERS);
     setTrackingState('all');
+    setOnlyMine(false);
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.set('page', '1');
@@ -498,7 +524,7 @@ export default function CusDecWorkspacePage({ portal }) {
   if (!subId) return null;
 
   const counts = strip?.counts;
-  const hasFilters = Object.entries(appliedFilters).some(([k, v]) => k !== 'sort' ? v : v !== 'newest');
+  const hasFilters = (showMineToggle && onlyMine) || Object.entries(appliedFilters).some(([k, v]) => k !== 'sort' ? v : v !== 'newest');
 
   // True only when the loaded list items belong to the same subscription the
   // strip belongs to. During a subscription switch the strip can resolve before
@@ -578,7 +604,7 @@ export default function CusDecWorkspacePage({ portal }) {
               label="Declaration status"
               value={tab}
               onChange={handleTabChange}
-              tabs={TABS.map(({ key, label }) => ({ key, label, count: tabCount(counts, key) }))}
+              tabs={TABS.map(({ key, label }) => ({ key, label, count: tabCount(counts, key, onlyMine) }))}
             />
 
             {/* Tab panel */}
@@ -596,6 +622,9 @@ export default function CusDecWorkspacePage({ portal }) {
                 filters={filters}
                 onChange={handleFilterChange}
                 onClear={handleClearFilters}
+                showMineToggle={showMineToggle}
+                onlyMine={onlyMine}
+                onMineChange={handleMineChange}
               />
 
               {/* Sub-bar */}
@@ -604,7 +633,7 @@ export default function CusDecWorkspacePage({ portal }) {
                   {tab === 'tracking' && (
                     <div className="cd-state-toggle" role="group" aria-label="Filter by state">
                       {[
-                        { key: 'all',        label: 'All',         count: counts ? counts.trackingNew + counts.trackingInProgress : null },
+                        { key: 'all',        label: 'All',         count: counts ? (onlyMine ? counts.trackingInProgress : counts.trackingNew + counts.trackingInProgress) : null },
                         { key: 'new',        label: 'New',         count: counts?.trackingNew ?? null },
                         { key: 'inprogress', label: 'In progress', count: counts?.trackingInProgress ?? null },
                       ].map(({ key, label, count }) => {

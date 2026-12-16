@@ -32,9 +32,9 @@ public class CusDecController : ControllerBase
 
     // GET /api/cusdec/{subId}
     [HttpGet("{subId:long}")]
-    public async Task<IActionResult> GetStrip(long subId, CancellationToken ct)
+    public async Task<IActionResult> GetStrip(long subId, [FromQuery] bool onlyMine = false, CancellationToken ct = default)
     {
-        var result = await _cusDecs.GetSubscriptionStripAsync(subId, ct);
+        var result = await _cusDecs.GetSubscriptionStripAsync(subId, onlyMine, ct);
         return result.IsOk ? Ok(result.Value) : AccessProblem(result.Code);
     }
 
@@ -54,10 +54,11 @@ public class CusDecController : ControllerBase
         [FromQuery] string? declarantTin = null,
         [FromQuery] string? consigneeTin = null,
         [FromQuery] string? cusDecNumber = null,
+        [FromQuery] bool onlyMine = false,
         CancellationToken ct = default)
     {
         var query = new CusDecListQuery(tab, state, search, office, from, to, sort, page, pageSize,
-            declarantTin, consigneeTin, cusDecNumber);
+            declarantTin, consigneeTin, cusDecNumber, onlyMine);
         var result = await _cusDecs.GetCusDecsAsync(subId, query, ct);
         return result.IsOk ? Ok(result.Value) : AccessProblem(result.Code);
     }

@@ -59,15 +59,8 @@ public sealed class CusDecSubscriptionScope
     }
 
     /// <summary>
-    /// True when the signed-in caller is a Member (not the company Master). Read from the
-    /// session's MemberType claim, never from the request. Members see only unclaimed
-    /// declarations and their own; the Master sees the whole company side.
-    /// </summary>
-    private bool IsMemberView => _currentUser.MemberType == MemberType.Member;
-
-    /// <summary>
-    /// Company match on the subscription's side (Declarant or Consignee), with no
-    /// member filtering. Internal building block for the scopes below.
+    /// Company match on the subscription's side (Declarant or Consignee). Every member of
+    /// the company sees the same company-side declarations; no member filtering is applied.
     /// </summary>
     private IQueryable<CusDec> SideScopedCusDecs(MemberSubscription sub) =>
         IsDeclarant(sub)
@@ -75,58 +68,20 @@ public sealed class CusDecSubscriptionScope
             : _db.CusDecs.Where(c => c.ConsigneeCompanyId == sub.CompanyId);
 
     /// <summary>
-    /// Member rule on the subscription's side. Allowed: claimed by me, or unclaimed and
-    /// either not disclaimed or disclaimed by me. Hidden: claimed by a colleague, and
-    /// disclaimed by a colleague. A Master is never filtered here.
-    /// </summary>
-    private IQueryable<CusDec> ApplyMemberVisibility(IQueryable<CusDec> q, MemberSubscription sub)
-    {
-        if (!IsMemberView) return q;
-
-        var me = _currentUser.MemberId;
-        return IsDeclarant(sub)
-            ? q.Where(c => c.DeclarantClaimedById == me
-                || (c.DeclarantClaimedById == null
-                    && (c.DeclarantDisclaimedById == null || c.DeclarantDisclaimedById == me)))
-            : q.Where(c => c.ConsigneeClaimedById == me
-                || (c.ConsigneeClaimedById == null
-                    && (c.ConsigneeDisclaimedById == null || c.ConsigneeDisclaimedById == me)));
-    }
-
-    /// <summary>
-    /// Scopes the CusDec table to declarations visible on the subscription's side. Used by
-    /// the read endpoints (list, strip and counts, detail, timeline, offices). For a Member,
-    /// a colleague's claim and a colleague's disclaim are both excluded (404 on detail).
-    /// Does NOT apply tab filtering.
+    /// Scopes the CusDec table to declarations on the subscription's side. Used by the read
+    /// endpoints (list, strip and counts, detail, timeline, offices) and the action endpoints
+    /// (acknowledge, disclaim, complete, reopen). Does NOT apply tab filtering.
     /// </summary>
     public IQueryable<CusDec> CusDecsScopedTo(MemberSubscription sub) =>
-        ApplyMemberVisibility(SideScopedCusDecs(sub), sub);
-
-    /// <summary>
-    /// Scopes the CusDec table for the action endpoints (acknowledge, disclaim, complete,
-    /// reopen) and for the single-item response they return. For a Member, a colleague's
-    /// claim is still found here, so acknowledge keeps its current response. A colleague's
-    /// disclaim is hidden (not found). A Master is unfiltered.
-    /// </summary>
-    public IQueryable<CusDec> CusDecsForActionScopedTo(MemberSubscription sub)
-    {
-        var q = SideScopedCusDecs(sub);
-        if (!IsMemberView) return q;
-
-        var me = _currentUser.MemberId;
-        return IsDeclarant(sub)
-            ? q.Where(c => c.DeclarantDisclaimedById == null || c.DeclarantDisclaimedById == me)
-            : q.Where(c => c.ConsigneeDisclaimedById == null || c.ConsigneeDisclaimedById == me);
-    }
+        SideScopedCusDecs(sub);
 
     /// <summary>
     /// Scopes the CusDec table to declarations that are visible in the Container page:
-    /// company match on the subscription's side AND claimed AND not disclaimed, and for a
-    /// Member, claimed by me. Completed CusDecs (claimed + not disclaimed + completedDateTime != null) are included.
+    /// company match on the subscription's side AND claimed AND not disclaimed.
+    /// Completed CusDecs (claimed + not disclaimed + completedDateTime != null) are included.
     /// </summary>
-    public IQueryable<CusDec> ContainerVisibleCusDecsScopedTo(MemberSubscription sub)
-    {
-        var claimedAndOpen = IsDeclarant(sub)
+    public IQueryable<CusDec> ContainerVisibleCusDecsScopedTo(MemberSubscription sub) =>
+        IsDeclarant(sub)
             ? _db.CusDecs.Where(c =>
                 c.DeclarantCompanyId == sub.CompanyId &&
                 c.DeclarantClaimedById != null &&
@@ -136,21 +91,14 @@ public sealed class CusDecSubscriptionScope
                 c.ConsigneeClaimedById != null &&
                 c.ConsigneeDisclaimedById == null);
 
-        return ApplyMemberVisibility(claimedAndOpen, sub);
-    }
-
     /// <summary>
     /// Scopes the CusDecContainer table to containers associated with CusDeclarations
     /// visible in the Container page (claimed, not disclaimed, correct company side).
-    /// For a Member, the CusDec must be claimed by me. The CusDec navigation property is
-    /// included so callers can project CusDec fields.
+    /// The CusDec navigation property is included so callers can project CusDec fields.
     /// </summary>
     public IQueryable<CusDecContainer> ContainersScopedTo(MemberSubscription sub)
     {
         var companyId = sub.CompanyId;
-        var isMember = IsMemberView;
-        var me = isMember ? _currentUser.MemberId : 0L;
-
         return IsDeclarant(sub)
             ? _db.CusDecContainers
                 .Include(c => c.CusDec)
@@ -158,16 +106,14 @@ public sealed class CusDecSubscriptionScope
                     c.CusDec != null &&
                     c.CusDec.DeclarantCompanyId == companyId &&
                     c.CusDec.DeclarantClaimedById != null &&
-                    c.CusDec.DeclarantDisclaimedById == null &&
-                    (!isMember || c.CusDec.DeclarantClaimedById == me))
+                    c.CusDec.DeclarantDisclaimedById == null)
             : _db.CusDecContainers
                 .Include(c => c.CusDec)
                 .Where(c =>
                     c.CusDec != null &&
                     c.CusDec.ConsigneeCompanyId == companyId &&
                     c.CusDec.ConsigneeClaimedById != null &&
-                    c.CusDec.ConsigneeDisclaimedById == null &&
-                    (!isMember || c.CusDec.ConsigneeClaimedById == me));
+                    c.CusDec.ConsigneeDisclaimedById == null);
     }
 
     public static bool IsDeclarant(MemberSubscription sub) =>

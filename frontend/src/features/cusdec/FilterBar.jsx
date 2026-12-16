@@ -20,7 +20,25 @@ export default function FilterBar({
   filters,
   onChange,
   onClear,
+  showMineToggle = false,
+  onlyMine = false,
+  onMineChange,
 }) {
+  const mineLabel = tab === 'disclaimed' ? 'Disclaimed by me' : 'Claimed by me';
+  const mineToggle = showMineToggle ? (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={onlyMine}
+      className={`cd-mine-btn${onlyMine ? ' cd-mine-btn--on' : ''}`}
+      onClick={() => onMineChange?.(!onlyMine)}
+    >
+      <span className="cd-mine-btn__track" aria-hidden="true">
+        <span className="cd-mine-btn__thumb" />
+      </span>
+      <span className="cd-mine-btn__label">{mineLabel}</span>
+    </button>
+  ) : null;
   const [panelOpen, setPanelOpen] = useState(false);
   const shouldReduce = useReducedMotion();
   const isMobile = useMediaQuery('(max-width: 700px)');
@@ -110,6 +128,9 @@ export default function FilterBar({
             </div>
           </div>
 
+          {/* Mine toggle — inline in the row, no panel needed */}
+          {mineToggle}
+
           {/* More filters — not a block */}
           <button
             type="button"
@@ -159,6 +180,8 @@ export default function FilterBar({
               onChange={(e) => onChange('search', e.target.value)}
             />
           </div>
+
+          {mineToggle}
 
           <button
             type="button"

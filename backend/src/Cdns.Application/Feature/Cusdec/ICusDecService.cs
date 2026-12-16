@@ -14,7 +14,7 @@ public interface ICusDecService
 
     /// <summary>Endpoint 2 — subscription strip data plus the four tab counts.</summary>
     Task<CusDecAccess<CusDecSubscriptionStripDto>> GetSubscriptionStripAsync(
-        long memberSubscriptionId, CancellationToken ct = default);
+        long memberSubscriptionId, bool onlyMine = false, CancellationToken ct = default);
 
     /// <summary>Endpoint 3 — a filtered, sorted, paged page of declarations for a tab.</summary>
     Task<CusDecAccess<CusDecListResponse>> GetCusDecsAsync(
@@ -88,4 +88,5 @@ public sealed record CusDecListQuery(
     int PageSize,
     string? DeclarantTin = null,
     string? ConsigneeTin = null,
-    string? CusDecNumber = null);
+    string? CusDecNumber = null,
+    bool OnlyMine = false);

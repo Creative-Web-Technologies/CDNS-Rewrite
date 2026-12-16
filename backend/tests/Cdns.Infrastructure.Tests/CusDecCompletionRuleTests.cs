@@ -363,8 +363,8 @@ public class CusDecCompletionRuleTests
         var items = (await h.Service.GetCusDecsAsync(SubId, completed)).Value!.Items
             .ToDictionary(i => i.CusDecId);
         Assert.True(items[1].CanReopen);
-        // A colleague's completed row is hidden from a Member (see CusDecMemberVisibilityTests).
-        Assert.False(items.ContainsKey(2));
+        // A colleague's completed row is visible to a Member, but the Member cannot reopen it.
+        Assert.False(items[2].CanReopen);
     }
 
     // ── Timeline flags ───────────────────────────────────────────────────────
@@ -386,9 +386,10 @@ public class CusDecCompletionRuleTests
         Assert.True(mine.IsExited);
         Assert.True(mine.CanComplete);
 
-        // A colleague's claim has no timeline for a Member (404), so no completion flags.
-        var others = await h.Service.GetCusDecTimelineAsync(SubId, 2);
-        Assert.Equal(SubscriptionAccessCode.NotFound, others.Code);
+        // A colleague's claim is visible to a Member: it is exited, but the Member cannot complete it.
+        var others = (await h.Service.GetCusDecTimelineAsync(SubId, 2)).Value!;
+        Assert.True(others.IsExited);
+        Assert.False(others.CanComplete);
 
         var noMatch = (await h.Service.GetCusDecTimelineAsync(SubId, 3)).Value!;
         Assert.False(noMatch.IsExited);

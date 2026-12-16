@@ -70,30 +70,35 @@ public sealed class CusDecService : ICusDecService
     // ── Endpoint 2: subscription strip + tab counts ──────────────────────────
 
     public async Task<CusDecAccess<CusDecSubscriptionStripDto>> GetSubscriptionStripAsync(
-        long memberSubscriptionId, CancellationToken ct = default)
+        long memberSubscriptionId, bool onlyMine = false, CancellationToken ct = default)
     {
         var access = await ResolveSubscriptionAsync(memberSubscriptionId, ct);
         if (!access.IsOk) return CusDecAccess<CusDecSubscriptionStripDto>.Fail(access.Code);
         var sub = access.Value!;
         var isDeclarant = IsDeclarant(sub);
 
+        // Each badge uses the list query for its tab and state, so clicking it shows the same
+        // number. With the toggle on, claimed/disclaimed counts use ApplyOnlyMine (the list
+        // filter). New is never filtered: the toggle is ignored there. Search, office and date
+        // filters do not change counts.
         var q = SideScoped(sub);
-        int newCount, inProgressCount, completedCount, disclaimedCount;
+        var newQ = isDeclarant
+            ? q.Where(c => c.DeclarantClaimedById == null && c.DeclarantDisclaimedById == null)
+            : q.Where(c => c.ConsigneeClaimedById == null && c.ConsigneeDisclaimedById == null);
+        var inProgressQ = BuildTabQuery(q, isDeclarant, "tracking", "inprogress");
+        var completedQ  = BuildTabQuery(q, isDeclarant, "completed", "all");
+        var disclaimedQ = BuildTabQuery(q, isDeclarant, "disclaimed", "all");
+        if (onlyMine)
+        {
+            inProgressQ = ApplyOnlyMine(inProgressQ, isDeclarant, "tracking", "inprogress");
+            completedQ  = ApplyOnlyMine(completedQ, isDeclarant, "completed", "all");
+            disclaimedQ = ApplyOnlyMine(disclaimedQ, isDeclarant, "disclaimed", "all");
+        }
 
-        if (isDeclarant)
-        {
-            newCount        = await q.CountAsync(c => c.DeclarantClaimedById    == null && c.DeclarantDisclaimedById == null, ct);
-            inProgressCount = await q.CountAsync(c => c.DeclarantClaimedById    != null && c.DeclarantDisclaimedById == null && c.DeclarantCompletedDateTime == null, ct);
-            completedCount  = await q.CountAsync(c => c.DeclarantClaimedById    != null && c.DeclarantDisclaimedById == null && c.DeclarantCompletedDateTime != null, ct);
-            disclaimedCount = await q.CountAsync(c => c.DeclarantDisclaimedById != null, ct);
-        }
-        else
-        {
-            newCount        = await q.CountAsync(c => c.ConsigneeClaimedById    == null && c.ConsigneeDisclaimedById == null, ct);
-            inProgressCount = await q.CountAsync(c => c.ConsigneeClaimedById    != null && c.ConsigneeDisclaimedById == null && c.ConsigneeCompletedDateTime == null, ct);
-            completedCount  = await q.CountAsync(c => c.ConsigneeClaimedById    != null && c.ConsigneeDisclaimedById == null && c.ConsigneeCompletedDateTime != null, ct);
-            disclaimedCount = await q.CountAsync(c => c.ConsigneeDisclaimedById != null, ct);
-        }
+        var newCount        = await newQ.CountAsync(ct);
+        var inProgressCount = await inProgressQ.CountAsync(ct);
+        var completedCount  = await completedQ.CountAsync(ct);
+        var disclaimedCount = await disclaimedQ.CountAsync(ct);
 
         var blocked = IsAcknowledgementOnly(sub.SubscriptionActionTypeEnum);
         return CusDecAccess<CusDecSubscriptionStripDto>.Ok(new CusDecSubscriptionStripDto(
@@ -127,6 +132,11 @@ public sealed class CusDecService : ICusDecService
 
         // ── 1. Build SQL query (tab + state + search + office + date range) ────
         var q = BuildTabQuery(SideScoped(sub), isDeclarant, tab, state);
+
+        // "Claimed by me" (or "Disclaimed by me" on the disclaimed tab). Applied before the count
+        // so TotalCount and paging both reflect it. Tab counts in the strip never use it.
+        if (query.OnlyMine)
+            q = ApplyOnlyMine(q, isDeclarant, tab, state);
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
@@ -229,7 +239,7 @@ public sealed class CusDecService : ICusDecService
         var sub = access.Value!;
         var isDeclarant = IsDeclarant(sub);
 
-        var cusDec = await ActionScoped(sub).FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
+        var cusDec = await SideScoped(sub).FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
         if (cusDec is null || !BelongsToSubscription(cusDec, sub, isDeclarant))
             return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
 
@@ -260,7 +270,7 @@ public sealed class CusDecService : ICusDecService
         var sub = access.Value!;
         var isDeclarant = IsDeclarant(sub);
 
-        var cusDec = await ActionScoped(sub).FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
+        var cusDec = await SideScoped(sub).FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
         if (cusDec is null || !BelongsToSubscription(cusDec, sub, isDeclarant))
             return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
 
@@ -294,7 +304,7 @@ public sealed class CusDecService : ICusDecService
         var sub = access.Value!;
         var isDeclarant = IsDeclarant(sub);
 
-        var cusDec = await ActionScoped(sub).FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
+        var cusDec = await SideScoped(sub).FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
         if (cusDec is null || !BelongsToSubscription(cusDec, sub, isDeclarant))
             return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
 
@@ -334,7 +344,7 @@ public sealed class CusDecService : ICusDecService
         var sub = access.Value!;
         var isDeclarant = IsDeclarant(sub);
 
-        var cusDec = await ActionScoped(sub).FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
+        var cusDec = await SideScoped(sub).FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
         if (cusDec is null || !BelongsToSubscription(cusDec, sub, isDeclarant))
             return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
 
@@ -601,9 +611,22 @@ public sealed class CusDecService : ICusDecService
     private IQueryable<CusDec> SideScoped(MemberSubscription sub) =>
         _scope.CusDecsScopedTo(sub);
 
-    // Action endpoints (acknowledge, disclaim, complete, reopen) and their response item.
-    private IQueryable<CusDec> ActionScoped(MemberSubscription sub) =>
-        _scope.CusDecsForActionScopedTo(sub);
+    // Member filter for the toggle. Tracking "new" never reaches here (the toggle is hidden
+    // there), so it is ignored. Everywhere else it keeps only rows the signed-in member
+    // claimed (tracking and completed) or disclaimed (disclaimed tab).
+    private IQueryable<CusDec> ApplyOnlyMine(IQueryable<CusDec> q, bool isDeclarant, string tab, string state)
+    {
+        var me = _currentUser.MemberId;
+        if (tab == "disclaimed")
+            return isDeclarant
+                ? q.Where(c => c.DeclarantDisclaimedById == me)
+                : q.Where(c => c.ConsigneeDisclaimedById == me);
+        if (tab == "completed" || (tab == "tracking" && state != "new"))
+            return isDeclarant
+                ? q.Where(c => c.DeclarantClaimedById == me)
+                : q.Where(c => c.ConsigneeClaimedById == me);
+        return q;
+    }
 
     private static IQueryable<CusDec> BuildTabQuery(
         IQueryable<CusDec> q, bool isDeclarant, string tab, string state)
@@ -777,7 +800,7 @@ public sealed class CusDecService : ICusDecService
         MemberSubscription sub, long cusDecId, CancellationToken ct)
     {
         var isDeclarant = IsDeclarant(sub);
-        var row = await ActionScoped(sub)
+        var row = await SideScoped(sub)
             .Where(c => c.CusDecId == cusDecId)
             .Select(c => new PageRow(
                 c.CusDecId, c.CusDecNumber, c.CusDecDate, c.RegistrationDate, c.OfficeCode,
@@ -830,13 +853,6 @@ public sealed class CusDecService : ICusDecService
                 names[m.MemberId] = NameOf(m.FirstName, m.LastName);
         }
 
-        // A Member sees a name only for their own actions. Colleague names are withheld so a
-        // response (e.g. acknowledge on a colleague's claim) does not reveal who acted.
-        var viewerId = _currentUser.MemberId;
-        var isMemberView = _currentUser.MemberType == MemberType.Member;
-        string? NameFor(long? actorId) =>
-            actorId is { } id && (!isMemberView || id == viewerId) ? names.GetValueOrDefault(id) : null;
-
         return rows.Select(row =>
         {
             var (currentStatus, lastUpdate) = ComputeStatus(row, statusMap, resolver);
@@ -858,11 +874,11 @@ public sealed class CusDecService : ICusDecService
                 rowTab,
                 rowState,
                 ToDto(row.ClaimedAt),
-                NameFor(row.ClaimedById),
+                row.ClaimedById is { } cid ? names.GetValueOrDefault(cid) : null,
                 ToDto(row.DisclaimedAt),
-                NameFor(row.DisclaimedById),
+                row.DisclaimedById is { } did ? names.GetValueOrDefault(did) : null,
                 ToDto(row.CompletedAt),
-                NameFor(row.CompletedById),
+                row.CompletedById is { } pid ? names.GetValueOrDefault(pid) : null,
                 // IsExited: newest completion-rule match counts as exit (in progress only).
                 rowTab == "tracking" && rowState == "inprogress"
                     && ruleMatches.GetValueOrDefault(row.CusDecId) is { CountsAsExit: true },
