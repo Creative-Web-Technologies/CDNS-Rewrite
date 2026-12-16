@@ -95,7 +95,8 @@ public sealed class CompanyDashboardService : ICompanyDashboardService
 
         var visible = await DashboardSupport.LoadVisibleCusDecsAsync(_db, scopes, ct);
         var nowColombo = SriLankaTime.ToColombo(now.UtcDateTime);
-        var weekly = DashboardCalculator.Weekly(visible, DateOnly.FromDateTime(nowColombo));
+        var weekly = await CompanyCompletionQuery.WeeklyAsync(
+            _db, companyIds, DateOnly.FromDateTime(nowColombo), ct);
 
         return new CompanyDashboardSummary(
             Subscriptions: DashboardCalculator.SubscriptionCounts(

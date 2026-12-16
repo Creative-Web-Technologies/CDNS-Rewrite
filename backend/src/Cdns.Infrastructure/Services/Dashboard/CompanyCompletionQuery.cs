@@ -35,17 +35,51 @@ internal static class CompanyCompletionQuery
     }
 
     /// <summary>
+    /// Master "Weekly comparison" (Completed): the same completions as <see cref="MonthlyAsync"/>,
+    /// bucketed into the four 7-day Colombo windows ending on <paramref name="today"/>.
+    /// </summary>
+    public static async Task<IReadOnlyList<WeeklyPoint>> WeeklyAsync(
+        CdnsDbContext db, IReadOnlyList<int> companyIds, DateOnly today, CancellationToken ct, int weeks = 4)
+    {
+        if (companyIds.Count == 0)
+            return MemberCompletionWeekly.Build(Array.Empty<(long CusDecId, DateTime CompletedUtc)>(), today, weeks);
+
+        var rows = await WeeklyQuery(db, companyIds, today, weeks).ToListAsync(ct);
+        return MemberCompletionWeekly.Build(
+            rows.Select(r => (r.CusDecId, r.CompletedUtc)), today, weeks);
+    }
+
+    /// <summary>
     /// The composed query: one row per CusDec whose earliest counting completion falls
     /// inside the Colombo year. Exposed so tests can translate the production query to SQL.
     /// </summary>
     internal static IQueryable<CompletionRow> YearQuery(
         CdnsDbContext db, IReadOnlyList<int> companyIds, int year)
     {
-        // Upper bound only in the side filters: a CusDec's earliest completion may be in an
-        // earlier year, and it must be seen to decide that. The lower bound is applied after
-        // grouping, on the earliest completion.
         var (fromUtc, toUtc) = MemberCompletionMonthly.YearBoundsUtc(year);
+        return EarliestCompletions(db, companyIds, fromUtc, toUtc);
+    }
 
+    /// <summary>
+    /// The composed query for the weekly card: one row per CusDec whose earliest counting
+    /// completion falls inside the four windows. Exposed so tests can translate it to SQL.
+    /// </summary>
+    internal static IQueryable<CompletionRow> WeeklyQuery(
+        CdnsDbContext db, IReadOnlyList<int> companyIds, DateOnly today, int weeks = 4)
+    {
+        var (fromUtc, toUtc) = MemberCompletionWeekly.WindowBoundsUtc(today, weeks);
+        return EarliestCompletions(db, companyIds, fromUtc, toUtc);
+    }
+
+    /// <summary>
+    /// Shared by the year and weekly queries. The side filters have only an upper bound
+    /// (<paramref name="toUtc"/>): a CusDec's earliest completion may fall before
+    /// <paramref name="fromUtc"/>, and it must be seen to decide that. The lower bound is
+    /// applied after grouping, on the earliest completion.
+    /// </summary>
+    private static IQueryable<CompletionRow> EarliestCompletions(
+        CdnsDbContext db, IReadOnlyList<int> companyIds, DateTime fromUtc, DateTime toUtc)
+    {
         var declarant = db.CusDecs
             .Where(c => c.DeclarantCompanyId != null
                      && companyIds.Contains(c.DeclarantCompanyId.Value)

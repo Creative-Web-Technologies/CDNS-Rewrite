@@ -64,29 +64,7 @@ public class DashboardCalculatorTests
         Assert.True(DashboardCalculator.IsExited(c));
     }
 
-    // ── Weekly ───────────────────────────────────────────────────────────────
-
-    [Fact]
-    public void Weekly_returns_four_rolling_windows_oldest_first()
-    {
-        var today = new DateOnly(2026, 11, 15);
-        var cusDecs = new[]
-        {
-            CusDec(new DateTime(2026, 11, 14, 0, 0, 0, DateTimeKind.Utc)), // this week
-            CusDec(new DateTime(2026, 11, 10, 0, 0, 0, DateTimeKind.Utc)), // this week (Nov 9-15)
-            CusDec(new DateTime(2026, 11, 3, 0, 0, 0, DateTimeKind.Utc)),  // last week (Nov 2-8)
-            CusDec(new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc)),  // outside 4 weeks
-        };
-
-        var weekly = DashboardCalculator.Weekly(cusDecs, today);
-
-        Assert.Equal(4, weekly.Count);
-        Assert.Equal(new DateOnly(2026, 10, 19), weekly[0].WeekStart); // oldest window first
-        Assert.Equal(new DateOnly(2026, 11, 9), weekly[3].WeekStart);  // newest window (today-6)
-        Assert.Equal(2, weekly[3].Registered); // Nov 10 & 14
-        Assert.Equal(1, weekly[2].Registered); // Nov 3 (Nov 2-8)
-        Assert.Equal(0.75, DashboardCalculator.WeeklyAverage(weekly)); // (0+0+1+2)/4
-    }
+    // ── Weekly average ───────────────────────────────────────────────────────
 
     [Fact]
     public void WeeklyAverage_is_mean_of_window_counts()

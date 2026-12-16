@@ -3,13 +3,10 @@ using Cdns.Application.Interfaces;
 namespace Cdns.Application.Feature.Dashboard;
 
 /// <summary>
-/// Member-specific weekly counts for the member dashboard's "Weekly comparison"
-/// card: CusDecs completed by the signed-in member, bucketed into the same rolling
-/// 7-day Colombo windows that <see cref="DashboardCalculator.Weekly"/> uses.
-/// Pure and database-free: the Infrastructure query loads completion timestamps
+/// Weekly counts for the "Weekly comparison" card: CusDecs completed (by the signed-in
+/// member, or by anyone on the master's companies), bucketed into rolling 7-day Colombo
+/// windows. Pure and database-free: the Infrastructure query loads completion timestamps
 /// and this type applies the window and "earliest completion" rules.
-/// It does not replace <see cref="DashboardCalculator.Weekly"/>, which the Master
-/// dashboard still uses (registration dates).
 /// </summary>
 public static class MemberCompletionWeekly
 {
@@ -29,7 +26,7 @@ public static class MemberCompletionWeekly
     /// <summary>
     /// Counts each CusDec once, at its earliest completion for this member (so a CusDec
     /// completed on both sides counts once), in the Colombo day of that completion.
-    /// Returns the same windows as <see cref="DashboardCalculator.Weekly"/>, oldest first.
+    /// Returns the four 7-day windows ending on <paramref name="today"/>, oldest first.
     /// </summary>
     /// <param name="completions">
     /// One entry per member completion, with UTC times. Completions after the newest

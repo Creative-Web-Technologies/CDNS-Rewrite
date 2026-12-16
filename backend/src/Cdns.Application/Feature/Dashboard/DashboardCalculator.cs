@@ -58,29 +58,7 @@ public static class DashboardCalculator
         return new CusDecCounts(total, total - exited - cancelled, exited, cancelled);
     }
 
-    /// <summary>
-    /// Registered-declaration counts for the last <paramref name="weeks"/> rolling
-    /// 7-day windows ending on <paramref name="today"/>, oldest window first.
-    /// </summary>
-    public static IReadOnlyList<WeeklyPoint> Weekly(
-        IEnumerable<CusDecView> cusDecs, DateOnly today, int weeks = 4)
-    {
-        var registeredDays = cusDecs
-            .Where(c => c.RegisteredAt is not null)
-            .Select(c => DateOnly.FromDateTime(SriLankaTime.ToColombo(c.RegisteredAt!.Value)))
-            .ToList();
-
-        var points = new List<WeeklyPoint>(weeks);
-        for (var k = weeks - 1; k >= 0; k--)
-        {
-            var weekStart = today.AddDays(-6 - 7 * k);
-            var weekEnd = weekStart.AddDays(6);
-            var count = registeredDays.Count(d => d >= weekStart && d <= weekEnd);
-            points.Add(new WeeklyPoint(weekStart, count));
-        }
-        return points;
-    }
-
+    /// <summary>Mean of the weekly window counts, rounded to 2 dp (used by Member and Master cards).</summary>
     public static double WeeklyAverage(IEnumerable<WeeklyPoint> weekly)
     {
         var values = weekly.Select(w => w.Registered).ToList();

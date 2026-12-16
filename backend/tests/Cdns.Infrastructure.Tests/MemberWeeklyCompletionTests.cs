@@ -13,7 +13,8 @@ namespace Cdns.Infrastructure.Tests;
 /// <summary>
 /// Member "Weekly comparison" counts (MemberDashboardService.Weekly): CusDecs completed
 /// by the signed-in member in the four 7-day Colombo windows, plus a check that the
-/// Master (company) weekly card still counts registrations.
+/// Master (company) weekly card counts completions, not registrations
+/// (see CompanyWeeklyCompletionTests for the Master rules).
 /// Database provider: InMemory (no Postgres connection).
 /// </summary>
 public class MemberWeeklyCompletionTests
@@ -259,7 +260,7 @@ public class MemberWeeklyCompletionTests
     }
 
     [Fact]
-    public async Task Master_weekly_still_counts_registrations_not_member_completions()
+    public async Task Master_weekly_ignores_registrations_and_counts_only_completions()
     {
         using var db = NewDb();
 
@@ -268,7 +269,7 @@ public class MemberWeeklyCompletionTests
         {
             CompanyMemberMappingId = 10_001, CompanyId = 10, MemberId = Me, IsDeleted = false,
         });
-        // Registered 10 Jun, completed by nobody.
+        // Registered 10 Jun, completed by nobody: a registration alone must not count.
         AddCusDec(db, 50, registrationDate: Utc(2026, 6, 10, 4), declarantTin: Tin);
         await db.SaveChangesAsync();
 
@@ -296,8 +297,8 @@ public class MemberWeeklyCompletionTests
             db, new FakeMasterUser(Me), new FakeBusinessClock(Now2026), new StubAccess(usable))
             .GetSummaryAsync();
 
-        // Master: the registration on 10 Jun is counted in the newest window (unchanged rule).
-        Assert.Equal(1, Count(master.Weekly, Win4));
+        // Master: nothing was completed, so the registration on 10 Jun counts for nothing.
+        Assert.Equal(0, master.Weekly.Sum(w => w.Registered));
 
         // Member: this member completed nothing, so the member card is all zeros.
         var member = await MemberSummary(db, Now2026);
