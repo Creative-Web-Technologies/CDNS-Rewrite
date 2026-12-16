@@ -13,15 +13,18 @@ public sealed class MasterSubscriptionService : IMasterSubscriptionService
     private readonly CdnsDbContext _db;
     private readonly ICurrentUser _currentUser;
     private readonly IBusinessClock _clock;
+    private readonly ISubscriptionAccessService _access;
 
     public MasterSubscriptionService(
         CdnsDbContext db,
         ICurrentUser currentUser,
-        IBusinessClock clock)
+        IBusinessClock clock,
+        ISubscriptionAccessService access)
     {
         _db = db;
         _currentUser = currentUser;
         _clock = clock;
+        _access = access;
     }
 
     // ── L9: List subscriptions ────────────────────────────────────────────────
@@ -43,13 +46,30 @@ public sealed class MasterSubscriptionService : IMasterSubscriptionService
 
         var today = _clock.StartOfToday();
 
-        var query = from s in _db.MemberSubscriptions
-                    where s.CompanyMasterMemberId == masterId
+        var scoped = MasterSubscriptionScope.For(_db, masterId);
+        var query = from s in scoped
                     join m in _db.Members on s.MemberId equals m.MemberId
                     select new { s, m };
 
-        if (status.HasValue)
+        // Status 1 and 4 use the same rules as the Master dashboard tiles: the SQL
+        // rule first, then the HMAC key check in memory. The matching ids then
+        // drive the SQL paging below.
+        if (status == (int)MemberSubscriptionStatusEnum.Activate)
+        {
+            var ids = (await _access.GetUsableAsync(scoped, today, ct))
+                .Select(s => s.MemberSubscriptionId).ToList();
+            query = query.Where(x => ids.Contains(x.s.MemberSubscriptionId));
+        }
+        else if (status == (int)MemberSubscriptionStatusEnum.Expired)
+        {
+            var ids = (await _access.GetExpiredUsableAsync(scoped, today, ct))
+                .Select(s => s.MemberSubscriptionId).ToList();
+            query = query.Where(x => ids.Contains(x.s.MemberSubscriptionId));
+        }
+        else if (status.HasValue)
+        {
             query = query.Where(x => x.s.MemberSubscriptionStatusEnum == status.Value);
+        }
 
         if (!string.IsNullOrWhiteSpace(subscriptionNumber))
         {
@@ -116,7 +136,7 @@ public sealed class MasterSubscriptionService : IMasterSubscriptionService
             x.SubscriptionName,
             x.StartDate,
             x.ExpiryDate,
-            SubscriptionStatusLabel(x.MemberSubscriptionStatusEnum),
+            SubscriptionStatusLabel(x.MemberSubscriptionStatusEnum, x.ExpiryDate, today),
             SubscriptionUsability.IsActiveForDisplay(x.MemberSubscriptionStatusEnum, x.ExpiryDate, today)
         )).ToList();
 
@@ -132,9 +152,8 @@ public sealed class MasterSubscriptionService : IMasterSubscriptionService
         var today = _clock.StartOfToday();
 
         var row = await (
-            from s in _db.MemberSubscriptions
+            from s in MasterSubscriptionScope.For(_db, masterId)
             where s.MemberSubscriptionId == memberSubscriptionId
-                  && s.CompanyMasterMemberId == masterId
             join m in _db.Members on s.MemberId equals m.MemberId
             join c in _db.Companies on s.CompanyId equals c.CompanyId into cj
             from c in cj.DefaultIfEmpty()
@@ -168,7 +187,7 @@ public sealed class MasterSubscriptionService : IMasterSubscriptionService
             row.s.SubscriptionAmount,
             row.s.StartDate,
             row.s.ExpiryDate,
-            SubscriptionStatusLabel(row.s.MemberSubscriptionStatusEnum),
+            SubscriptionStatusLabel(row.s.MemberSubscriptionStatusEnum, row.s.ExpiryDate, today),
             SubscriptionUsability.IsActiveForDisplay(row.s.MemberSubscriptionStatusEnum, row.s.ExpiryDate, today),
             row.r?.SubscriptionRequestNumber,
             history
@@ -182,10 +201,8 @@ public sealed class MasterSubscriptionService : IMasterSubscriptionService
     {
         var masterId = _currentUser.MemberId;
 
-        var subscription = await _db.MemberSubscriptions
-            .FirstOrDefaultAsync(s =>
-                s.MemberSubscriptionId == memberSubscriptionId
-                && s.CompanyMasterMemberId == masterId, ct);
+        var subscription = await MasterSubscriptionScope.For(_db, masterId)
+            .FirstOrDefaultAsync(s => s.MemberSubscriptionId == memberSubscriptionId, ct);
 
         if (subscription is null) return new DeactivateResult.NotFound();
         if (subscription.MemberSubscriptionStatusEnum != (int)MemberSubscriptionStatusEnum.Activate)
@@ -210,15 +227,27 @@ public sealed class MasterSubscriptionService : IMasterSubscriptionService
     // "Active" here is a display badge (status + expiry only, no company/HMAC gate)
     // and is defined once in SubscriptionUsability.IsActiveForDisplay.
 
-    private static string SubscriptionStatusLabel(int status) => status switch
+    /// <summary>
+    /// Row label. An Activate row whose end date has passed reads "Expired", the
+    /// same as the Expired tile counts it. Other statuses keep their stored label.
+    /// </summary>
+    private static string SubscriptionStatusLabel(int status, DateTimeOffset? expiry, DateTimeOffset today)
     {
-        (int)MemberSubscriptionStatusEnum.PaymentPending => "PaymentPending",
-        (int)MemberSubscriptionStatusEnum.Activate       => "Active",
-        (int)MemberSubscriptionStatusEnum.Deactivate     => "Deactivated",
-        (int)MemberSubscriptionStatusEnum.Suspended      => "Suspended",
-        (int)MemberSubscriptionStatusEnum.Expired        => "Expired",
-        _ => "Unknown",
-    };
+        if (status == (int)MemberSubscriptionStatusEnum.Activate
+            && expiry is not null
+            && !SubscriptionUsability.ExpiryIsCurrent(expiry, today))
+            return "Expired";
+
+        return status switch
+        {
+            (int)MemberSubscriptionStatusEnum.PaymentPending => "PaymentPending",
+            (int)MemberSubscriptionStatusEnum.Activate       => "Active",
+            (int)MemberSubscriptionStatusEnum.Deactivate     => "Deactivated",
+            (int)MemberSubscriptionStatusEnum.Suspended      => "Suspended",
+            (int)MemberSubscriptionStatusEnum.Expired        => "Expired",
+            _ => "Unknown",
+        };
+    }
 
     private static string MemberSubscriptionStatusLabel(int status) => status switch
     {

@@ -9,6 +9,9 @@ namespace Cdns.Application.Feature.Subscriptions;
 /// access sites can't drift apart. "Usable" = status Activate, not past expiry
 /// (Colombo business day), and the owning company Active and not soft-deleted.
 ///
+/// "Expired" (dashboard tile and Master list filter) = status Expired, or status
+/// Activate with an end date before today, AND the same owning-company check.
+///
 /// HMAC verification (B02) is intentionally NOT part of these predicates: it
 /// cannot be expressed in SQL and must run in memory after materialisation (see
 /// ISubscriptionAccessService). These predicates are the SQL-translatable gate;
@@ -16,46 +19,88 @@ namespace Cdns.Application.Feature.Subscriptions;
 ///
 /// The display helpers (<see cref="IsActiveForDisplay"/> /
 /// <see cref="IsExpiredForDisplay"/>) are the status+expiry-only rules used by
-/// summary counts and badges; they deliberately omit the company/HMAC gate so a
-/// history count never drops rows, and both reference the same expiry boundary
-/// (<see cref="ExpiryIsCurrent"/>) so active and expired can't disagree.
+/// badges and member lookups; they deliberately omit the company/HMAC gate.
 /// </summary>
 public static class SubscriptionUsability
 {
+    // ── Shared building blocks (each defined once) ────────────────────────────
+
+    /// <summary>The owning company is Active and not soft-deleted.</summary>
+    private static Expression<Func<MemberSubscription, bool>> CompanyUsable() =>
+        s => s.Company != null
+             && s.Company.CompanyStatusEnum == (int)CompanyStatusEnum.Active
+             && !s.Company.IsDeleted;
+
+    /// <summary>Status Activate and the end date is today or later.</summary>
+    private static Expression<Func<MemberSubscription, bool>> ActiveStatusAndCurrentEnd(DateTimeOffset today) =>
+        s => s.MemberSubscriptionStatusEnum == (int)MemberSubscriptionStatusEnum.Activate
+             && s.ExpiryDate != null && s.ExpiryDate >= today;
+
+    /// <summary>Status Expired (any end date), or status Activate with an end date before today.</summary>
+    private static Expression<Func<MemberSubscription, bool>> ExpiredStatusOrPastEnd(DateTimeOffset today) =>
+        s => s.MemberSubscriptionStatusEnum == (int)MemberSubscriptionStatusEnum.Expired
+             || (s.MemberSubscriptionStatusEnum == (int)MemberSubscriptionStatusEnum.Activate
+                 && s.ExpiryDate != null && s.ExpiryDate < today);
+
+    /// <summary>Combines two single-parameter predicates with AND into one expression tree.</summary>
+    private static Expression<Func<MemberSubscription, bool>> And(
+        Expression<Func<MemberSubscription, bool>> left,
+        Expression<Func<MemberSubscription, bool>> right)
+    {
+        var parameter = Expression.Parameter(typeof(MemberSubscription), "s");
+        var body = Expression.AndAlso(
+            new ParameterRebinder(parameter).Visit(left.Body)!,
+            new ParameterRebinder(parameter).Visit(right.Body)!);
+        return Expression.Lambda<Func<MemberSubscription, bool>>(body, parameter);
+    }
+
+    private sealed class ParameterRebinder(ParameterExpression target) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node) =>
+            node.Type == typeof(MemberSubscription) ? target : base.VisitParameter(node);
+    }
+
     // ── Full "usable" rule (status + expiry + company) ────────────────────────
 
     /// <summary>
     /// EF-translatable usable predicate WITHOUT the owner check. Callers that
-    /// scope by company or master (Master list, company dashboard) pre-filter the
-    /// query and apply this.
+    /// scope by company or master pre-filter the query and apply this.
     /// </summary>
     public static Expression<Func<MemberSubscription, bool>> UsableExpression(DateTimeOffset today) =>
-        s => s.MemberSubscriptionStatusEnum == (int)MemberSubscriptionStatusEnum.Activate
-             && s.ExpiryDate != null && s.ExpiryDate >= today
-             && s.Company != null
-             && s.Company.CompanyStatusEnum == (int)CompanyStatusEnum.Active
-             && !s.Company.IsDeleted;
+        And(ActiveStatusAndCurrentEnd(today), CompanyUsable());
 
     /// <summary>
     /// EF-translatable usable predicate WITH the owner check, for the member's own
-    /// subscriptions (switcher list, member dashboard).
+    /// subscriptions (member switcher list, member dashboard).
     /// </summary>
     public static Expression<Func<MemberSubscription, bool>> UsableExpression(long ownerMemberId, DateTimeOffset today) =>
-        s => s.MemberId == ownerMemberId
-             && s.MemberSubscriptionStatusEnum == (int)MemberSubscriptionStatusEnum.Activate
-             && s.ExpiryDate != null && s.ExpiryDate >= today
-             && s.Company != null
-             && s.Company.CompanyStatusEnum == (int)CompanyStatusEnum.Active
-             && !s.Company.IsDeleted;
+        And(s => s.MemberId == ownerMemberId, UsableExpression(today));
+
+    /// <summary>
+    /// EF-translatable expired predicate: expired status or past end date (Activate
+    /// only), with the same company gate as <see cref="UsableExpression(DateTimeOffset)"/>.
+    /// </summary>
+    public static Expression<Func<MemberSubscription, bool>> ExpiredExpression(DateTimeOffset today) =>
+        And(ExpiredStatusOrPastEnd(today), CompanyUsable());
 
     /// <summary>
     /// In-memory counterpart of <see cref="UsableExpression(DateTimeOffset)"/>,
-    /// kept byte-for-byte equivalent so the two can't diverge. Exists so the
-    /// in-memory sites can share the rule, and so a test can assert agreement.
+    /// kept equivalent so the two can't diverge.
     /// </summary>
     public static bool IsUsable(MemberSubscription s, DateTimeOffset today) =>
         s.MemberSubscriptionStatusEnum == (int)MemberSubscriptionStatusEnum.Activate
         && s.ExpiryDate != null && s.ExpiryDate >= today
+        && s.Company != null
+        && s.Company.CompanyStatusEnum == (int)CompanyStatusEnum.Active
+        && !s.Company.IsDeleted;
+
+    /// <summary>
+    /// In-memory counterpart of <see cref="ExpiredExpression"/>.
+    /// </summary>
+    public static bool IsExpired(MemberSubscription s, DateTimeOffset today) =>
+        (s.MemberSubscriptionStatusEnum == (int)MemberSubscriptionStatusEnum.Expired
+         || (s.MemberSubscriptionStatusEnum == (int)MemberSubscriptionStatusEnum.Activate
+             && s.ExpiryDate != null && s.ExpiryDate < today))
         && s.Company != null
         && s.Company.CompanyStatusEnum == (int)CompanyStatusEnum.Active
         && !s.Company.IsDeleted;
@@ -66,15 +111,14 @@ public static class SubscriptionUsability
     public static bool ExpiryIsCurrent(DateTimeOffset? expiryDate, DateTimeOffset today) =>
         expiryDate is not null && expiryDate >= today;
 
-    /// <summary>Active for a summary/badge: Activate status and not past expiry.</summary>
+    /// <summary>Active for a badge: Activate status and not past expiry.</summary>
     public static bool IsActiveForDisplay(int statusEnum, DateTimeOffset? expiryDate, DateTimeOffset today) =>
         statusEnum == (int)MemberSubscriptionStatusEnum.Activate
         && ExpiryIsCurrent(expiryDate, today);
 
     /// <summary>
-    /// Expired for a summary: Expired status, or it has an expiry that is in the
-    /// past. Defined as the inverse of the shared expiry boundary so it can never
-    /// drift from <see cref="IsActiveForDisplay"/>.
+    /// Expired for a badge: Expired status, or it has an expiry that is in the past.
+    /// Defined as the inverse of the shared expiry boundary.
     /// </summary>
     public static bool IsExpiredForDisplay(int statusEnum, DateTimeOffset? expiryDate, DateTimeOffset today) =>
         statusEnum == (int)MemberSubscriptionStatusEnum.Expired

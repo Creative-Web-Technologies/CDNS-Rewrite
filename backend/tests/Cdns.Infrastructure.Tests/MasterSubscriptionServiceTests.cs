@@ -41,7 +41,8 @@ public class MasterSubscriptionServiceTests
         });
         await db.SaveChangesAsync();
 
-        var svc = new MasterSubscriptionService(db, master, clock);
+        var svc = new MasterSubscriptionService(db, master, clock,
+            TestHelpers.AccessService(db, clock, TestHelpers.TestKeys()));
         var result = await svc.GetSubscriptionAsync(100);
         Assert.Null(result);
     }
@@ -76,7 +77,8 @@ public class MasterSubscriptionServiceTests
         });
         await db.SaveChangesAsync();
 
-        var svc = new MasterSubscriptionService(db, master, clock);
+        var svc = new MasterSubscriptionService(db, master, clock,
+            TestHelpers.AccessService(db, clock, TestHelpers.TestKeys()));
         var result = await svc.DeactivateAsync(100, "deactivating");
         Assert.IsType<DeactivateResult.NotFound>(result);
     }
@@ -113,7 +115,11 @@ public class MasterSubscriptionServiceTests
         });
         await db.SaveChangesAsync();
 
-        var svc = new MasterSubscriptionService(db, master, clock);
+        db.CompanyMemberMappings.Add(new CompanyMemberMapping { MemberId = 10, CompanyId = 5, IsDeleted = false });
+        await db.SaveChangesAsync();
+
+        var svc = new MasterSubscriptionService(db, master, clock,
+            TestHelpers.AccessService(db, clock, TestHelpers.TestKeys()));
         var result = await svc.DeactivateAsync(100, "deactivating again");
         Assert.IsType<DeactivateResult.NotActive>(result);
     }
@@ -151,7 +157,11 @@ public class MasterSubscriptionServiceTests
         });
         await db.SaveChangesAsync();
 
-        var svc = new MasterSubscriptionService(db, master, clock);
+        db.CompanyMemberMappings.Add(new CompanyMemberMapping { MemberId = 10, CompanyId = 5, IsDeleted = false });
+        await db.SaveChangesAsync();
+
+        var svc = new MasterSubscriptionService(db, master, clock,
+            TestHelpers.AccessService(db, clock, TestHelpers.TestKeys()));
         var result = await svc.DeactivateAsync(100, "No longer needed");
 
         Assert.IsType<DeactivateResult.Success>(result);
@@ -169,18 +179,19 @@ public class MasterSubscriptionServiceTests
         Assert.Empty(db.MemberNotifications.ToList());
     }
 
-    // ── L9: List only master's issued subscriptions ───────────────────────────
+    // ── L9: List only subscriptions of the master's mapped companies ──────────
 
     [Fact]
-    public async Task GetSubscriptions_ReturnsOnlyMastersSubscriptions()
+    public async Task GetSubscriptions_ReturnsOnlyMappedCompanySubscriptions()
     {
-        await using var db = TestHelpers.CreateDb(nameof(GetSubscriptions_ReturnsOnlyMastersSubscriptions));
+        await using var db = TestHelpers.CreateDb(nameof(GetSubscriptions_ReturnsOnlyMappedCompanySubscriptions));
         var master = new FakeMasterUser(10);
         var clock  = new FakeBusinessClock(DateTimeOffset.UtcNow);
 
         db.Members.Add(new Member { MemberId = 1, FirstName = "Alice", Email = "alice@test.cdns", MemberType = MemberType.Member });
         db.Members.Add(new Member { MemberId = 2, FirstName = "Bob",   Email = "bob@test.cdns",   MemberType = MemberType.Member });
         db.Companies.Add(new Company { CompanyId = 5, CompanyName = "Corp", TinNumber = "111111111", IsDeleted = false });
+        db.CompanyMemberMappings.Add(new CompanyMemberMapping { MemberId = 10, CompanyId = 5, IsDeleted = false });
 
         db.SubscriptionRequests.Add(new SubscriptionRequest
             { SubscriptionRequestId = 1, MemberId = 1, CompanyId = 5,
@@ -201,18 +212,19 @@ public class MasterSubscriptionServiceTests
             StartDate = DateTimeOffset.UtcNow, ExpiryDate = DateTimeOffset.UtcNow.AddMonths(1),
         });
 
-        // Another master's subscription (master 99)
+        // Subscription under a company this master is not mapped to (approved by master 99)
         db.MemberSubscriptions.Add(new MemberSubscription
         {
             MemberSubscriptionId = 200, MemberId = 2, SubscriptionRequestId = 2,
-            SubscriptionId = 1, CompanyId = 5, CompanyMasterMemberId = 99,
+            SubscriptionId = 1, CompanyId = 6, CompanyMasterMemberId = 99,
             MemberSubscriptionStatusEnum = (int)MemberSubscriptionStatusEnum.Activate,
             SubscriptionName = "Test", GlobalIdentity = Guid.NewGuid(),
             StartDate = DateTimeOffset.UtcNow, ExpiryDate = DateTimeOffset.UtcNow.AddMonths(1),
         });
         await db.SaveChangesAsync();
 
-        var svc = new MasterSubscriptionService(db, master, clock);
+        var svc = new MasterSubscriptionService(db, master, clock,
+            TestHelpers.AccessService(db, clock, TestHelpers.TestKeys()));
         var result = await svc.GetSubscriptionsAsync(null, null, null, null, null, null, 1, 20);
 
         Assert.Equal(1, result.TotalCount);
@@ -243,6 +255,8 @@ public class MasterSubscriptionServiceTests
               SubscriptionRequestStatusEnum = (int)SubscriptionRequestStatusEnum.Approved,
               RequestedDateTime = DateTimeOffset.UtcNow, IsDeleted = false });
 
+        db.CompanyMemberMappings.Add(new CompanyMemberMapping { MemberId = 10, CompanyId = 5, IsDeleted = false });
+
         // Both inside range — should match
         db.MemberSubscriptions.Add(new MemberSubscription
         {
@@ -266,7 +280,8 @@ public class MasterSubscriptionServiceTests
         });
         await db.SaveChangesAsync();
 
-        var svc = new MasterSubscriptionService(db, master, clock);
+        var svc = new MasterSubscriptionService(db, master, clock,
+            TestHelpers.AccessService(db, clock, TestHelpers.TestKeys()));
         var result = await svc.GetSubscriptionsAsync(null, null, null, null, rangeFrom, rangeTo, 1, 20);
 
         Assert.Equal(1, result.TotalCount);

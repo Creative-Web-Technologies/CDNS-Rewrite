@@ -83,6 +83,21 @@ internal static class TestHelpers
         }
     }
 
+    /// <summary>
+    /// The real HMAC key service with a fixed test secret. Keys are generated
+    /// with <see cref="IMemberSubscriptionKeyService.Generate"/>; no real secret is used.
+    /// </summary>
+    public static IMemberSubscriptionKeyService TestKeys()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Cdns:MemberSubscriptionSecret"] = "test-only-secret",
+            })
+            .Build();
+        return new MemberSubscriptionKeyService(config);
+    }
+
     public static CdnsDbContext CreateDbWithInterceptor(string name, UtcDateTimeOffsetInterceptor interceptor)
     {
         var options = new DbContextOptionsBuilder<CdnsDbContext>()

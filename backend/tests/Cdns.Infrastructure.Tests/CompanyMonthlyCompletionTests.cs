@@ -38,6 +38,10 @@ public class CompanyMonthlyCompletionTests(ITestOutputHelper output)
         public Task<List<MemberSubscription>> GetUsableAsync(
             IQueryable<MemberSubscription> scopedSource, DateTimeOffset today, CancellationToken ct = default)
             => Task.FromResult(new List<MemberSubscription>());
+
+        public Task<List<MemberSubscription>> GetExpiredUsableAsync(
+            IQueryable<MemberSubscription> scopedSource, DateTimeOffset today, CancellationToken ct = default)
+            => Task.FromResult(new List<MemberSubscription>());
     }
 
     private static CdnsDbContext NewDb()

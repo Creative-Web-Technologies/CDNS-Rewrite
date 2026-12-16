@@ -37,13 +37,6 @@ public sealed class MemberDashboardService : IMemberDashboardService
         var now = _clock.Now();
         var today = _clock.StartOfToday();
 
-        // All of the member's subscriptions, reduced to the fields the display
-        // counts need (status + expiry). Access scoping is handled separately below.
-        var subs = await _db.MemberSubscriptions
-            .Where(s => s.MemberId == memberId)
-            .Select(s => new SubscriptionView(s.MemberSubscriptionStatusEnum, s.ExpiryDate))
-            .ToListAsync(ct);
-
         var requestStatuses = await _db.SubscriptionRequests
             .Where(r => r.MemberId == memberId && r.IsDeleted != true)
             .Select(r => r.SubscriptionRequestStatusEnum ?? -1)
@@ -51,8 +44,12 @@ public sealed class MemberDashboardService : IMemberDashboardService
 
         // Usable subscriptions (access list: shared SQL rule + HMAC verification)
         // decide which declarations are visible and drive the nearest-expiry tile.
-        var usableSubs = await _access.GetUsableAsync(
-            _db.MemberSubscriptions.Where(s => s.MemberId == memberId), today, ct);
+        var ownSubs = _db.MemberSubscriptions.Where(s => s.MemberId == memberId);
+        var usableSubs = await _access.GetUsableAsync(ownSubs, today, ct);
+
+        // Subscription tiles: the same usable and expired rules (company + HMAC key)
+        // as the member's subscription list, so each tile matches its list.
+        var expiredSubs = await _access.GetExpiredUsableAsync(ownSubs, today, ct);
 
         var scopes = usableSubs
             .Where(s => DashboardSupport.Key(s.Company.TinNumber) is not null)
@@ -74,7 +71,7 @@ public sealed class MemberDashboardService : IMemberDashboardService
 
         return new MemberDashboardSummary(
             Subscriptions: DashboardCalculator.SubscriptionCounts(
-                requestStatuses, subs, today),
+                requestStatuses, usableSubs.Count, expiredSubs.Count),
             CusDecs: DashboardCalculator.CountCusDecs(visible),
             DeclarationStatus: declarationStatus,
             MonthlyCompleted: await MemberCompletionQuery.MonthlyAsync(_db, memberId, nowColombo.Year, ct),

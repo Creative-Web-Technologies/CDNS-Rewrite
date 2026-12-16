@@ -4,6 +4,7 @@ using Cdns.Application.Interfaces;
 using Cdns.Domain.Entities.Company;
 using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Persistence;
+using Cdns.Infrastructure.Services.Subscriptions;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cdns.Infrastructure.Services.Dashboard;
@@ -49,13 +50,6 @@ public sealed class CompanyDashboardService : ICompanyDashboardService
             .Select(c => DashboardSupport.Key(c.TinNumber))
             .Where(k => k is not null).Select(k => k!).Distinct().ToList();
 
-        // All subscriptions under those companies, reduced to the fields the
-        // display counts need (status + expiry).
-        var subs = await _db.MemberSubscriptions
-            .Where(s => companyIds.Contains(s.CompanyId))
-            .Select(s => new SubscriptionView(s.MemberSubscriptionStatusEnum, s.ExpiryDate))
-            .ToListAsync(ct);
-
         // Pending excludes the master's own requests.
         var requestStatuses = await _db.SubscriptionRequests
             .Where(r => r.CompanyId != null && companyIds.Contains(r.CompanyId.Value)
@@ -67,6 +61,13 @@ public sealed class CompanyDashboardService : ICompanyDashboardService
         // decide which declarations are visible under these companies.
         var usableSubs = await _access.GetUsableAsync(
             _db.MemberSubscriptions.Where(s => companyIds.Contains(s.CompanyId)), today, ct);
+
+        // Subscription tiles: company-wide Master scope (every mapped company's
+        // subscriptions, whichever Master approved them), with the same usable and
+        // expired rules and key check as the Master subscription list.
+        var tileScope = MasterSubscriptionScope.For(_db, masterId);
+        var tileActive = await _access.GetUsableAsync(tileScope, today, ct);
+        var tileExpired = await _access.GetExpiredUsableAsync(tileScope, today, ct);
 
         var scopes = usableSubs
             .Where(s => DashboardSupport.Key(s.Company.TinNumber) is not null)
@@ -100,7 +101,7 @@ public sealed class CompanyDashboardService : ICompanyDashboardService
 
         return new CompanyDashboardSummary(
             Subscriptions: DashboardCalculator.SubscriptionCounts(
-                requestStatuses, subs, today),
+                requestStatuses, tileActive.Count, tileExpired.Count),
             CusDecs: DashboardCalculator.CountCusDecs(visible),
             DeclarationStatus: declarationStatus,
             MonthlyCompleted: await CompanyCompletionQuery.MonthlyAsync(_db, companyIds, nowColombo.Year, ct),

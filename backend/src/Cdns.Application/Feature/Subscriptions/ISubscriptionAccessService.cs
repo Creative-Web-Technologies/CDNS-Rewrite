@@ -58,4 +58,13 @@ public interface ISubscriptionAccessService
     /// </summary>
     Task<List<MemberSubscription>> GetUsableAsync(
         IQueryable<MemberSubscription> scopedSource, DateTimeOffset today, CancellationToken ct = default);
+
+    /// <summary>
+    /// Materialises the expired list: applies <see cref="SubscriptionUsability.ExpiredExpression"/>
+    /// in SQL to the already-scoped <paramref name="scopedSource"/>, then drops rows whose
+    /// HMAC key is missing or fails verification. Same logging and key rules as
+    /// <see cref="GetUsableAsync"/>.
+    /// </summary>
+    Task<List<MemberSubscription>> GetExpiredUsableAsync(
+        IQueryable<MemberSubscription> scopedSource, DateTimeOffset today, CancellationToken ct = default);
 }

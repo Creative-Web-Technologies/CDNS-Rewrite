@@ -66,28 +66,19 @@ public static class DashboardCalculator
     }
 
     /// <summary>
-    /// Pending / active / expired subscription counts.
-    /// Pending counts requests still awaiting a response; active and expired are
-    /// derived from member subscriptions against <paramref name="today"/>.
+    /// Pending / active / expired subscription counts for the dashboard tiles.
+    /// Pending counts requests still awaiting a response (unchanged). Active and
+    /// expired are the counts of the shared usable and expired rules, already
+    /// filtered by the access service (company and HMAC key), so they match the
+    /// list behind each tile.
     /// </summary>
     public static SubscriptionCounts SubscriptionCounts(
         IEnumerable<int> requestStatuses,
-        IEnumerable<SubscriptionView> subscriptions,
-        DateTimeOffset today)
+        int active,
+        int expired)
     {
         var pending = requestStatuses
             .Count(s => s == (int)SubscriptionRequestStatusEnum.Pending);
-
-        var subs = subscriptions as IReadOnlyCollection<SubscriptionView> ?? subscriptions.ToList();
-
-        // Display counts: status + expiry only (no company/HMAC gate, so a history
-        // summary never drops rows). Active and expired share one expiry boundary
-        // via SubscriptionUsability so they can't drift.
-        var active = subs.Count(s =>
-            SubscriptionUsability.IsActiveForDisplay(s.StatusEnum, s.ExpiryDate, today));
-
-        var expired = subs.Count(s =>
-            SubscriptionUsability.IsExpiredForDisplay(s.StatusEnum, s.ExpiryDate, today));
 
         return new SubscriptionCounts(pending, active, expired);
     }

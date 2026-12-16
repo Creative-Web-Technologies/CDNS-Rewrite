@@ -82,9 +82,10 @@ public class DashboardCalculatorTests
     // ── Subscription counts ──────────────────────────────────────────────────
 
     [Fact]
-    public void SubscriptionCounts_applies_pending_active_expired_rules()
+    public void SubscriptionCounts_counts_pending_requests_and_passes_active_expired_through()
     {
-        var today = new DateTimeOffset(2026, 11, 15, 0, 0, 0, TimeSpan.Zero);
+        // Active and expired arrive already filtered by the access service (company
+        // and key checks). Only Pending is counted here.
         var requests = new[]
         {
             (int)SubscriptionRequestStatusEnum.Pending,
@@ -92,14 +93,8 @@ public class DashboardCalculatorTests
             (int)SubscriptionRequestStatusEnum.Approved,
             (int)SubscriptionRequestStatusEnum.Rejected,
         };
-        var subs = new[]
-        {
-            new SubscriptionView((int)MemberSubscriptionStatusEnum.Activate, today.AddDays(30)),  // active
-            new SubscriptionView((int)MemberSubscriptionStatusEnum.Activate, today.AddDays(-1)),  // active status but expired date -> expired
-            new SubscriptionView((int)MemberSubscriptionStatusEnum.Expired, today.AddDays(-50)),  // expired
-        };
 
-        var counts = DashboardCalculator.SubscriptionCounts(requests, subs, today);
+        var counts = DashboardCalculator.SubscriptionCounts(requests, active: 1, expired: 2);
 
         Assert.Equal(2, counts.Pending);
         Assert.Equal(1, counts.Active);

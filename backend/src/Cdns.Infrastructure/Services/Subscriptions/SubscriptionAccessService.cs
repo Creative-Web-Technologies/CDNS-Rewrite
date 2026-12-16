@@ -66,11 +66,19 @@ public sealed class SubscriptionAccessService : ISubscriptionAccessService
         return SubscriptionAccessResult.Ok(sub);
     }
 
-    public async Task<List<MemberSubscription>> GetUsableAsync(
-        IQueryable<MemberSubscription> scopedSource, DateTimeOffset today, CancellationToken ct = default)
+    public Task<List<MemberSubscription>> GetUsableAsync(
+        IQueryable<MemberSubscription> scopedSource, DateTimeOffset today, CancellationToken ct = default) =>
+        VerifyKeysAsync(scopedSource.Where(SubscriptionUsability.UsableExpression(today)), ct);
+
+    public Task<List<MemberSubscription>> GetExpiredUsableAsync(
+        IQueryable<MemberSubscription> scopedSource, DateTimeOffset today, CancellationToken ct = default) =>
+        VerifyKeysAsync(scopedSource.Where(SubscriptionUsability.ExpiredExpression(today)), ct);
+
+    /// <summary>Loads the filtered rows with Company, then applies the in-memory HMAC gate.</summary>
+    private async Task<List<MemberSubscription>> VerifyKeysAsync(
+        IQueryable<MemberSubscription> filtered, CancellationToken ct)
     {
-        var rows = await scopedSource
-            .Where(SubscriptionUsability.UsableExpression(today))
+        var rows = await filtered
             .Include(s => s.Company)
             .ToListAsync(ct);
 
