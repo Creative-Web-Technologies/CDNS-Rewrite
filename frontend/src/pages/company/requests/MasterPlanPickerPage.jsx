@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { ArrowLeft, AlertCircle } from 'lucide-react';
-import { Button, Card, PageTransition } from '../../../components/ui';
+import { Button, Card, Modal, PageTransition } from '../../../components/ui';
 import { usePortalChrome } from '../../../components/portal/portalChrome';
 import { PlanCard } from './PlanCard';
 import { formatAmount, formatDuration } from './planUtils';
@@ -23,21 +23,28 @@ function DetailRow({ label, value }) {
   );
 }
 
+// Kept mounted and driven by `open`, so the shared Modal can return focus to the
+// plan's Select button when it closes. Esc, the backdrop and the close button all
+// call onCancel. The dialog only sets local state, so there is nothing to wait for.
 function ConfirmDialog({ plan, onConfirm, onCancel }) {
   return (
-    <div className="mpp-overlay" role="dialog" aria-modal="true">
-      <div className="mpp-dialog">
-        <p className="mpp-dialog-title">Confirm selection</p>
-        <p className="mpp-dialog-body">
-          You have selected a &ldquo;{plan.subscriptionType}&rdquo; type subscription.
-          Click Yes if this is correct.
-        </p>
+    <Modal
+      open={!!plan}
+      onClose={onCancel}
+      title="Confirm selection"
+      size="sm"
+      footer={(
         <div className="mpp-dialog-actions">
           <Button onClick={onConfirm}>Yes, continue</Button>
           <Button variant="secondary" onClick={onCancel}>Cancel</Button>
         </div>
-      </div>
-    </div>
+      )}
+    >
+      <p className="mpp-dialog-body">
+        You have selected a &ldquo;{plan?.subscriptionType}&rdquo; type subscription.
+        Click Yes if this is correct.
+      </p>
+    </Modal>
   );
 }
 
@@ -232,13 +239,11 @@ export default function MasterPlanPickerPage() {
           </Card>
         )}
 
-        {pendingPlan && (
-          <ConfirmDialog
-            plan={pendingPlan}
-            onConfirm={handleDialogConfirm}
-            onCancel={() => setPendingPlan(null)}
-          />
-        )}
+        <ConfirmDialog
+          plan={pendingPlan}
+          onConfirm={handleDialogConfirm}
+          onCancel={() => setPendingPlan(null)}
+        />
       </div>
     </PageTransition>
   );
