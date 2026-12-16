@@ -1,5 +1,9 @@
 using Cdns.Application.Feature.Members;
+using Cdns.Domain.Entities.CompanySubscriptionManagement;
+using Cdns.Domain.Entities.Company;
+using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Services.Members;
+using Microsoft.EntityFrameworkCore;
 
 namespace Cdns.Infrastructure.Tests.Members;
 
@@ -258,6 +262,67 @@ public class MasterMemberServiceTests
         var paged = first.Items.Concat(second.Items).Concat((await svc.GetActivityAsync(MasterMemberSeed.Alice, 3, 4))!.Items)
             .Concat(last.Items).ToList();
         Assert.Equal(full!.Items.Select(i => (i.Action, i.OccurredAt)), paged.Select(i => (i.Action, i.OccurredAt)));
+    }
+
+    [Fact]
+    public async Task Activity_SameTimestampsAcrossSources_PagesNeverRepeatOrSkip()
+    {
+        await using var db = await MasterMemberSeed.SeedAsync();
+
+        // Several rows from different sources at exactly the same instant.
+        var tie = MasterMemberSeed.Now.AddHours(-5);
+        db.MemberActivityLogs.AddRange(
+            MasterMemberSeed.Activity(20, MasterMemberSeed.Alice, "Logout", tie),
+            MasterMemberSeed.Activity(21, MasterMemberSeed.Alice, "PasswordChanged", tie));
+        db.CusDecs.AddRange(
+            MasterMemberSeed.CusDec(310, declarantCompany: MasterMemberSeed.CompanyA,
+                declarantDisclaimedBy: MasterMemberSeed.Alice, declarantDisclaimedAt: tie),
+            MasterMemberSeed.CusDec(311, declarantCompany: MasterMemberSeed.CompanyA,
+                declarantDisclaimedBy: MasterMemberSeed.Alice, declarantDisclaimedAt: tie));
+        db.MemberSubscriptionStatusHistories.Add(new MemberSubscriptionStatusHistory
+        {
+            MemberSubscriptionStatusHistoryId = 50, MemberSubscriptionId = 100,
+            MemberSubscriptionStatusEnum = (int)MemberSubscriptionStatusEnum.Deactivate,
+            MasterMemberId = MasterMemberSeed.MasterA, Comment = "Same instant", CreatedDateTime = tie,
+        });
+        await db.SaveChangesAsync();
+
+        var svc = ServiceFor(db, MasterMemberSeed.MasterA);
+        var full = await svc.GetActivityAsync(MasterMemberSeed.Alice, 1, 100);
+        var expected = full!.Items.Select(i => i.Key).ToList();
+
+        Assert.Equal(expected.Count, expected.Distinct().Count());
+        Assert.Equal(full.TotalCount, expected.Count);
+
+        foreach (var pageSize in new[] { 1, 2, 3, 5, 7 })
+        {
+            var collected = new List<string>();
+            var pages = (int)Math.Ceiling(full.TotalCount / (double)pageSize);
+            for (var page = 1; page <= pages; page++)
+            {
+                var result = await svc.GetActivityAsync(MasterMemberSeed.Alice, page, pageSize);
+                collected.AddRange(result!.Items.Select(i => i.Key));
+            }
+
+            Assert.Equal(expected, collected);
+        }
+    }
+
+    [Fact]
+    public async Task Badge_PastExpiryDeactivated_ShowsExpired_LikeTheMasterDashboard()
+    {
+        // DashboardCalculator.cs:132 counts any status with a past expiry as expired.
+        await using var db = await MasterMemberSeed.SeedAsync();
+        var frankSub = await db.MemberSubscriptions.SingleAsync(s => s.MemberSubscriptionId == 104);
+        frankSub.MemberSubscriptionStatusEnum = (int)MemberSubscriptionStatusEnum.Deactivate;
+        await db.SaveChangesAsync();
+
+        var svc = ServiceFor(db, MasterMemberSeed.MasterA);
+        var row = (await svc.GetMembersAsync(null, null, 1, 20)).Items.Single(i => i.MemberId == MasterMemberSeed.Frank);
+        var inactive = await svc.GetMembersAsync(null, MemberStatusFilter.Inactive, 1, 20);
+
+        Assert.Equal("Expired", row.StatusLabel);
+        Assert.Contains(inactive.Items, i => i.MemberId == MasterMemberSeed.Frank);
     }
 
     [Fact]

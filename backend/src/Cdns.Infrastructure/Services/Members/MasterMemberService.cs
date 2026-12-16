@@ -3,6 +3,9 @@ using Cdns.Application.Feature.Members;
 using Cdns.Application.Feature.Subscriptions;
 using Cdns.Application.Interfaces;
 using Cdns.Domain.Entities.Company;
+using Cdns.Domain.Entities.CompanySubscriptionManagement;
+using Cdns.Domain.Entities.CusdecTables;
+using Cdns.Domain.Entities.MemberLoginTables;
 using Cdns.Domain.Entities.MemberSignupTables;
 using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Persistence;
@@ -178,97 +181,48 @@ public sealed class MasterMemberService(
         var companyIds = await MasterCompanyIdsAsync(ct);
         if (!await ActivityVisibleAsync(memberId, companyIds, ct)) return null;
 
-        // Each source is counted in full and only its newest (page * pageSize) rows are read,
-        // so the merged feed can be sliced correctly without loading whole histories.
+        // Each source is counted in full and only its newest (page * pageSize) rows are read.
+        // Every source orders by (time desc, id asc), and the merge adds (rank asc, id asc), so the
+        // order is total: no row repeats or goes missing between pages, even when times tie.
         var take = page * pageSize;
         var rows = new List<ActivityRow>();
         var total = 0;
 
-        // Account events (member_activity_logs). The member is always the actor.
-        var account = db.MemberActivityLogs
-            .Where(a => a.MemberId == memberId && a.LogDateTime != null && AccountEvents.Contains(a.Activity))
-            .Select(a => new AccountRow(a.LogDateTime!.Value, a.Activity!));
-        var accountPage = await NewestAsync(account, r => r.At, take, ct);
+        // Rank 1: account events (member_activity_logs). The member is always the actor.
+        var accountPage = await NewestAsync(AccountSource(db, memberId), take, ct);
         total += accountPage.Total;
         rows.AddRange(accountPage.Items.Select(r => new ActivityRow(
-            r.At, "Account", AccountLabel(r.Activity), memberId, "Member", null)));
+            r.At, RankAccount, r.Id, "Account", AccountLabel(r.Activity), memberId, "Member", null)));
 
-        // CusDec acknowledge, disclaim and complete, per side, for this company's CusDecs only.
-        var cusDecSources = new List<(string Side, string Action, IQueryable<CusDecRow> Query)>
+        // Ranks 2-7: CusDec acknowledge, disclaim and complete, per side, for this company's CusDecs only.
+        foreach (var (rank, side, action, source) in CusDecSources(db, memberId, companyIds))
         {
-            ("Declarant", "Acknowledged", db.CusDecs
-                .Where(c => c.DeclarantCompanyId != null && companyIds.Contains(c.DeclarantCompanyId.Value)
-                            && c.DeclarantClaimedById == memberId && c.DeclarantClaimedDateTime != null)
-                .Select(c => new CusDecRow(c.DeclarantClaimedDateTime!.Value, c.CusDecId, c.CusDecNumber))),
-            ("Declarant", "Disclaimed", db.CusDecs
-                .Where(c => c.DeclarantCompanyId != null && companyIds.Contains(c.DeclarantCompanyId.Value)
-                            && c.DeclarantDisclaimedById == memberId && c.DeclarantDisclaimedDateTime != null)
-                .Select(c => new CusDecRow(c.DeclarantDisclaimedDateTime!.Value, c.CusDecId, c.CusDecNumber))),
-            ("Declarant", "Completed", db.CusDecs
-                .Where(c => c.DeclarantCompanyId != null && companyIds.Contains(c.DeclarantCompanyId.Value)
-                            && c.DeclarantCompletedById == memberId && c.DeclarantCompletedDateTime != null)
-                .Select(c => new CusDecRow(c.DeclarantCompletedDateTime!.Value, c.CusDecId, c.CusDecNumber))),
-            ("Consignee", "Acknowledged", db.CusDecs
-                .Where(c => c.ConsigneeCompanyId != null && companyIds.Contains(c.ConsigneeCompanyId.Value)
-                            && c.ConsigneeClaimedById == memberId && c.ConsigneeClaimedDateTime != null)
-                .Select(c => new CusDecRow(c.ConsigneeClaimedDateTime!.Value, c.CusDecId, c.CusDecNumber))),
-            ("Consignee", "Disclaimed", db.CusDecs
-                .Where(c => c.ConsigneeCompanyId != null && companyIds.Contains(c.ConsigneeCompanyId.Value)
-                            && c.ConsigneeDisclaimedById == memberId && c.ConsigneeDisclaimedDateTime != null)
-                .Select(c => new CusDecRow(c.ConsigneeDisclaimedDateTime!.Value, c.CusDecId, c.CusDecNumber))),
-            ("Consignee", "Completed", db.CusDecs
-                .Where(c => c.ConsigneeCompanyId != null && companyIds.Contains(c.ConsigneeCompanyId.Value)
-                            && c.ConsigneeCompletedById == memberId && c.ConsigneeCompletedDateTime != null)
-                .Select(c => new CusDecRow(c.ConsigneeCompletedDateTime!.Value, c.CusDecId, c.CusDecNumber))),
-        };
-
-        foreach (var (side, action, query) in cusDecSources)
-        {
-            var part = await NewestAsync(query, r => r.At, take, ct);
+            var part = await NewestAsync(source, take, ct);
             total += part.Total;
             rows.AddRange(part.Items.Select(r => new ActivityRow(
-                new DateTimeOffset(DateTime.SpecifyKind(r.At, DateTimeKind.Utc)),
-                "CusDec", action, memberId, "Member",
-                CusDecDetail(side, r))));
+                ToUtc(r.At), rank, r.Id, "CusDec", action, memberId, "Member", CusDecDetail(side, r))));
         }
 
-        // Subscription requests this member made to these companies. Cancelled requests are not
+        // Rank 8: requests this member made to these companies. Cancelled requests are not
         // included: the table keeps only the status, with no actor or time.
-        var requested = db.SubscriptionRequests
-            .Where(r => r.MemberId == memberId && r.IsDeleted != true
-                        && r.CompanyId != null && companyIds.Contains(r.CompanyId.Value))
-            .Select(r => new RequestedRow(r.RequestedDateTime, r.SubscriptionRequestNumber));
-        var requestedPage = await NewestAsync(requested, r => r.At, take, ct);
+        var requestedPage = await NewestAsync(RequestedSource(db, memberId, companyIds), take, ct);
         total += requestedPage.Total;
         rows.AddRange(requestedPage.Items.Select(r => new ActivityRow(
-            r.At, "Subscription", "Requested", memberId, "Member", r.Number)));
+            r.At, RankRequested, r.Id, "Subscription", "Requested", memberId, "Member", r.Number)));
 
-        // Approvals and rejections: the responder and time are on the request row.
-        var responded = db.SubscriptionRequests
-            .Where(r => r.MemberId == memberId && r.IsDeleted != true
-                        && r.CompanyId != null && companyIds.Contains(r.CompanyId.Value)
-                        && r.ResponderId != null && r.RespondDateTime != null
-                        && (r.SubscriptionRequestStatusEnum == (int)SubscriptionRequestStatusEnum.Approved
-                            || r.SubscriptionRequestStatusEnum == (int)SubscriptionRequestStatusEnum.Rejected))
-            .Select(r => new RespondedRow(
-                r.RespondDateTime!.Value, r.ResponderId!.Value, r.SubscriptionRequestStatusEnum!.Value, r.SubscriptionRequestNumber));
-        var respondedPage = await NewestAsync(responded, r => r.At, take, ct);
+        // Rank 9: approvals and rejections. The responder and time are on the request row.
+        var respondedPage = await NewestAsync(RespondedSource(db, memberId, companyIds), take, ct);
         total += respondedPage.Total;
         rows.AddRange(respondedPage.Items.Select(r => new ActivityRow(
-            r.At, "Subscription",
+            r.At, RankResponded, r.Id, "Subscription",
             r.Status == (int)SubscriptionRequestStatusEnum.Approved ? "Approved" : "Rejected",
             r.ResponderId, "Master", r.Number)));
 
-        // Deactivations by the Master (or an administrator), from the status history.
-        var deactivated = db.MemberSubscriptionStatusHistories
-            .Where(h => h.MemberSubscription.MemberId == memberId
-                        && companyIds.Contains(h.MemberSubscription.CompanyId)
-                        && h.MemberSubscriptionStatusEnum == (int)MemberSubscriptionStatusEnum.Deactivate)
-            .Select(h => new DeactivatedRow(h.CreatedDateTime, h.MasterMemberId, h.EmployeeId, h.Comment));
-        var deactivatedPage = await NewestAsync(deactivated, r => r.At, take, ct);
+        // Rank 10: deactivations by the Master (or an administrator), from the status history.
+        var deactivatedPage = await NewestAsync(DeactivatedSource(db, memberId, companyIds), take, ct);
         total += deactivatedPage.Total;
         rows.AddRange(deactivatedPage.Items.Select(r => new ActivityRow(
-            r.At, "Subscription", "Deactivated", r.MasterMemberId,
+            r.At, RankDeactivated, r.Id, "Subscription", "Deactivated", r.MasterMemberId,
             r.MasterMemberId is not null ? "Master"
                 : r.EmployeeId is not null ? "Administrator"
                 : "System",
@@ -276,7 +230,8 @@ public sealed class MasterMemberService(
 
         var pageRows = rows
             .OrderByDescending(r => r.At)
-            .ThenBy(r => r.Action)
+            .ThenBy(r => r.Rank)
+            .ThenBy(r => r.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToList();
@@ -286,6 +241,7 @@ public sealed class MasterMemberService(
                     .Select(r => r.ActorId!.Value).Distinct().ToList(), ct);
 
         var items = pageRows.Select(r => new MemberActivityItemDto(
+            $"{r.Rank}:{r.Id}",
             r.Category, r.Action, r.At,
             r.ActorId == memberId ? "Member"
                 : r.ActorId is not null && names.TryGetValue(r.ActorId.Value, out var n) ? n
@@ -486,9 +442,8 @@ public sealed class MasterMemberService(
 
     private static string SubscriptionLabel(int status, DateTimeOffset? expiry, DateTimeOffset today)
     {
-        if (status == (int)MemberSubscriptionStatusEnum.Expired) return "Expired";
-        if (status == (int)MemberSubscriptionStatusEnum.Activate && !SubscriptionUsability.ExpiryIsCurrent(expiry, today))
-            return "Expired";
+        // Same rule as the Master dashboard (DashboardCalculator.cs:132): expired by status, or past expiry in any status.
+        if (SubscriptionUsability.IsExpiredForDisplay(status, expiry, today)) return "Expired";
 
         return status switch
         {
@@ -523,15 +478,119 @@ public sealed class MasterMemberService(
         return rows.ToDictionary(m => m.MemberId, DisplayName);
     }
 
-    /// <summary>Newest-first page plus the full count, in two queries.</summary>
-    private static async Task<(int Total, List<T> Items)> NewestAsync<T, TKey>(
-        IQueryable<T> query, Expression<Func<T, TKey>> key, int take, CancellationToken ct)
+    /// <summary>
+    /// Newest-first page plus the full count, in two queries. Ties on time break on id, so the
+    /// order is total and the same in every page.
+    /// </summary>
+    private static async Task<(int Total, List<TRow> Items)> NewestAsync<TEntity, TTime, TRow>(
+        NewestSource<TEntity, TTime, TRow> source, int take, CancellationToken ct)
     {
-        var total = await query.CountAsync(ct);
-        if (total == 0 || take <= 0) return (total, new List<T>());
-        var items = await query.OrderByDescending(key).Take(take).ToListAsync(ct);
+        var total = await source.Entities.CountAsync(ct);
+        if (total == 0 || take <= 0) return (total, new List<TRow>());
+        var items = await source.Newest(take).ToListAsync(ct);
         return (total, items);
     }
+
+    // ── Activity sources: one entity query each, with the keys and projection for its page ──
+
+    /// <summary>
+    /// The newest page of one activity source. Order and Take run on the entity, so the database
+    /// sorts and limits; the row record is built from the entity in the same SELECT. Ordering on a
+    /// projected record does not translate, so the projection always comes last.
+    /// </summary>
+    internal sealed record NewestSource<TEntity, TTime, TRow>(
+        IQueryable<TEntity> Entities,
+        Expression<Func<TEntity, TTime>> Time,
+        Expression<Func<TEntity, long>> Id,
+        Expression<Func<TEntity, TRow>> Project)
+    {
+        public IQueryable<TRow> Newest(int take) =>
+            Entities.OrderByDescending(Time).ThenBy(Id).Take(take).Select(Project);
+    }
+
+    internal static NewestSource<MemberActivityLog, DateTimeOffset, AccountRow> AccountSource(
+        CdnsDbContext db, long memberId) =>
+        new(db.MemberActivityLogs
+                .Where(a => a.MemberId == memberId && a.LogDateTime != null && AccountEvents.Contains(a.Activity)),
+            a => a.LogDateTime!.Value,
+            a => a.MemberActivityLogId,
+            a => new AccountRow(a.LogDateTime!.Value, a.Activity!, a.MemberActivityLogId));
+
+    /// <summary>Ranks 2-7: CusDec acknowledge, disclaim and complete, per side, for this company's CusDecs only.</summary>
+    internal static List<(int Rank, string Side, string Action, NewestSource<CusDec, DateTime, CusDecRow> Source)>
+        CusDecSources(CdnsDbContext db, long memberId, List<int> companyIds) =>
+    [
+        (2, "Declarant", "Acknowledged", new(
+            db.CusDecs.Where(c => c.DeclarantCompanyId != null && companyIds.Contains(c.DeclarantCompanyId.Value)
+                                  && c.DeclarantClaimedById == memberId && c.DeclarantClaimedDateTime != null),
+            c => c.DeclarantClaimedDateTime!.Value, c => c.CusDecId,
+            c => new CusDecRow(c.DeclarantClaimedDateTime!.Value, c.CusDecId, c.CusDecNumber))),
+        (3, "Declarant", "Disclaimed", new(
+            db.CusDecs.Where(c => c.DeclarantCompanyId != null && companyIds.Contains(c.DeclarantCompanyId.Value)
+                                  && c.DeclarantDisclaimedById == memberId && c.DeclarantDisclaimedDateTime != null),
+            c => c.DeclarantDisclaimedDateTime!.Value, c => c.CusDecId,
+            c => new CusDecRow(c.DeclarantDisclaimedDateTime!.Value, c.CusDecId, c.CusDecNumber))),
+        (4, "Declarant", "Completed", new(
+            db.CusDecs.Where(c => c.DeclarantCompanyId != null && companyIds.Contains(c.DeclarantCompanyId.Value)
+                                  && c.DeclarantCompletedById == memberId && c.DeclarantCompletedDateTime != null),
+            c => c.DeclarantCompletedDateTime!.Value, c => c.CusDecId,
+            c => new CusDecRow(c.DeclarantCompletedDateTime!.Value, c.CusDecId, c.CusDecNumber))),
+        (5, "Consignee", "Acknowledged", new(
+            db.CusDecs.Where(c => c.ConsigneeCompanyId != null && companyIds.Contains(c.ConsigneeCompanyId.Value)
+                                  && c.ConsigneeClaimedById == memberId && c.ConsigneeClaimedDateTime != null),
+            c => c.ConsigneeClaimedDateTime!.Value, c => c.CusDecId,
+            c => new CusDecRow(c.ConsigneeClaimedDateTime!.Value, c.CusDecId, c.CusDecNumber))),
+        (6, "Consignee", "Disclaimed", new(
+            db.CusDecs.Where(c => c.ConsigneeCompanyId != null && companyIds.Contains(c.ConsigneeCompanyId.Value)
+                                  && c.ConsigneeDisclaimedById == memberId && c.ConsigneeDisclaimedDateTime != null),
+            c => c.ConsigneeDisclaimedDateTime!.Value, c => c.CusDecId,
+            c => new CusDecRow(c.ConsigneeDisclaimedDateTime!.Value, c.CusDecId, c.CusDecNumber))),
+        (7, "Consignee", "Completed", new(
+            db.CusDecs.Where(c => c.ConsigneeCompanyId != null && companyIds.Contains(c.ConsigneeCompanyId.Value)
+                                  && c.ConsigneeCompletedById == memberId && c.ConsigneeCompletedDateTime != null),
+            c => c.ConsigneeCompletedDateTime!.Value, c => c.CusDecId,
+            c => new CusDecRow(c.ConsigneeCompletedDateTime!.Value, c.CusDecId, c.CusDecNumber))),
+    ];
+
+    /// <summary>Rank 8: requests this member made to these companies (cancelled requests are excluded).</summary>
+    internal static NewestSource<SubscriptionRequest, DateTimeOffset, RequestedRow> RequestedSource(
+        CdnsDbContext db, long memberId, List<int> companyIds) =>
+        new(db.SubscriptionRequests
+                .Where(r => r.MemberId == memberId && r.IsDeleted != true
+                            && r.CompanyId != null && companyIds.Contains(r.CompanyId.Value)),
+            r => r.RequestedDateTime,
+            r => r.SubscriptionRequestId,
+            r => new RequestedRow(r.RequestedDateTime, r.SubscriptionRequestNumber, r.SubscriptionRequestId));
+
+    /// <summary>Rank 9: approvals and rejections of this member's requests.</summary>
+    internal static NewestSource<SubscriptionRequest, DateTimeOffset, RespondedRow> RespondedSource(
+        CdnsDbContext db, long memberId, List<int> companyIds) =>
+        new(db.SubscriptionRequests
+                .Where(r => r.MemberId == memberId && r.IsDeleted != true
+                            && r.CompanyId != null && companyIds.Contains(r.CompanyId.Value)
+                            && r.ResponderId != null && r.RespondDateTime != null
+                            && (r.SubscriptionRequestStatusEnum == (int)SubscriptionRequestStatusEnum.Approved
+                                || r.SubscriptionRequestStatusEnum == (int)SubscriptionRequestStatusEnum.Rejected)),
+            r => r.RespondDateTime!.Value,
+            r => r.SubscriptionRequestId,
+            r => new RespondedRow(
+                r.RespondDateTime!.Value, r.ResponderId!.Value, r.SubscriptionRequestStatusEnum!.Value,
+                r.SubscriptionRequestNumber, r.SubscriptionRequestId));
+
+    /// <summary>Rank 10: deactivations by the Master (or an administrator), from the status history.</summary>
+    internal static NewestSource<MemberSubscriptionStatusHistory, DateTimeOffset, DeactivatedRow> DeactivatedSource(
+        CdnsDbContext db, long memberId, List<int> companyIds) =>
+        new(db.MemberSubscriptionStatusHistories
+                .Where(h => h.MemberSubscription.MemberId == memberId
+                            && companyIds.Contains(h.MemberSubscription.CompanyId)
+                            && h.MemberSubscriptionStatusEnum == (int)MemberSubscriptionStatusEnum.Deactivate),
+            h => h.CreatedDateTime,
+            h => h.MemberSubscriptionStatusHistoryId,
+            h => new DeactivatedRow(
+                h.CreatedDateTime, h.MasterMemberId, h.EmployeeId, h.Comment, h.MemberSubscriptionStatusHistoryId));
+
+    private static DateTimeOffset ToUtc(DateTime value)
+        => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
     private static string DisplayName(MemberRow m)
     {
@@ -549,13 +608,20 @@ public sealed class MasterMemberService(
     private sealed record TimedRow(long MemberId, DateTimeOffset At);
     private sealed record SubscriptionRow(
         long Id, string? Number, string Name, int TypeEnum, DateTimeOffset StartDate, DateTimeOffset? ExpiryDate, int StatusEnum);
-    private sealed record AccountRow(DateTimeOffset At, string Activity);
-    private sealed record CusDecRow(DateTime At, long Id, string? Number);
-    private sealed record RequestedRow(DateTimeOffset At, string? Number);
-    private sealed record RespondedRow(DateTimeOffset At, long ResponderId, int Status, string? Number);
-    private sealed record DeactivatedRow(DateTimeOffset At, long? MasterMemberId, long? EmployeeId, string? Comment);
+    // Internal: the activity source builders (and the tests that translate them) return these.
+    internal sealed record AccountRow(DateTimeOffset At, string Activity, long Id);
+    internal sealed record CusDecRow(DateTime At, long Id, string? Number);
+    internal sealed record RequestedRow(DateTimeOffset At, string? Number, long Id);
+    internal sealed record RespondedRow(DateTimeOffset At, long ResponderId, int Status, string? Number, long Id);
+    internal sealed record DeactivatedRow(DateTimeOffset At, long? MasterMemberId, long? EmployeeId, string? Comment, long Id);
+    // Source ranks fix the order of sources that share a timestamp (see GetActivityAsync).
+    private const int RankAccount = 1;
+    private const int RankRequested = 8;
+    private const int RankResponded = 9;
+    private const int RankDeactivated = 10;
+
     private sealed record ActivityRow(
-        DateTimeOffset At, string Category, string Action, long? ActorId, string ActorFallback, string? Detail);
+        DateTimeOffset At, int Rank, long Id, string Category, string Action, long? ActorId, string ActorFallback, string? Detail);
     private sealed record MemberSummary(
         string StatusLabel, int SubscriptionCount, int RequestCount, bool ActivityVisible,
         DateTimeOffset? LastLogin, int? LoginCount, MemberFlagsDto? Flags);

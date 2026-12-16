@@ -71,9 +71,11 @@ public sealed record MemberSubscriptionRowDto(
 /// <summary>A login. No IP address is returned; the device is a browser and OS label.</summary>
 public sealed record MemberLoginDto(long MemberUserLoginDetailId, DateTimeOffset LoginDateTime, string Device);
 
+/// <param name="Key">Stable id: source rank and source row id. Unique within a feed.</param>
 /// <param name="Category">"Account", "CusDec" or "Subscription".</param>
 /// <param name="Actor">"Member", a Master's name, "Administrator" or "System".</param>
 public sealed record MemberActivityItemDto(
+    string Key,
     string Category,
     string Action,
     DateTimeOffset OccurredAt,

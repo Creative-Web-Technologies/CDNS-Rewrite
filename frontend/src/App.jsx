@@ -33,6 +33,8 @@ const MasterRequestsPage = lazy(() => import('./pages/company/requests/MasterReq
 const MasterRequestDetailPage = lazy(() => import('./pages/company/requests/MasterRequestDetailPage'));
 const MasterPlanPickerPage = lazy(() => import('./pages/company/requests/MasterPlanPickerPage'));
 const MasterSubscriptionsPage = lazy(() => import('./pages/company/subscriptions/MasterSubscriptionsPage'));
+const MasterMembersPage = lazy(() => import('./pages/company/members/MasterMembersPage'));
+const MasterMemberDetailPage = lazy(() => import('./pages/company/members/MasterMemberDetailPage'));
 const MasterSubscriptionDetailPage = lazy(() => import('./pages/company/subscriptions/MasterSubscriptionDetailPage'));
 const SubscriptionPickerPage = lazy(() => import('./features/cusdec/SubscriptionPickerPage'));
 const CusDecWorkspacePage = lazy(() => import('./features/cusdec/CusDecWorkspacePage'));
@@ -233,7 +235,8 @@ function AppRoutes() {
         <Route path="containers"          element={<SubscriptionPickerPage portal="company" feature="containers" />} />
         <Route path="cusdec/:subscriptionId"     element={<CusDecWorkspacePage portal="company" />} />
         <Route path="containers/:subscriptionId" element={<ContainersPage portal="company" />} />
-        <Route path="members"             element={<ComingSoon title="Members & Subscriptions" />} />
+        <Route path="members"             element={<MasterMembersPage />} />
+        <Route path="members/:id"         element={<MasterMemberDetailPage />} />
         <Route path="requests"            element={<MasterRequestsPage />} />
         <Route path="requests/:id/plans"  element={<MasterPlanPickerPage />} />
         <Route path="requests/:id"        element={<MasterRequestDetailPage />} />
