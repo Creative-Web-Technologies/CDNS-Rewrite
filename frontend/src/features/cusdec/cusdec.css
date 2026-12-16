@@ -199,74 +199,6 @@
 }
 .cd-select--sm { height: 32px; font-size: 12px; padding: 0 24px 0 8px; }
 
-/* ── Pill tab bar — ~41px height, 15px/600, motion layout ───────────────── */
-.cd-tabbar {
-  display: flex;
-  gap: 4px;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-}
-.cd-tabbar::-webkit-scrollbar { display: none; }
-.cd-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 10px 18px;
-  border: none;
-  background: transparent;
-  font-family: var(--font-sans);
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--muted);
-  cursor: pointer;
-  border-radius: 999px;
-  white-space: nowrap;
-  transition: color 0.15s ease;
-  position: relative;
-}
-.cd-tab:hover { color: var(--primary); }
-.cd-tab--active { color: var(--primary); }
-
-/* Under reduced motion the CSS background does the job */
-.cd-tab--active {
-  background: var(--surface);
-  box-shadow: 0 1px 4px rgba(15, 42, 53, 0.1);
-}
-/* When motion runs, the motion.span provides the background — clear the CSS version */
-@media (prefers-reduced-motion: no-preference) {
-  .cd-tab--active { background: transparent; box-shadow: none; }
-}
-
-/* Motion sliding background element */
-.cd-tab__bg {
-  position: absolute;
-  inset: 0;
-  border-radius: 999px;
-  background: var(--surface);
-  box-shadow: 0 1px 4px rgba(15, 42, 53, 0.1);
-  z-index: 0;
-}
-.cd-tab__text,
-.cd-tab-count { position: relative; z-index: 1; }
-
-.cd-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.cd-tab-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  background: var(--line);
-  color: var(--muted);
-  line-height: 1.4;
-}
-.cd-tab--active .cd-tab-count { background: var(--primary-soft); color: var(--primary); }
-
 /* Tab panel wrapper — layout only */
 .cd-tabpanel-wrapper {
   display: flex;
@@ -1122,7 +1054,8 @@
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--ink);
+  background: var(--table-head);
   text-align: left;
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
@@ -1252,7 +1185,8 @@
   font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--ink);
+  background: var(--table-head);
   text-align: left;
   border-bottom: 1px solid var(--line);
 }
@@ -1264,6 +1198,7 @@
   border-bottom: 1px solid var(--line);
 }
 .cdm-tax-table tbody tr:last-child .cdm-tax-table__td { border-bottom: none; }
+.cdm-tax-table tbody tr:hover td { background: var(--primary-soft); }
 
 /* Subtotal: tfoot — all cells get the same surface background */
 .cdm-tax-table__subtotal td {

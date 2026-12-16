@@ -115,8 +115,20 @@
 .ui-pill--blue  { background: var(--pill-blue-bg);  color: var(--pill-blue-fg); }
 .ui-pill--grey  { background: var(--pill-grey-bg);  color: var(--pill-grey-fg); }
 
-/* ── DataTable ────────────────────────────────────────────────────────────── */
-.ui-table-scroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+/* ── Shared data tables (DataTable, Member and Master detail tables, popup tables) ── */
+/* Container: white, 1px border, card radius. Scrolls sideways on phones and clips its corners. */
+.ui-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+/* Inside a card the card already has the shadow: border and radius only */
+.ui-card .ui-table-scroll { box-shadow: none; }
+
 .ui-table {
   width: 100%;
   border-collapse: collapse;
@@ -129,10 +141,10 @@
   font-size: 12px;
   letter-spacing: 0.03em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--ink);
   padding: 12px 16px;
   border-bottom: 1px solid var(--line);
-  background: var(--bg);
+  background: var(--table-head);
   white-space: nowrap;
 }
 .ui-table tbody td {

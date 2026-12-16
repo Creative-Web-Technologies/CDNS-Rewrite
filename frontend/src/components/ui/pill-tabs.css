@@ -1,0 +1,74 @@
+/* ── PillTabs — shared pill tab bar (CusDec pill style) ─────────────────── */
+/* The 3px padding leaves room for the focus ring inside the scroll box.
+   The matching -3px margin cancels it, so the tabs sit exactly where they did. */
+.pill-tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 3px;
+  margin: -3px;
+}
+.pill-tabs::-webkit-scrollbar { display: none; }
+
+.pill-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 18px;
+  border: none;
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  border-radius: 999px;
+  white-space: nowrap;
+  transition: color 0.15s ease;
+  position: relative;
+}
+.pill-tab:hover { color: var(--primary); }
+.pill-tab--active { color: var(--primary); }
+
+/* Under reduced motion the CSS background does the job */
+.pill-tab--active {
+  background: var(--surface);
+  box-shadow: 0 1px 4px rgba(15, 42, 53, 0.1);
+}
+/* When motion runs, the motion.span provides the background — clear the CSS version */
+@media (prefers-reduced-motion: no-preference) {
+  .pill-tab--active { background: transparent; box-shadow: none; }
+}
+
+/* Sliding background element */
+.pill-tab__bg {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 1px 4px rgba(15, 42, 53, 0.1);
+  z-index: 0;
+}
+.pill-tab__text,
+.pill-tab-count { position: relative; z-index: 1; }
+
+/* Keyboard focus only; the ring follows the pill's radius */
+.pill-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: 0; }
+
+.pill-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--line);
+  color: var(--muted);
+  line-height: 1.4;
+}
+.pill-tab--active .pill-tab-count { background: var(--primary-soft); color: var(--primary); }

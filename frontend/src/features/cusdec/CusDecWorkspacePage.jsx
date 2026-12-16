@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { FileText, AlertCircle, RefreshCw, ShieldOff } from 'lucide-react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
-import { Button, Card, EmptyState, PageTransition } from '../../components/ui';
+import { Button, Card, EmptyState, PageTransition, PillTabs } from '../../components/ui';
 import DotPagination from '../../components/ui/DotPagination';
 import { usePortalChrome } from '../../components/portal/portalChrome';
 import { useToast } from '../../components/ui/Toast';
@@ -337,20 +337,6 @@ export default function CusDecWorkspacePage({ portal }) {
     setSearchParams({ tab: newTab, page: '1' });
   }
 
-  // Manual activation: arrows move focus only; Enter/Space activates.
-  function handleTabKeyDown(e, currentKey) {
-    const idx = TABS.findIndex((t) => t.key === currentKey);
-    let newIdx = -1;
-    if (e.key === 'ArrowRight') newIdx = (idx + 1) % TABS.length;
-    else if (e.key === 'ArrowLeft') newIdx = (idx - 1 + TABS.length) % TABS.length;
-    else if (e.key === 'Home') newIdx = 0;
-    else if (e.key === 'End') newIdx = TABS.length - 1;
-    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleTabChange(currentKey); return; }
-    else return;
-    e.preventDefault();
-    document.getElementById(`cd-tab-${TABS[newIdx].key}`)?.focus();
-  }
-
   function handleFilterChange(key, value) {
     setFilters((prev) => ({ ...prev, [key]: value }));
   }
@@ -585,40 +571,15 @@ export default function CusDecWorkspacePage({ portal }) {
 
         {!gateBlocked && strip && (
           <>
-            {/* Tab bar */}
-            <div className="cd-tabbar" role="tablist" aria-label="Declaration status">
-              {TABS.map(({ key, label }) => {
-                const n = tabCount(counts, key);
-                const isActive = tab === key;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    role="tab"
-                    id={`cd-tab-${key}`}
-                    aria-selected={isActive}
-                    aria-controls={`cd-tabpanel-${key}`}
-                    tabIndex={isActive ? 0 : -1}
-                    className={`cd-tab${isActive ? ' cd-tab--active' : ''}`}
-                    onClick={() => handleTabChange(key)}
-                    onKeyDown={(e) => handleTabKeyDown(e, key)}
-                  >
-                    {isActive && !shouldReduce && (
-                      <motion.span
-                        layoutId="cd-tab-bg"
-                        className="cd-tab__bg"
-                        aria-hidden="true"
-                        transition={{ type: 'spring', stiffness: 500, damping: 50 }}
-                      />
-                    )}
-                    <span className="cd-tab__text">{label}</span>
-                    {n !== null && (
-                      <span className="cd-tab-count" aria-hidden="true">{n}</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+            {/* Tab bar — shared pill tabs */}
+            <PillTabs
+              className="cd-tabbar"
+              idPrefix="cd"
+              label="Declaration status"
+              value={tab}
+              onChange={handleTabChange}
+              tabs={TABS.map(({ key, label }) => ({ key, label, count: tabCount(counts, key) }))}
+            />
 
             {/* Tab panel */}
             <div

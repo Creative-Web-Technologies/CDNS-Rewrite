@@ -491,31 +491,33 @@ function StatusShipmentCard({ d, item }) {
 function TaxPanel({ taxLines, taxTotal }) {
   return (
     <div className="cdm-tax-detail">
-      <table className="cdm-tax-table">
-        <thead>
-          <tr>
-            <th className="cdm-tax-table__th">Tax code</th>
-            <th className="cdm-tax-table__th cdm-tax-table__th--num">Rank</th>
-            <th className="cdm-tax-table__th cdm-tax-table__th--num">Amount</th>
-          </tr>
-        </thead>
-        <tbody>
-          {[...taxLines].sort((a, b) => a.taxRank - b.taxRank).map((tl, ti) => (
-            <tr key={ti}>
-              <td className="cdm-tax-table__td">{tl.taxCode}</td>
-              <td className="cdm-tax-table__td cdm-tax-table__td--num">{tl.taxRank}</td>
-              <td className="cdm-tax-table__td cdm-tax-table__td--num">{formatMoney(tl.taxAmount)}</td>
+      <div className="ui-table-scroll">
+        <table className="cdm-tax-table">
+          <thead>
+            <tr>
+              <th className="cdm-tax-table__th">Tax code</th>
+              <th className="cdm-tax-table__th cdm-tax-table__th--num">Rank</th>
+              <th className="cdm-tax-table__th cdm-tax-table__th--num">Amount</th>
             </tr>
-          ))}
-        </tbody>
-        <tfoot>
-          <tr className="cdm-tax-table__subtotal">
-            <td className="cdm-tax-table__td">Subtotal</td>
-            <td className="cdm-tax-table__td cdm-tax-table__td--num" />
-            <td className="cdm-tax-table__td cdm-tax-table__td--num">{formatMoney(taxTotal)}</td>
-          </tr>
-        </tfoot>
-      </table>
+          </thead>
+          <tbody>
+            {[...taxLines].sort((a, b) => a.taxRank - b.taxRank).map((tl, ti) => (
+              <tr key={ti}>
+                <td className="cdm-tax-table__td">{tl.taxCode}</td>
+                <td className="cdm-tax-table__td cdm-tax-table__td--num">{tl.taxRank}</td>
+                <td className="cdm-tax-table__td cdm-tax-table__td--num">{formatMoney(tl.taxAmount)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="cdm-tax-table__subtotal">
+              <td className="cdm-tax-table__td">Subtotal</td>
+              <td className="cdm-tax-table__td cdm-tax-table__td--num" />
+              <td className="cdm-tax-table__td cdm-tax-table__td--num">{formatMoney(taxTotal)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
     </div>
   );
 }
@@ -554,7 +556,7 @@ function ItemsCard({ d }) {
       ) : (
         <>
           {/* ── Desktop table ─────────────────────────────────────────────── */}
-          <div className="cdm-items-wrap">
+          <div className="cdm-items-wrap ui-table-scroll">
             <table className="cdm-items-table">
               <thead>
                 <tr>

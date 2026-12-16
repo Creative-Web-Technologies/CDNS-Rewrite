@@ -1,8 +1,8 @@
 import { useState, useEffect, useContext } from 'react';
 import { useNavigate, Navigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { ArrowLeft, AlertCircle, RefreshCw, BadgeCheck, LogIn, Activity as ActivityIcon, ShieldAlert, EyeOff, Inbox } from 'lucide-react';
-import { Button, Card, EmptyState, PageTransition, Pill } from '../../../components/ui';
+import { ArrowLeft, AlertCircle, RefreshCw, ShieldAlert, EyeOff, Inbox } from 'lucide-react';
+import { Button, Card, EmptyState, PageTransition, Pill, PillTabs } from '../../../components/ui';
 import { PortalChromeContext } from '../../../components/portal/portalChrome';
 import { apiGet } from '../../../lib/api';
 import { colomboDateTime } from '../../../lib/colomboTime';
@@ -10,11 +10,6 @@ import { useNumericIdParam } from '../../../lib/useNumericIdParam';
 import { statusTone, flaggedRules, describeRule, FLAG_RULES, HIDDEN_REASON } from './memberFormat';
 import './members.css';
 
-const TABS = [
-  { key: 'subscriptions', label: 'Subscriptions', icon: BadgeCheck },
-  { key: 'logins', label: 'Logins', icon: LogIn },
-  { key: 'activity', label: 'Activity', icon: ActivityIcon },
-];
 
 const LOGIN_SIZES = [10, 25, 50];
 const ACTIVITY_SIZE = 20;
@@ -71,7 +66,7 @@ function SubscriptionsTab({ memberId }) {
   const rows = list.data.items;
   return (
     <>
-      <div className="mm-table-wrap">
+      <div className="ui-table-scroll">
         {rows.length === 0 ? (
           <TabMessage icon={Inbox} title="No subscriptions yet" message="This member has a pending or rejected request with your companies, but no subscription." />
         ) : (
@@ -134,7 +129,7 @@ function LoginsTab({ memberId, activityVisible }) {
           {LOGIN_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
         </select>
       </div>
-      <div className="mm-table-wrap">
+      <div className="ui-table-scroll">
         {rows.length === 0 ? (
           <TabMessage icon={Inbox} title="No logins recorded" message="This member has not logged in yet." />
         ) : (
@@ -177,7 +172,7 @@ function ActivityTab({ memberId, activityVisible }) {
   const rows = list.data.items;
   return (
     <>
-      <div className="mm-table-wrap">
+      <div className="ui-table-scroll">
         {rows.length === 0 ? (
           <TabMessage icon={Inbox} title="No activity yet" message="Account, CusDec and subscription events appear here." />
         ) : (
@@ -358,32 +353,25 @@ export default function MasterMemberDetailPage() {
               )}
             </Card>
 
-            <div className="mm-tabs" role="tablist" aria-label="Member details">
-              {TABS.map(({ key, label, icon: Icon }) => (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  id={`mm-tab-${key}`}
-                  aria-selected={tab === key}
-                  aria-controls="mm-tabpanel"
-                  className={`mm-tab${tab === key ? ' mm-tab--active' : ''}`}
-                  onClick={() => setTab(key)}
-                >
-                  <Icon size={16} aria-hidden="true" /> {label}
-                </button>
-              ))}
-            </div>
+            <PillTabs
+              idPrefix="mm"
+              label="Member details"
+              value={tab}
+              onChange={setTab}
+              tabs={[
+                { key: 'subscriptions', label: 'Subscriptions', count: member.subscriptionCount },
+                { key: 'logins', label: 'Logins', count: member.activityVisible ? member.loginCount : null },
+                { key: 'activity', label: 'Activity' },
+              ]}
+            />
 
-            <div id="mm-tabpanel" role="tabpanel" aria-labelledby={`mm-tab-${tab}`} className="mm-tabpanel">
+            <div id={`mm-tabpanel-${tab}`} role="tabpanel" aria-labelledby={`mm-tab-${tab}`} className="mm-tabpanel">
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div key={tab} {...panelMotion}>
-                  <Card padding={false}>
-                    <div className="mm-tabpanel__body">
-                      {tab === 'subscriptions' && <SubscriptionsTab memberId={member.memberId} />}
-                      {tab === 'logins' && <LoginsTab memberId={member.memberId} activityVisible={member.activityVisible} />}
-                      {tab === 'activity' && <ActivityTab memberId={member.memberId} activityVisible={member.activityVisible} />}
-                    </div>
+                  <Card>
+                    {tab === 'subscriptions' && <SubscriptionsTab memberId={member.memberId} />}
+                    {tab === 'logins' && <LoginsTab memberId={member.memberId} activityVisible={member.activityVisible} />}
+                    {tab === 'activity' && <ActivityTab memberId={member.memberId} activityVisible={member.activityVisible} />}
                   </Card>
                 </motion.div>
               </AnimatePresence>
