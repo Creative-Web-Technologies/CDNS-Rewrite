@@ -12,21 +12,20 @@
 .mm-filter-field { display: flex; flex-direction: column; gap: 6px; min-width: 160px; flex: 1; }
 .mm-filter-field--wide { flex: 2; min-width: 200px; }
 .mm-filter-actions { display: flex; gap: 8px; align-items: flex-end; }
-.mm-input, .mm-select {
-  height: 40px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+.mm-input {
+  height: var(--field-height);
+  padding: 0 var(--field-pad-x);
+  border: 1px solid var(--field-border-color);
+  border-radius: var(--field-radius);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--field-font-size);
   color: var(--ink);
-  background: var(--surface);
+  background: var(--field-fill);
   outline: none;
-  transition: border-color 0.15s;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
   max-width: 100%;
 }
-.mm-input:focus, .mm-select:focus { border-color: var(--primary); }
-.mm-select--small { height: 34px; }
+.mm-input:focus { border-color: var(--primary); box-shadow: var(--field-focus-ring); }
 .mm-tab-tools { display: flex; align-items: center; gap: 8px; padding: 12px 20px 0; justify-content: flex-end; }
 
 /* Table */

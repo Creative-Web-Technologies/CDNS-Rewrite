@@ -13,6 +13,8 @@
 
 /* ── Page layout ──────────────────────────────────────────────────────────── */
 .cd-stack { display: flex; flex-direction: column; gap: 14px; }
+/* CusDec field values: inputs and dropdowns share these (see components/ui/select.css) */
+.cd-stack { --field-height: 36px; --field-fill: var(--bg); }
 
 .cd-page-header { display: flex; flex-direction: column; gap: 4px; }
 .cd-page-eyebrow {
@@ -138,8 +140,6 @@
   white-space: nowrap;
 }
 .cd-strip__select {
-  height: 38px;
-  font-size: 14px;
   max-width: 400px;
   min-width: 200px;
 }
@@ -160,27 +160,27 @@
 .cd-type-pill--consignee { background: var(--pill-blue-bg); color: var(--pill-blue-fg); }
 
 /* ── Shared inputs ───────────────────────────────────────────────────────── */
-.cd-input, .cd-select {
-  height: 36px;
-  padding: 0 10px;
-  font-size: 14px;
+.cd-input {
+  height: var(--field-height);
+  padding: 0 var(--field-pad-x);
+  font-size: var(--field-font-size);
   font-family: var(--font-sans);
   color: var(--ink);
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  background: var(--field-fill);
+  border: 1px solid var(--field-border-color);
+  border-radius: var(--field-radius);
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
   box-sizing: border-box;
   width: 100%;
 }
+.cd-select { width: 100%; }
 .cd-input::placeholder { color: var(--muted); opacity: 0.65; }
-.cd-input:focus, .cd-select:focus {
+.cd-input:focus {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(28, 78, 94, 0.1);
+  box-shadow: var(--field-focus-ring);
 }
 .cd-input--date {
-  padding-right: 4px;
   color-scheme: light;
 }
 .cd-input--date:not(:focus):not([value]) { color: var(--muted); }
@@ -188,16 +188,7 @@
 /* Part 7.3: min-width guard so both date inputs stay usable at 700–900px */
 .cd-input--date { min-width: 110px; }
 
-.cd-select {
-  appearance: none;
-  cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23536974' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  padding-right: 28px;
-  background-color: var(--bg);
-}
-.cd-select--sm { height: 32px; font-size: 12px; padding: 0 24px 0 8px; }
+.cd-select--sm { --field-height: 32px; --field-font-size: 12px; --field-pad-x: 8px; }
 
 /* Tab panel wrapper — layout only */
 .cd-tabpanel-wrapper {
@@ -703,50 +694,8 @@
   color: var(--pill-red-fg);
 }
 
-/* ── CusDec modal tab bar (.cdm-*) — Part 5 ─────────────────────────────── */
-.cdm-tabs {
-  display: flex;
-  gap: 2px;
-  padding: 8px 0 0;
-}
-.cdm-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  border: none;
-  background: transparent;
-  font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--muted);
-  cursor: pointer;
-  border-radius: 8px 8px 0 0;
-  white-space: nowrap;
-  position: relative;
-  transition: color 0.15s ease;
-  border-bottom: 2px solid transparent;
-}
-.cdm-tab:hover { color: var(--primary); }
-.cdm-tab--active {
-  color: var(--primary);
-  border-bottom-color: var(--primary);
-  margin-bottom: -1px;
-}
-.cdm-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-
-.cdm-tab__bg {
-  position: absolute;
-  inset: 0;
-  border-radius: 8px 8px 0 0;
-  background: var(--primary-soft);
-  z-index: 0;
-}
-.cdm-tab__text { position: relative; z-index: 1; }
-
-@media (prefers-reduced-motion: no-preference) {
-  .cdm-tab--active { background: transparent; }
-}
+/* ── Popup tab bar wrapper (tabs themselves: PillTabs size="compact") ── */
+.cdm-tabs { padding: 8px 0 0; }
 
 /* Modal tracking tab content */
 .cdm-tracking { display: flex; flex-direction: column; gap: 20px; }
@@ -1055,9 +1004,8 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--ink);
-  background: var(--table-head);
   text-align: left;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 2px solid var(--line-strong);
   white-space: nowrap;
 }
 .cdm-items-table__th--num { text-align: right; }
@@ -1186,9 +1134,8 @@
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--ink);
-  background: var(--table-head);
   text-align: left;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 2px solid var(--line-strong);
 }
 .cdm-tax-table__th--num  { text-align: right; }
 .cdm-tax-table__td--num  { text-align: right; font-variant-numeric: tabular-nums; }

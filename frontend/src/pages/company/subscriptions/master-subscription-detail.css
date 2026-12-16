@@ -40,11 +40,12 @@
   display: flex;
   justify-content: space-between;
   gap: 20px;
-  padding: 10px 0;
+  padding: 13px 16px;
   border-bottom: 1px solid var(--line);
   align-items: center;
 }
 .msd-history-row:last-child { border-bottom: none; }
+.msd-history-row:hover { background: var(--primary-soft); }
 .msd-history-status { font-size: 13px; font-weight: 600; color: var(--ink); }
 .msd-history-comment { font-size: 13px; color: var(--muted); flex: 1; text-align: center; }
 .msd-history-date { font-size: 12px; color: var(--muted); white-space: nowrap; }

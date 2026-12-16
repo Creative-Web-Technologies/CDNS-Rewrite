@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useLayoutEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext.jsx';
 import { useAuth } from './contexts/useAuth';
@@ -255,10 +255,22 @@ function AppRoutes() {
   );
 }
 
+// Marks the Admin area on <html data-area="admin"> so the shared select style
+// (components/ui/select.css) skips it. Nothing else reads this attribute.
+function AreaFlag() {
+  const { pathname } = useLocation();
+  const isAdmin = pathname.startsWith('/admin') || pathname.startsWith('/AdminLogin');
+  useLayoutEffect(() => {
+    document.documentElement.dataset.area = isAdmin ? 'admin' : 'portal';
+  }, [isAdmin]);
+  return null;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+        <AreaFlag />
         <AppRoutes />
       </AuthProvider>
     </BrowserRouter>

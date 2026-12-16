@@ -5,8 +5,13 @@ import './pill-tabs.css';
 // PillTabs — the CusDec pill tab bar, shared by every tab strip in the app.
 // tabs: [{ key, label, count? }]. A count badge shows only when count is a number.
 // Keyboard: arrows / Home / End move focus; Enter or Space activates (manual activation).
-// Panels are expected to use id `${idPrefix}-tabpanel-${key}`.
-export default function PillTabs({ tabs, value, onChange, label, idPrefix, className = '' }) {
+// size="compact" matches the popup tab bars (CusDec and Container modals): same
+// padding and type size as the old modal tabs, so the popup keeps its size.
+// Panels use id `${panelIdPrefix}-${key}` (default `${idPrefix}-tabpanel`).
+export default function PillTabs({
+  tabs, value, onChange, label, idPrefix, panelIdPrefix, size = 'default', className = '',
+}) {
+  const panelPrefix = panelIdPrefix ?? `${idPrefix}-tabpanel`;
   const shouldReduce = useReducedMotion();
   const layoutId = `pill-tabs-bg-${useId()}`;
   const refs = useRef({});
@@ -25,7 +30,11 @@ export default function PillTabs({ tabs, value, onChange, label, idPrefix, class
   }
 
   return (
-    <div className={`pill-tabs ${className}`.trim()} role="tablist" aria-label={label}>
+    <div
+      className={`pill-tabs${size === 'compact' ? ' pill-tabs--compact' : ''} ${className}`.trim()}
+      role="tablist"
+      aria-label={label}
+    >
       {tabs.map(({ key, label: text, count }) => {
         const isActive = value === key;
         return (
@@ -36,7 +45,7 @@ export default function PillTabs({ tabs, value, onChange, label, idPrefix, class
             role="tab"
             id={`${idPrefix}-tab-${key}`}
             aria-selected={isActive}
-            aria-controls={`${idPrefix}-tabpanel-${key}`}
+            aria-controls={`${panelPrefix}-${key}`}
             tabIndex={isActive ? 0 : -1}
             className={`pill-tab${isActive ? ' pill-tab--active' : ''}`}
             onClick={() => onChange(key)}

@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import Modal from '../../components/ui/Modal';
-import { Button, Pill } from '../../components/ui';
+import { Button, Pill, PillTabs } from '../../components/ui';
 import { formatDate, formatDatetime, formatDatetimeCompact } from './formatHelpers';
 import { getCusDecDetail, getCusDecTimeline } from './cusdecApi';
 
@@ -202,54 +202,22 @@ export default function CusDecModal({
     );
   }
 
-  function handleTabKeyDown(e, currentKey) {
-    const keys = visibleTabs.map((t) => t.key);
-    const idx = keys.indexOf(currentKey);
-    let newIdx = -1;
-    if (e.key === 'ArrowRight') newIdx = (idx + 1) % keys.length;
-    else if (e.key === 'ArrowLeft') newIdx = (idx - 1 + keys.length) % keys.length;
-    else if (e.key === 'Home') newIdx = 0;
-    else if (e.key === 'End') newIdx = keys.length - 1;
-    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveTab(currentKey); return; }
-    else return;
-    e.preventDefault();
-    document.getElementById(`cdm-tab-${keys[newIdx]}`)?.focus();
-  }
-
   const cpLabel = subscriptionType === 'Declarant' ? 'Consignee' : 'Declarant';
   const cpName = subscriptionType === 'Declarant'
     ? displayed?.consigneeName || '—'
     : displayed?.declarantName || '—';
 
   const tabBar = displayed ? (
-    <div className="cdm-tabs" role="tablist" aria-label="CusDec sections">
-      {visibleTabs.map(({ key, label }) => {
-        const isActive = activeTab === key;
-        return (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            id={`cdm-tab-${key}`}
-            aria-selected={isActive}
-            aria-controls={`cdm-panel-${key}`}
-            tabIndex={isActive ? 0 : -1}
-            className={`cdm-tab${isActive ? ' cdm-tab--active' : ''}`}
-            onClick={() => setActiveTab(key)}
-            onKeyDown={(e) => handleTabKeyDown(e, key)}
-          >
-            {isActive && !shouldReduce && (
-              <motion.span
-                layoutId="cdm-tab-bg"
-                className="cdm-tab__bg"
-                aria-hidden="true"
-                transition={{ type: 'spring', stiffness: 500, damping: 50 }}
-              />
-            )}
-            <span className="cdm-tab__text">{label}</span>
-          </button>
-        );
-      })}
+    <div className="cdm-tabs">
+      <PillTabs
+        size="compact"
+        idPrefix="cdm"
+        panelIdPrefix="cdm-panel"
+        label="CusDec sections"
+        value={activeTab}
+        onChange={setActiveTab}
+        tabs={visibleTabs}
+      />
     </div>
   ) : null;
 

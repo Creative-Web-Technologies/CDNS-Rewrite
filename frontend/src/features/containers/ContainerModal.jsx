@@ -2,9 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle, ArrowRight, Box, Building2, Check, Copy, FileText, RefreshCw,
 } from 'lucide-react';
-import { motion, useReducedMotion } from 'motion/react';
 import Modal from '../../components/ui/Modal';
-import { Button } from '../../components/ui';
+import { Button, PillTabs } from '../../components/ui';
 import { formatDate, formatDatetime } from '../cusdec/formatHelpers';
 import { isGateError } from '../cusdec/errorMessages';
 import { getContainerDetail, getContainerHistory } from './containersApi';
@@ -82,7 +81,6 @@ export default function ContainerModal({ popup, subId, onClose, onGate }) {
   const cusDecNumber    = displayed?.cusDecNumber ?? null;
   const cusDecDate      = displayed?.cusDecDate ?? null;
 
-  const shouldReduce = useReducedMotion();
 
   const [activeTab, setActiveTab]     = useState('details');
   const [detailState, setDetailState] = useState({ status: 'idle', data: null });
@@ -173,20 +171,6 @@ export default function ContainerModal({ popup, subId, onClose, onGate }) {
     copyTimerRef.current = setTimeout(() => setCopied(false), 1500);
   }
 
-  function handleTabKeyDown(e, currentKey) {
-    const keys = TABS.map((t) => t.key);
-    const idx = keys.indexOf(currentKey);
-    let newIdx = -1;
-    if (e.key === 'ArrowRight') newIdx = (idx + 1) % keys.length;
-    else if (e.key === 'ArrowLeft') newIdx = (idx - 1 + keys.length) % keys.length;
-    else if (e.key === 'Home') newIdx = 0;
-    else if (e.key === 'End') newIdx = keys.length - 1;
-    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveTab(currentKey); return; }
-    else return;
-    e.preventDefault();
-    document.getElementById(`ctm-tab-${keys[newIdx]}`)?.focus();
-  }
-
   const titleNode = (
     <span className="ctm-title">
       <span className="ctm-title__num" title={containerNumber || undefined}>{containerNumber || '—'}</span>
@@ -223,34 +207,16 @@ export default function ContainerModal({ popup, subId, onClose, onGate }) {
   ) : undefined;
 
   const headerTabs = (
-    <div className="cdm-tabs" role="tablist" aria-label="Container sections">
-      {TABS.map(({ key, label }) => {
-        const isActive = activeTab === key;
-        return (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            id={`ctm-tab-${key}`}
-            aria-selected={isActive}
-            aria-controls={`ctm-panel-${key}`}
-            tabIndex={isActive ? 0 : -1}
-            className={`cdm-tab${isActive ? ' cdm-tab--active' : ''}`}
-            onClick={() => setActiveTab(key)}
-            onKeyDown={(e) => handleTabKeyDown(e, key)}
-          >
-            {isActive && !shouldReduce && (
-              <motion.span
-                layoutId="ctm-tab-bg"
-                className="cdm-tab__bg"
-                aria-hidden="true"
-                transition={{ type: 'spring', stiffness: 500, damping: 50 }}
-              />
-            )}
-            <span className="cdm-tab__text">{label}</span>
-          </button>
-        );
-      })}
+    <div className="cdm-tabs">
+      <PillTabs
+        size="compact"
+        idPrefix="ctm"
+        panelIdPrefix="ctm-panel"
+        label="Container sections"
+        value={activeTab}
+        onChange={setActiveTab}
+        tabs={TABS}
+      />
     </div>
   );
 

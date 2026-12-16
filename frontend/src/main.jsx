@@ -11,6 +11,7 @@ import './components/ui/ui.css'
 // now lazy-loaded, so it is imported here to keep it global and in the same
 // cascade position (right after ui.css).
 import './styles.css'
+import './components/ui/select.css'
 import App from './App.jsx'
 
 createRoot(document.getElementById('root')).render(

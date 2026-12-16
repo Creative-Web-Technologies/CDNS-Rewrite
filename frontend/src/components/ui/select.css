@@ -1,0 +1,177 @@
+/* ── Shared fields: every <select> outside the Admin portal ─────────────────
+   One rule controls all dropdowns. A new select gets this style with no extra CSS.
+   Admin routes set <html data-area="admin"> (App.jsx), and this file skips them.
+   Field values come from the tokens below. Inputs in filter rows use the same tokens,
+   so a dropdown and the input beside it match in height, fill, border and focus.
+   Pages may change a token on their own wrapper. They must not restyle the select.   */
+
+:root {
+  --field-height: 40px;
+  --field-pad-x: 12px;
+  --field-font-size: 14px;
+  --field-radius: var(--radius-sm);
+  --field-border-color: var(--line);
+  --field-fill: var(--surface);
+  --field-focus-ring: 0 0 0 3px rgba(28, 78, 94, 0.1);
+}
+
+/* The portals have no dark theme (tokens.css is light only). index.css sets
+   color-scheme: light dark, which made the native list dark on phones. Force light here. */
+html:not([data-area="admin"]) {
+  color-scheme: light;
+}
+
+/* Closed box, all browsers. Arrow: lucide chevron-down (SVG data URI) at 12px from the right edge.
+   The right padding keeps long text clear of the arrow. */
+html:not([data-area="admin"]) select {
+  box-sizing: border-box;
+  max-width: 100%;
+  height: var(--field-height);
+  margin: 0;
+  padding: 0 36px 0 var(--field-pad-x);
+  border: 1px solid var(--field-border-color);
+  border-radius: var(--field-radius);
+  background-color: var(--field-fill);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23536974' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 14px 14px;
+  appearance: none;
+  -webkit-appearance: none;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--field-font-size);
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+html:not([data-area="admin"]) select:focus,
+html:not([data-area="admin"]) select:focus-visible {
+  border-color: var(--primary);
+  box-shadow: var(--field-focus-ring);
+}
+html:not([data-area="admin"]) select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Themed list and arrow wherever base-select is supported, on desktop and on phones.
+   Browsers without base-select keep the native list and the closed box above. */
+@supports (appearance: base-select) {
+    html:not([data-area="admin"]) select {
+      appearance: base-select;
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      background-image: none;
+    }
+    html:not([data-area="admin"]) select selectedcontent {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+    }
+
+    /* Arrow: a CSS chevron inside the box, centred vertically, 12px from the right edge.
+       The UA's default triangle is cleared. It turns in place when the list opens. */
+    html:not([data-area="admin"]) select::picker-icon {
+      content: '';
+      position: absolute;
+      right: 12px;
+      top: 50%;
+      width: 5px;
+      height: 5px;
+      margin: -2.5px 0 0 0;
+      padding: 0;
+      background: none;
+      background-image: none;
+      mask: none;
+      border: 0;
+      border-right: 1.2px solid var(--muted);
+      border-bottom: 1.2px solid var(--muted);
+      transform: rotate(45deg);
+    }
+    html:not([data-area="admin"]) select:open::picker-icon { transform: rotate(225deg); }
+
+    /* Option list: white, 1px border, card radius, soft shadow, top layer (never clipped) */
+    html:not([data-area="admin"]) select::picker(select) {
+      appearance: base-select;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-card);
+      padding: 6px;
+      max-width: calc(100vw - 24px);
+      max-height: min(70vh, 420px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      color-scheme: light;
+      opacity: 0;
+    }
+    html:not([data-area="admin"]) select:open::picker(select) { opacity: 1; }
+    @starting-style {
+      html:not([data-area="admin"]) select:open::picker(select) { opacity: 0; }
+    }
+
+    /* Short fade, only when motion is allowed */
+    @media (prefers-reduced-motion: no-preference) {
+      html:not([data-area="admin"]) select::picker(select) {
+        transition: opacity 0.15s ease, display 0.15s allow-discrete, overlay 0.15s allow-discrete;
+      }
+      html:not([data-area="admin"]) select::picker-icon { transition: transform 0.15s ease; }
+    }
+
+    /* Options: text starts at the same x whether or not the option is selected.
+       Room for the tick is always reserved, so nothing moves on selection. */
+    html:not([data-area="admin"]) select option {
+      position: relative;
+      display: flex;
+      align-items: center;
+      min-height: 40px;
+      padding: 0 12px 0 36px;
+      border-radius: var(--radius-sm);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: var(--field-font-size);
+      cursor: pointer;
+    }
+    /* Touch: rows at least 44px tall */
+    @media (pointer: coarse) {
+      html:not([data-area="admin"]) select option { min-height: 44px; }
+    }
+    html:not([data-area="admin"]) select option:hover,
+    html:not([data-area="admin"]) select option:focus {
+      background: var(--primary-soft);
+      outline: none;
+    }
+    html:not([data-area="admin"]) select option:checked {
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-weight: 600;
+    }
+
+    /* Tick: one CSS-drawn check. The UA's default glyph is cleared, and the tick
+       is shown only on the selected option. */
+    html:not([data-area="admin"]) select option::checkmark {
+      content: '';
+      position: absolute;
+      left: 15px;
+      top: calc(50% - 5px);
+      width: 5px;
+      height: 9px;
+      margin: 0;
+      padding: 0;
+      background: none;
+      background-image: none;
+      mask: none;
+      border: 0;
+      border-right: 2px solid var(--primary);
+      border-bottom: 2px solid var(--primary);
+      transform: rotate(45deg);
+      opacity: 0;
+    }
+    html:not([data-area="admin"]) select option:checked::checkmark { opacity: 1; }
+}

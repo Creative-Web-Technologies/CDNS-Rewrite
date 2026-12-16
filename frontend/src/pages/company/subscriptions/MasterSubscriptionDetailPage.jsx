@@ -157,7 +157,7 @@ export default function MasterSubscriptionDetailPage() {
 
             {sub.statusHistory && sub.statusHistory.length > 0 && (
               <Card title="Status history" style={{ marginTop: 20 }}>
-                <div className="msd-history">
+                <div className="msd-history ui-table-scroll">
                   {sub.statusHistory.map((h) => (
                     <div key={h.id} className="msd-history-row">
                       <span className="msd-history-status">{h.status}</span>

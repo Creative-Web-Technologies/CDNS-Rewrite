@@ -72,3 +72,21 @@
   line-height: 1.4;
 }
 .pill-tab--active .pill-tab-count { background: var(--primary-soft); color: var(--primary); }
+
+/* Compact size for popup tab bars. Same padding, type size and 2px bottom edge as the
+   old modal tabs, so the popup keeps its height. The active pill uses primary-soft
+   because popup surfaces are white. */
+.pill-tabs--compact { gap: 2px; }
+.pill-tabs--compact .pill-tab {
+  gap: 6px;
+  padding: 8px 16px;
+  font-size: 14px;
+  border-bottom: 2px solid transparent;
+}
+.pill-tabs--compact .pill-tab__bg,
+.pill-tabs--compact .pill-tab--active { background: var(--primary-soft); }
+.pill-tabs--compact .pill-tab--active { box-shadow: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .pill-tabs--compact .pill-tab--active { background: transparent; }
+}
+.pill-tabs--compact .pill-tab__bg { box-shadow: none; background: var(--primary-soft); }
