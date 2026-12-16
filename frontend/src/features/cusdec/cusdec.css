@@ -1805,35 +1805,48 @@
 
 /* ── Responsive ──────────────────────────────────────────────────────────── */
 
-/* 900–1279px: 3-column, actions wrap to full-width own row, left-aligned */
-@media (max-width: 1279px) and (min-width: 900px) {
-  :root { --cd-row-h: 134px; }
-  .cd-row {
-    grid-template-columns: 220px minmax(0, 1.2fr) minmax(0, 1.4fr);
-    gap: 16px;
-  }
-  .cd-row__actions {
-    grid-column: 1 / -1;
-    justify-content: flex-start;
-    align-self: auto;
-    padding-bottom: 2px;
-  }
-  .cd-row__action-group {
-    justify-content: flex-start;
-    flex-wrap: wrap;
+/* Content-width breakpoints are container queries on .pl-content (the page
+   column). Each value is the old viewport value minus 116px (20px shell padding
+   on each side, 56px rail, 20px gap), so with the rail collapsed the page looks
+   as before at 861px and wider. Desktop rules are guarded by min-width 769px;
+   phone rules keep their viewport media queries. */
+
+/* 900–1279px (content 784–1163px): 3-column, actions wrap to their own row */
+@media (min-width: 769px) {
+  @container pl-content (min-width: 784px) and (max-width: 1163px) {
+    .cd-list-area { --cd-row-h: 134px; }
+    .cd-row {
+      grid-template-columns: 220px minmax(0, 1.2fr) minmax(0, 1.4fr);
+      gap: 16px;
+    }
+    .cd-row__actions {
+      grid-column: 1 / -1;
+      justify-content: flex-start;
+      align-self: auto;
+      padding-bottom: 2px;
+    }
+    .cd-row__action-group {
+      justify-content: flex-start;
+      flex-wrap: wrap;
+    }
   }
 }
 
-/* Below 1280px: allow action buttons to wrap */
-@media (max-width: 1279px) {
+/* Below 1280px viewport: allow action buttons to wrap (phone and desktop) */
+@media (max-width: 768px) {
   .cd-row__action-group { flex-wrap: wrap; }
 }
+@media (min-width: 769px) {
+  @container pl-content (max-width: 1163px) {
+    .cd-row__action-group { flex-wrap: wrap; }
+  }
+}
 
-/* 600–899px: 2-line row layout */
-@media (max-width: 899px) and (min-width: 600px) {
+/* Phones 600–768px: 2-line row layout */
+@media (max-width: 768px) and (min-width: 600px) {
   :root { --cd-row-h: 182px; }
 }
-@media (max-width: 899px) {
+@media (max-width: 768px) {
   .cd-row {
     grid-template-columns: 1fr 1fr;
     grid-template-areas:
@@ -1853,10 +1866,40 @@
   }
   .cd-row__action-group { justify-content: flex-start; }
 }
+/* 769–899px (content ≤783px): same 2-line layout */
+@media (min-width: 769px) {
+  @container pl-content (max-width: 783px) {
+    .cd-list-area { --cd-row-h: 182px; }
+    .cd-row {
+      grid-template-columns: 1fr 1fr;
+      grid-template-areas:
+        "identity party"
+        "status   status"
+        "actions  actions";
+      gap: 12px 16px;
+    }
+    .cd-row__identity { grid-area: identity; }
+    .cd-row__party    { grid-area: party; }
+    .cd-row__status   { grid-area: status; }
+    .cd-row__actions  {
+      grid-area: actions;
+      justify-self: start;
+      align-self: auto;
+      justify-content: flex-start;
+    }
+    .cd-row__action-group { justify-content: flex-start; }
+  }
+}
 
-/* 700–1100px: keep regdate and strip meta row on one line */
-@media (min-width: 700px) and (max-width: 1100px) {
+/* Keep regdate and strip meta row on one line: phones 700–768px, and desktop
+   up to 1100px viewport (content ≤984px). */
+@media (min-width: 700px) and (max-width: 768px) {
   .cd-strip__row2 { flex-wrap: nowrap; overflow-x: auto; }
+}
+@media (min-width: 769px) {
+  @container pl-content (max-width: 984px) {
+    .cd-strip__row2 { flex-wrap: nowrap; overflow-x: auto; }
+  }
 }
 
 /* ≤700px: strip + filter adjustments */

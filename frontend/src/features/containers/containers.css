@@ -533,7 +533,8 @@
 
 /* 600–899px: identity + ref share a row, info and actions each span full width
    (mirrors the CusDec list's house layout at this breakpoint). */
-@media (max-width: 899px) {
+/* Phones (≤768px): viewport query, unchanged. */
+@media (max-width: 768px) {
   .ct-row {
     grid-template-columns: 1fr 1fr;
     grid-template-areas:
@@ -550,6 +551,28 @@
     justify-self: stretch;
     align-self: auto;
     justify-content: flex-start;
+  }
+}
+/* 769–899px viewport = page content ≤783px (see .pl-content in PortalLayout.css) */
+@media (min-width: 769px) {
+  @container pl-content (max-width: 783px) {
+    .ct-row {
+      grid-template-columns: 1fr 1fr;
+      grid-template-areas:
+        "identity ref"
+        "info     info"
+        "actions  actions";
+      gap: 12px 16px;
+    }
+    .ct-row__identity { grid-area: identity; }
+    .ct-row__ref      { grid-area: ref; align-self: start; }
+    .ct-row__info     { grid-area: info; }
+    .ct-row__actions  {
+      grid-area: actions;
+      justify-self: stretch;
+      align-self: auto;
+      justify-content: flex-start;
+    }
   }
 }
 

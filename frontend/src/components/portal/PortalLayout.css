@@ -14,6 +14,9 @@
 .pl-skip:focus { left: 12px; top: 12px; }
 
 .pl-shell {
+  /* Rail widths: collapsed (icons only) and open (icons and names). */
+  --rail-w: 56px;
+  --rail-w-open: 220px;
   display: flex;
   gap: 20px;
   min-height: 100vh;
@@ -22,23 +25,51 @@
   box-sizing: border-box;
 }
 
-/* ── Icon rail ──────────────────────────────────────────────────────────── */
+/* ── Rail (Member + Company portals) ────────────────────────────────────────
+   A floating white rail with 28px corners. Collapsed it shows icons only; on
+   hover or keyboard focus it widens from --rail-w to --rail-w-open and shows the
+   names. ≥1280px the page resizes beside it (.is-push on the slot); below that it
+   opens over the page. The rail is absolutely positioned inside .pl-rail-slot,
+   which holds its place in the shell's flex row. Only the portal rail uses
+   .pl-rail; the admin sidebar uses .sidebar. */
+.pl-rail-slot {
+  position: sticky;
+  top: 20px;
+  /* Sticky makes the slot a stacking context, so the rail's layer is set here,
+     not on the rail: it must paint above the page column (.pl-main), which comes
+     later in the DOM. Modals and toasts portal to <body> at z-index ≥1000. */
+  z-index: 40;
+  align-self: flex-start;
+  width: var(--rail-w);
+  height: calc(100vh - 40px);
+  flex-shrink: 0;
+  transition: width 220ms ease;
+}
+.pl-rail-slot.is-push { width: var(--rail-w-open); }
+
 .pl-rail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  width: 56px;
-  flex-shrink: 0;
+  align-items: flex-start;
+  width: var(--rail-w);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 28px;
   box-shadow: var(--shadow-rail);
   padding: 12px 0;
-  position: sticky;
-  top: 20px;
-  height: calc(100vh - 40px);
   box-sizing: border-box;
+  /* The rail's plain ink. Set here, not on :root: styles.css redefines the shared
+     --muted (#8da0bf) after tokens.css, so --muted is not the token-value colour. */
+  --rail-muted: #536974;
+  transition: width 220ms ease;
 }
+/* Only the width changes: border, padding, radius and shadow stay the same, so
+   nothing shifts when the rail opens. */
+.pl-rail.is-open { width: var(--rail-w-open); }
 
 .pl-rail__crest {
   display: inline-flex;
@@ -350,23 +381,18 @@
   border: 2px solid var(--surface);
 }
 
-.pl-content { flex: 1; min-width: 0; }
+/* Page column: a named size container so CusDec and Containers can switch their
+   layout on the width they actually get (it shrinks when the rail expands). */
+.pl-content { flex: 1; min-width: 0; container: pl-content / inline-size; }
 
-/* ── Narrow screens: rail becomes a horizontal bar ──────────────────────── */
+/* Shared with the admin sidebar (.sidebar in AdminPortal.tsx), which reuses these
+   .pl-rail__* classes at this width, so these stay. The portal rail overrides
+   them under .pl-rail--portal (end of this file). */
 @media (max-width: 860px) {
-  .pl-shell { flex-direction: column; padding: 14px; gap: 14px; }
-  .pl-rail {
-    flex-direction: row;
-    width: auto;
-    height: auto;
-    border-radius: 20px;
-    padding: 8px 12px;
-  }
   .pl-rail__crest { margin-bottom: 0; margin-right: 6px; }
   .pl-rail__nav { flex-direction: row; flex-wrap: wrap; }
   .pl-rail__bottom { margin-top: 0; margin-left: auto; flex-direction: row; padding-top: 0; }
   .pl-rail__menu { left: auto; right: 0; bottom: calc(100% + 10px); }
-  .pl-header { align-items: center; }
 }
 
 /* Phones: let the header action drop to its own full-width row so the long
@@ -379,8 +405,185 @@
 
 /* ≤768px: mobile bar replaces the rail — adjust shell and hide duplicate controls */
 @media (max-width: 768px) {
-  .pl-shell { padding-top: 0; }
+  .pl-shell { flex-direction: column; padding: 0 14px 14px; gap: 14px; }
+  .pl-header { align-items: center; }
   .pl-main { padding: 14px; gap: 12px; }
   /* Search + bell live in the mobile bar; hide them from the page header */
   .pl-header .pl-iconbtn { display: none; }
+}
+
+/* ── Portal rail contents ────────────────────────────────────────────────────
+   The .pl-rail__* classes below are shared with the admin sidebar, so portal
+   overrides are scoped to .pl-rail--portal. */
+
+/* Crest, icons and avatar share one left column (7px inside the 1px border, so
+   the 40px boxes start at x=8px), so they do not move when the rail opens. */
+.pl-rail--portal .pl-rail__crest { margin: 0 0 6px 7px; }
+
+/* Overrides the global .pl-rail__nav { width: 40px } (styles.css), which clamped
+   the main nav and clipped expanded items. Portal-only, so Admin is unchanged.
+   The nav scrolls, so it clips whatever crosses its edges: the 4px block padding
+   leaves room for the focus ring (2px outline + 2px offset) on the first and last
+   items. The crest's margin and the bottom group's padding are 4px smaller to keep
+   the same spacing. Sideways the ring fits inside the items' 7px margins. */
+.pl-rail--portal .pl-rail__nav {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: auto;
+  align-self: stretch;
+  align-items: stretch;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  padding-block: 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.pl-rail--portal .pl-rail__bottom {
+  align-self: stretch;
+  align-items: flex-start;
+  flex-direction: column;
+  margin-left: 0;
+  padding-top: 6px;
+}
+
+/* Items: a row inside the rail with 7px on each side (8px from the rail's outer
+   edge). The width comes from the rail, not a fixed open width, so it follows the
+   rail's 220ms width change frame by frame: 40px when collapsed (56 − 2 border −
+   14), the full row when open. The icon box stays at the left, so icons do not
+   move. Items have no fill and use the rail's muted ink in every state. This rule
+   comes after the shared .pl-rail__item:hover and .is-active rules at the same
+   specificity, so neither shows through in the portal rail. */
+.pl-rail--portal .pl-rail__item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  align-self: stretch;
+  width: auto;
+  height: 40px;
+  margin: 0 7px;
+  border-radius: 20px;
+  overflow: hidden;
+  background-color: transparent;
+  color: var(--rail-muted);
+  transition: background-color 180ms ease-out, color 180ms ease-out;
+}
+
+/* The icon box: 40px at the start of the row. No fill of its own; it takes the
+   item's colour. */
+.pl-rail--portal .pl-rail__icon {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* The name takes the item's colour. The pill (overflow: hidden) clips it until
+   the row is wide enough. */
+.pl-rail--portal .pl-rail__label {
+  min-width: 0;
+  max-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transition: max-width 220ms ease, opacity 100ms ease;
+}
+.pl-rail--portal.is-open .pl-rail__label {
+  max-width: 150px;
+  opacity: 1;
+  transition: max-width 220ms ease, opacity 160ms ease 60ms;
+}
+
+/* Target (the hovered item, else the focused item, else the current page): the
+   whole row is a teal pill with a white icon and a bold white name. Collapsed the
+   row is 40×40, so the pill shows as a circle. More specific than the plain item
+   and the shared :hover and .is-active rules, so it holds when the target is
+   hovered or is the active page, in both the main and the bottom group. */
+.pl-rail--portal .pl-rail__item.is-target {
+  background-color: var(--primary);
+  color: #fff;
+}
+.pl-rail--portal .pl-rail__item.is-target .pl-rail__label { font-weight: 700; }
+
+/* Account row: sized from the rail like the nav items (stretched, 7px each side),
+   so it is a 40px circle when collapsed and a full row when open, following the
+   rail's width change. The avatar circle stays in the icon column; the name and
+   email appear beside it. The wrapper stays the menu's positioning box. */
+.pl-rail--portal .pl-rail__avatar-wrap { align-self: stretch; margin: 4px 7px 0; }
+.pl-rail--portal .pl-rail__avatar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background-color: transparent;
+  overflow: hidden;
+  transition: background-color 180ms ease-out, box-shadow 180ms ease-out;
+}
+/* No hover fill or halo of its own: only the target is highlighted. This cancels
+   the shared .pl-rail__avatar:hover halo. */
+.pl-rail--portal .pl-rail__avatar,
+.pl-rail--portal .pl-rail__avatar:hover { box-shadow: none; }
+/* Target: the same teal pill as a targeted nav item. The avatar circle keeps its
+   light fill, so the photo or initials stay visible. */
+.pl-rail--portal .pl-rail__avatar.is-target { background-color: var(--primary); }
+.pl-rail--portal .pl-rail__avatar.is-target .pl-rail__account-name,
+.pl-rail--portal .pl-rail__avatar.is-target .pl-rail__account-sub { color: #fff; }
+/* Collapsed, the avatar covers the whole 40px pill, so the target shows as a 2px
+   ring instead. A box-shadow on the button is drawn outside its own box, so its
+   overflow does not clip it, and no ancestor clips it either. */
+.pl-rail--portal:not(.is-open) .pl-rail__avatar.is-target { box-shadow: 0 0 0 2px var(--primary); }
+.pl-rail--portal .pl-rail__avatar-circle {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 700;
+  overflow: hidden;
+}
+.pl-rail--portal .pl-rail__avatar-circle .pl-rail__avatar-img { width: 100%; height: 100%; object-fit: cover; }
+.pl-rail--portal .pl-rail__account-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  white-space: nowrap;
+  text-align: left;
+  transition: max-width 220ms ease, opacity 100ms ease;
+}
+.pl-rail--portal.is-open .pl-rail__account-text {
+  max-width: 130px;
+  padding-left: 12px;
+  opacity: 1;
+  transition: max-width 220ms ease, opacity 160ms ease 60ms;
+}
+.pl-rail--portal .pl-rail__account-name { font-size: 13px; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; transition: color 180ms ease-out; }
+.pl-rail--portal .pl-rail__account-sub { font-size: 12px; color: var(--rail-muted); overflow: hidden; text-overflow: ellipsis; transition: color 180ms ease-out; }
+
+/* Account menu opens to the right of the rail, on the page background */
+.pl-rail--portal .pl-rail__menu { left: calc(100% + 12px); right: auto; bottom: 0; }
+/* The email under the name: the rail's ink, since the shared --muted is too pale. */
+.pl-rail--portal .pl-rail__menu-sub { color: var(--rail-muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .pl-rail-slot,
+  .pl-rail--portal,
+  .pl-rail--portal * { transition-duration: 0ms !important; transition-delay: 0ms !important; }
 }

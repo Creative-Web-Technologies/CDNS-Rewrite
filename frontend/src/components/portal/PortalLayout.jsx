@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutGrid, FileText, Container, BadgeCheck, ClipboardList, Bell,
-  LifeBuoy, UserRound, CreditCard, Users, LogOut, Search, Settings, ClipboardCheck,
+  LifeBuoy, CreditCard, Users, LogOut, Search, Settings, ClipboardCheck,
   EllipsisVertical,
 } from 'lucide-react';
 import { apiGet } from '../../lib/api';
@@ -19,10 +18,13 @@ const crest = '/Customslogo.png';
 // ── Nav configuration per portal ───────────────────────────────────────────
 // `primary` fills the rail; `bottom` sits above the avatar. Each item carries
 // the subtitle shown under the dashboard greeting / page title.
+// `exact`: highlight only on the item's own path (the dashboard is a prefix of
+// every page). `match`: extra path prefixes that light this item up, for child
+// routes that do not sit under `to` (CusDec workspace is /cusdec/:id).
 const MEMBER_NAV = {
   primary: [
-    { to: '/member/dashboard',     label: 'Dashboard',     Icon: LayoutGrid,    subtitle: 'Your CDNS activity at a glance.' },
-    { to: '/member/cusdecs',       label: 'CusDecs',       Icon: FileText,      subtitle: 'Declarations matching your TINs.' },
+    { to: '/member/dashboard',     label: 'Dashboard',     Icon: LayoutGrid,    subtitle: 'Your CDNS activity at a glance.', exact: true },
+    { to: '/member/cusdecs',       label: 'CusDecs',       Icon: FileText,      subtitle: 'Declarations matching your TINs.', match: ['/member/cusdec'] },
     { to: '/member/containers',    label: 'Containers',    Icon: Container,     subtitle: 'Containers across your declarations.' },
     { to: '/member/subscriptions', label: 'Subscriptions', Icon: BadgeCheck,    subtitle: 'Your active and past subscriptions.' },
     { to: '/member/requests',      label: 'Requests',      Icon: ClipboardList, subtitle: 'Your subscription requests.' },
@@ -36,8 +38,8 @@ const MEMBER_NAV = {
 
 const COMPANY_NAV = {
   primary: [
-    { to: '/company/dashboard',     label: 'Dashboard',       Icon: LayoutGrid,     subtitle: 'Company administrator overview.' },
-    { to: '/company/cusdecs',       label: 'Company CusDecs', Icon: FileText,       subtitle: 'Declarations for your company.' },
+    { to: '/company/dashboard',     label: 'Dashboard',       Icon: LayoutGrid,     subtitle: 'Company administrator overview.', exact: true },
+    { to: '/company/cusdecs',       label: 'Company CusDecs', Icon: FileText,       subtitle: 'Declarations for your company.', match: ['/company/cusdec'] },
     { to: '/company/containers',    label: 'Containers',      Icon: Container,      subtitle: "Containers across your company's declarations." },
     { to: '/company/members',       label: 'Members',         Icon: Users,          subtitle: 'Members and subscriptions.' },
     { to: '/company/requests',      label: 'Requests',        Icon: ClipboardList,  subtitle: 'Subscription requests from members.' },
@@ -50,6 +52,14 @@ const COMPANY_NAV = {
     { to: '/company/profile', label: 'Settings', Icon: Settings, subtitle: 'Your account details.' },
   ],
 };
+
+// Target key for the account row in the rail (nav rows use their path).
+const ACCOUNT_ROW = 'account';
+
+function isNavActive(item, pathname) {
+  if (item.exact) return pathname === item.to;
+  return [item.to, ...(item.match ?? [])].some((p) => pathname === p || pathname.startsWith(`${p}/`));
+}
 
 function initialsOf(user) {
   const a = user?.firstName?.[0] ?? '';
@@ -79,7 +89,7 @@ export default function PortalLayout({ portal }) {
   const isCompany = portal === 'Company';
   const nav = isCompany ? COMPANY_NAV : MEMBER_NAV;
   const allItems = [...nav.primary, ...nav.bottom];
-  const active = allItems.find((item) => location.pathname.startsWith(item.to));
+  const active = allItems.find((item) => isNavActive(item, location.pathname));
   const portalKey = portal.toLowerCase();
   const isDashboard = location.pathname === `/${portalKey}/dashboard`;
 
@@ -111,15 +121,21 @@ export default function PortalLayout({ portal }) {
   const [failedPhotoVersion, setFailedPhotoVersion] = useState(null);
   const avatarOk = failedPhotoVersion !== photoVersion;
 
-  // Avatar menu (Profile / Logout).
+  // Avatar menu (account name and Log out).
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
+  const avatarRef = useRef(null);
   useEffect(() => {
     if (!menuOpen) return undefined;
     function onDocClick(e) {
       if (menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false);
     }
-    function onEsc(e) { if (e.key === 'Escape') setMenuOpen(false); }
+    // Esc closes the menu and returns focus to the avatar that opened it.
+    function onEsc(e) {
+      if (e.key !== 'Escape') return;
+      setMenuOpen(false);
+      avatarRef.current?.focus();
+    }
     document.addEventListener('mousedown', onDocClick);
     document.addEventListener('keydown', onEsc);
     return () => {
@@ -163,18 +179,66 @@ export default function PortalLayout({ portal }) {
 
   useEffect(() => { setMobileMenuOpen(false); }, [location.pathname]);
 
-  // Rail tooltip — a single, body-portaled label positioned to the right of the
-  // hovered/focused icon, so no clipping parent can crop it and only one shows
-  // at a time. Suppressed on the narrow (horizontal) rail.
-  const [tip, setTip] = useState(null);
-  const showTip = useCallback((e, label) => {
-    if (window.matchMedia('(max-width: 860px)').matches) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    setTip({ label, top: r.top + r.height / 2, left: r.right + 12 });
+  // ── Expandable rail (desktop) ─────────────────────────────────────────────
+  // The rail is a 56px icon column that widens to 220px with the names shown.
+  //  • ≥1280px: the content shrinks beside it.
+  //  • 769–1279px: it opens over the content.
+  //  • Opens on mouse hover (100ms) or keyboard focus (:focus-visible).
+  const isWide = useMediaQuery('(min-width: 1280px)');
+  const [hoverOpen, setHoverOpen] = useState(false);
+  const [focusOpen, setFocusOpen] = useState(false);
+  const railOpen = hoverOpen || focusOpen;
+  const openTimer = useRef(null);
+  const closeTimer = useRef(null);
+
+  // Selection target: the mouse-hovered row, else the keyboard-focused row, else
+  // the account row while its menu is open, else the current page's item. Only
+  // that row gets .is-target, and CSS draws the teal pill on it. Nav rows are
+  // keyed by their path; the account row uses ACCOUNT_ROW, which is not a path.
+  const [hoverTo, setHoverTo] = useState(null);
+  const [focusTo, setFocusTo] = useState(null);
+  const targetTo = hoverTo ?? focusTo ?? (menuOpen ? ACCOUNT_ROW : null) ?? active?.to ?? null;
+  const accountIsTarget = targetTo === ACCOUNT_ROW;
+
+  // Hover uses a short delay so a passing pointer does not flicker the rail.
+  // Touch fires pointer events on tap, so only mouse pointers are used.
+  function onRailPointerEnter(e) {
+    if (e.pointerType !== 'mouse') return;
+    clearTimeout(closeTimer.current);
+    openTimer.current = setTimeout(() => setHoverOpen(true), 100);
+  }
+  function onRailPointerLeave(e) {
+    if (e.pointerType !== 'mouse') return;
+    setHoverTo(null);
+    clearTimeout(openTimer.current);
+    closeTimer.current = setTimeout(() => setHoverOpen(false), 200);
+  }
+  // Keyboard focus only: a mouse click on a link must not latch the rail open.
+  function onRailFocus(e) {
+    if (e.target.matches(':focus-visible')) setFocusOpen(true);
+  }
+  function onRailBlur(e) {
+    if (!e.currentTarget.contains(e.relatedTarget)) {
+      setFocusOpen(false);
+      setFocusTo(null);
+    }
+  }
+  useEffect(() => () => {
+    clearTimeout(openTimer.current);
+    clearTimeout(closeTimer.current);
   }, []);
-  const hideTip = useCallback(() => setTip(null), []);
-  // Hide on route change.
-  useEffect(() => { setTip(null); }, [location.pathname]);
+
+  // Esc closes the rail when it is open from hover or focus.
+  useEffect(() => {
+    if (!railOpen) return undefined;
+    function onKey(e) {
+      if (e.key !== 'Escape') return;
+      setHoverOpen(false);
+      setFocusOpen(false);
+    }
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [railOpen]);
 
   async function handleLogout() {
     setMenuOpen(false);
@@ -191,22 +255,28 @@ export default function PortalLayout({ portal }) {
     ? `${greetingFor(now)}, ${user?.firstName || 'there'}`
     : (chrome.title ?? active?.label ?? portal);
   const subtitle = chrome.subtitle ?? active?.subtitle;
+  const accountName = `${user?.firstName ?? ''} ${user?.lastName ?? ''}`.trim() || 'Account';
 
-  const renderItem = ({ to, label, Icon }) => (
-    <NavLink
-      key={to}
-      to={to}
-      aria-label={label}
-      className={({ isActive }) => `pl-rail__item${isActive ? ' is-active' : ''}`}
-      onMouseEnter={(e) => showTip(e, label)}
-      onMouseLeave={hideTip}
-      onFocus={(e) => showTip(e, label)}
-      onBlur={hideTip}
-      onClick={hideTip}
-    >
-      <Icon size={20} aria-hidden="true" />
-    </NavLink>
-  );
+  // A plain Link does not get NavLink's active class, so set it (and aria-current) here.
+  const renderItem = (item) => {
+    const isActive = isNavActive(item, location.pathname);
+    const isTarget = item.to === targetTo;
+    const { Icon } = item;
+    return (
+      <Link
+        key={item.to}
+        to={item.to}
+        aria-label={item.label}
+        aria-current={isActive ? 'page' : undefined}
+        className={`pl-rail__item${isActive ? ' is-active' : ''}${isTarget ? ' is-target' : ''}`}
+        onPointerEnter={(e) => { if (e.pointerType === 'mouse') setHoverTo(item.to); }}
+        onFocus={(e) => { if (e.target.matches(':focus-visible')) setFocusTo(item.to); }}
+      >
+        <span className="pl-rail__icon" aria-hidden="true"><Icon size={20} /></span>
+        <span className="pl-rail__label">{item.label}</span>
+      </Link>
+    );
+  };
 
   const renderMobileItem = ({ to, label, Icon }) => (
     <NavLink
@@ -295,7 +365,15 @@ export default function PortalLayout({ portal }) {
             </div>
           </header>
         ) : (
-        <aside className="pl-rail" aria-label="Primary">
+        <div className={`pl-rail-slot${isWide && railOpen ? ' is-push' : ''}`}>
+        <aside
+          className={`pl-rail pl-rail--portal${railOpen ? ' is-open' : ''}`}
+          aria-label="Primary"
+          onPointerEnter={onRailPointerEnter}
+          onPointerLeave={onRailPointerLeave}
+          onFocus={onRailFocus}
+          onBlur={onRailBlur}
+        >
           <NavLink to={`/${portalKey}/dashboard`} className="pl-rail__crest" aria-label="Sri Lanka Customs — home">
             <img src={crest} alt="" width={32} height={32} />
           </NavLink>
@@ -310,20 +388,29 @@ export default function PortalLayout({ portal }) {
             <div className="pl-rail__avatar-wrap" ref={menuRef}>
               <button
                 type="button"
-                className="pl-rail__avatar"
+                ref={avatarRef}
+                className={`pl-rail__avatar${accountIsTarget ? ' is-target' : ''}`}
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
-                aria-label="Account menu"
+                aria-label={`Account menu, ${accountName}`}
                 onClick={() => setMenuOpen((o) => !o)}
+                onPointerEnter={(e) => { if (e.pointerType === 'mouse') setHoverTo(ACCOUNT_ROW); }}
+                onFocus={(e) => { if (e.target.matches(':focus-visible')) setFocusTo(ACCOUNT_ROW); }}
               >
-                {user?.hasProfileImage && avatarOk ? (
-                  <img
-                    src={`/api/${portalKey}/profile/photo?v=${photoVersion}`}
-                    alt=""
-                    className="pl-rail__avatar-img"
-                    onError={() => setFailedPhotoVersion(photoVersion)}
-                  />
-                ) : initialsOf(user)}
+                <span className="pl-rail__avatar-circle">
+                  {user?.hasProfileImage && avatarOk ? (
+                    <img
+                      src={`/api/${portalKey}/profile/photo?v=${photoVersion}`}
+                      alt=""
+                      className="pl-rail__avatar-img"
+                      onError={() => setFailedPhotoVersion(photoVersion)}
+                    />
+                  ) : initialsOf(user)}
+                </span>
+                <span className="pl-rail__account-text" aria-hidden="true">
+                  <span className="pl-rail__account-name">{accountName}</span>
+                  <span className="pl-rail__account-sub">{user?.userName}</span>
+                </span>
               </button>
               {menuOpen && (
                 <div className="pl-rail__menu" role="menu">
@@ -331,12 +418,6 @@ export default function PortalLayout({ portal }) {
                     <span className="pl-rail__menu-name">{user?.firstName} {user?.lastName}</span>
                     <span className="pl-rail__menu-sub">{user?.userName}</span>
                   </div>
-                  <button
-                    type="button" role="menuitem" className="pl-rail__menu-item"
-                    onClick={() => { setMenuOpen(false); navigate(`/${portalKey}/profile`); }}
-                  >
-                    <UserRound size={16} aria-hidden="true" /> Profile
-                  </button>
                   <button
                     type="button" role="menuitem" className="pl-rail__menu-item pl-rail__menu-item--danger"
                     onClick={handleLogout}
@@ -348,6 +429,7 @@ export default function PortalLayout({ portal }) {
             </div>
           </div>
         </aside>
+        </div>
         )}
 
         {/* ── Main column ── */}
@@ -382,12 +464,6 @@ export default function PortalLayout({ portal }) {
         </div>
       </div>
 
-      {tip && createPortal(
-        <div className="pl-tooltip" role="tooltip" style={{ top: tip.top, left: tip.left }}>
-          {tip.label}
-        </div>,
-        document.body,
-      )}
     </PortalChromeContext.Provider>
     </ToastProvider>
   );
