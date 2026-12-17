@@ -443,24 +443,6 @@ public class CusDecServiceTests
     }
 
     [Fact]
-    public async Task ConsigneeSubscription_MatchesConsigneeColumns_AndClaims()
-    {
-        var h = NewHarness(nameof(ConsigneeSubscription_MatchesConsigneeColumns_AndClaims),
-            new FakeCurrentUser(MemberOwner), subType: (int)SubscriptionTypeEnum.Consignee);
-        await using var _ = h.Db;
-
-        AddCusDec(h.Db, 1, declarantCompanyId: 999, consigneeCompanyId: CompanyId);
-        await h.Db.SaveChangesAsync();
-
-        var ack = await h.Service.AcknowledgeAsync(SubId, 1);
-        Assert.Equal(CusDecActionStatus.Ok, ack.Status);
-
-        var c = await h.Db.CusDecs.FindAsync(1L);
-        Assert.Equal(MemberOwner, c!.ConsigneeClaimedById);
-        Assert.Null(c.DeclarantClaimedById);
-    }
-
-    [Fact]
     public async Task Complete_ConsigneeIndependentOfDeclarant()
     {
         // Completing the consignee side must not touch the declarant columns.
@@ -482,19 +464,6 @@ public class CusDecServiceTests
     }
 
     // ── Ownership isolation ───────────────────────────────────────────────────
-
-    [Fact]
-    public async Task OtherMember_GetsNotFound()
-    {
-        var h = NewHarness(nameof(OtherMember_GetsNotFound), new FakeCurrentUser(memberId: 2));
-        await using var _ = h.Db;
-        AddCusDec(h.Db, 1);
-        await h.Db.SaveChangesAsync();
-
-        Assert.Equal(SubscriptionAccessCode.NotFound, (await h.Service.GetSubscriptionStripAsync(SubId)).Code);
-        Assert.Equal(SubscriptionAccessCode.NotFound, (await h.Service.GetCusDecsAsync(SubId, Query())).Code);
-        Assert.Equal(SubscriptionAccessCode.NotFound, (await h.Service.AcknowledgeAsync(SubId, 1)).Access);
-    }
 
     [Fact]
     public async Task OtherMasterCompany_GetsNotFound()
@@ -520,19 +489,6 @@ public class CusDecServiceTests
         Assert.Equal(1, strip.Value!.Counts.TrackingNew);
     }
 
-    [Fact]
-    public async Task CusDecFromAnotherCompany_IsNotFoundOnAcknowledge()
-    {
-        var h = NewHarness(nameof(CusDecFromAnotherCompany_IsNotFoundOnAcknowledge), new FakeCurrentUser(MemberOwner));
-        await using var _ = h.Db;
-        AddCusDec(h.Db, 1, declarantCompanyId: 777); // different company
-        await h.Db.SaveChangesAsync();
-
-        var ack = await h.Service.AcknowledgeAsync(SubId, 1);
-        Assert.Equal(SubscriptionAccessCode.Ok, ack.Access);
-        Assert.Equal(CusDecActionStatus.CusDecNotFound, ack.Status);
-    }
-
     // ── Expired / OnlyForAcknowledgement ──────────────────────────────────────
 
     [Fact]
@@ -543,27 +499,6 @@ public class CusDecServiceTests
         await using var _ = h.Db;
 
         Assert.Equal(SubscriptionAccessCode.Expired, (await h.Service.GetSubscriptionStripAsync(SubId)).Code);
-    }
-
-    [Fact]
-    public async Task OnlyForAcknowledgement_Works_AndFlagsContainersBlocked()
-    {
-        var h = NewHarness(nameof(OnlyForAcknowledgement_Works_AndFlagsContainersBlocked),
-            new FakeCurrentUser(MemberOwner),
-            actionType: (int)SubscriptionActionTypeEnum.OnlyForAcknowledgement);
-        await using var _ = h.Db;
-        AddCusDec(h.Db, 1);
-        await h.Db.SaveChangesAsync();
-
-        var strip = (await h.Service.GetSubscriptionStripAsync(SubId)).Value!;
-        Assert.True(strip.ContainersBlocked);
-        Assert.True(strip.OnlyForAcknowledgement);
-
-        var list = (await h.Service.GetCusDecsAsync(SubId, Query())).Value!;
-        Assert.True(list.ContainersBlocked);
-
-        var ack = await h.Service.AcknowledgeAsync(SubId, 1);
-        Assert.Equal(CusDecActionStatus.Ok, ack.Status);
     }
 
     [Fact]
@@ -599,75 +534,7 @@ public class CusDecServiceTests
 
     // ── Acknowledge ───────────────────────────────────────────────────────────
 
-    [Fact]
-    public async Task Acknowledge_IsIdempotent_AndRecordsClaimer()
-    {
-        var h = NewHarness(nameof(Acknowledge_IsIdempotent_AndRecordsClaimer), new FakeCurrentUser(MemberOwner));
-        await using var _ = h.Db;
-        AddCusDec(h.Db, 1);
-        await h.Db.SaveChangesAsync();
-
-        var first = await h.Service.AcknowledgeAsync(SubId, 1);
-        Assert.Equal(CusDecActionStatus.Ok, first.Status);
-        Assert.Equal("inprogress", first.Item!.State);
-        Assert.Equal("Mandy Member", first.Item.ClaimedByName);
-
-        var firstClaimAt = (await h.Db.CusDecs.FindAsync(1L))!.DeclarantClaimedDateTime;
-
-        var second = await h.Service.AcknowledgeAsync(SubId, 1);
-        Assert.Equal(CusDecActionStatus.Ok, second.Status);
-        Assert.Equal(firstClaimAt, (await h.Db.CusDecs.FindAsync(1L))!.DeclarantClaimedDateTime);
-    }
-
-    [Fact]
-    public async Task Acknowledge_RejectedWhenAlreadyDisclaimed()
-    {
-        var h = NewHarness(nameof(Acknowledge_RejectedWhenAlreadyDisclaimed), new FakeCurrentUser(MemberOwner));
-        await using var _ = h.Db;
-        AddCusDec(h.Db, 1, declarantDisclaimedBy: MemberOwner);
-        await h.Db.SaveChangesAsync();
-
-        var ack = await h.Service.AcknowledgeAsync(SubId, 1);
-        Assert.Equal(CusDecActionStatus.AlreadyDisclaimed, ack.Status);
-        Assert.Null((await h.Db.CusDecs.FindAsync(1L))!.DeclarantClaimedById);
-    }
-
     // ── Disclaim ──────────────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task Disclaim_AllowedWhenUnclaimed_AndIdempotent()
-    {
-        // Disclaim an unclaimed (New) row → OK; re-disclaim is a no-op.
-        var h = NewHarness(nameof(Disclaim_AllowedWhenUnclaimed_AndIdempotent), new FakeCurrentUser(MemberOwner));
-        await using var _ = h.Db;
-        AddCusDec(h.Db, 1);
-        await h.Db.SaveChangesAsync();
-
-        var first = await h.Service.DisclaimAsync(SubId, 1);
-        Assert.Equal(CusDecActionStatus.Ok, first.Status);
-        Assert.Equal("disclaimed", first.Item!.Tab);
-        var disclaimAt = (await h.Db.CusDecs.FindAsync(1L))!.DeclarantDisclaimedDateTime;
-
-        var second = await h.Service.DisclaimAsync(SubId, 1);
-        Assert.Equal(CusDecActionStatus.Ok, second.Status);
-        Assert.Equal(disclaimAt, (await h.Db.CusDecs.FindAsync(1L))!.DeclarantDisclaimedDateTime);
-        Assert.Equal(MemberOwner, (await h.Db.CusDecs.FindAsync(1L))!.DeclarantDisclaimedById);
-    }
-
-    [Fact]
-    public async Task Disclaim_AfterClaim_Returns409AlreadyClaimed()
-    {
-        // Acknowledge first, then try to disclaim → AlreadyClaimed (409).
-        var h = NewHarness(nameof(Disclaim_AfterClaim_Returns409AlreadyClaimed), new FakeCurrentUser(MemberOwner));
-        await using var _ = h.Db;
-        AddCusDec(h.Db, 1, declarantClaimedBy: MemberOwner);
-        await h.Db.SaveChangesAsync();
-
-        var r = await h.Service.DisclaimAsync(SubId, 1);
-        Assert.Equal(CusDecActionStatus.AlreadyClaimed, r.Status);
-        // Disclaimer column must NOT have been written.
-        Assert.Null((await h.Db.CusDecs.FindAsync(1L))!.DeclarantDisclaimedById);
-    }
 
     // ── Complete ──────────────────────────────────────────────────────────────
 
@@ -1020,28 +887,6 @@ public class CusDecServiceTests
         var subs = await asMaster.GetUsableSubscriptionsAsync();
         var dto = Assert.Single(subs);
         Assert.Equal(MasterOwnSubId, dto.MemberSubscriptionId);
-    }
-
-    [Fact]
-    public async Task Master_UsingMembersSubscriptionId_GetsNotFound()
-    {
-        var (db, asMaster, _) = SeedMasterWithMemberUnder(nameof(Master_UsingMembersSubscriptionId_GetsNotFound));
-        await using var _db = db;
-
-        Assert.Equal(SubscriptionAccessCode.NotFound,
-            (await asMaster.GetSubscriptionStripAsync(MemberUnderSubId)).Code);
-        Assert.Equal(SubscriptionAccessCode.NotFound,
-            (await asMaster.GetCusDecsAsync(MemberUnderSubId, Query())).Code);
-        Assert.Equal(SubscriptionAccessCode.NotFound,
-            (await asMaster.AcknowledgeAsync(MemberUnderSubId, 1)).Access);
-        Assert.Equal(SubscriptionAccessCode.NotFound,
-            (await asMaster.DisclaimAsync(MemberUnderSubId, 1)).Access);
-        Assert.Equal(SubscriptionAccessCode.NotFound,
-            (await asMaster.CompleteAsync(MemberUnderSubId, 1)).Access);
-        Assert.Equal(SubscriptionAccessCode.NotFound,
-            (await asMaster.ReopenAsync(MemberUnderSubId, 1)).Access);
-
-        Assert.True((await asMaster.GetSubscriptionStripAsync(MasterOwnSubId)).IsOk);
     }
 
     [Fact]

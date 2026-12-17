@@ -231,6 +231,10 @@ public sealed class CusDecService : ICusDecService
 
     // ── Endpoint 4: acknowledge (legacy Claim) ────────────────────────────────
 
+    // One conditional UPDATE claims this side only while it is still unclaimed and not
+    // disclaimed. The database checks that condition under the row lock, so two requests
+    // racing for the same side cannot both match. A request that changes nothing reads the
+    // side again to say why. Nothing runs after the write: no notification, email or log.
     public async Task<CusDecActionResponse> AcknowledgeAsync(
         long memberSubscriptionId, long cusDecId, CancellationToken ct = default)
     {
@@ -238,30 +242,64 @@ public sealed class CusDecService : ICusDecService
         if (!access.IsOk) return CusDecActionResponse.Denied(access.Code);
         var sub = access.Value!;
         var isDeclarant = IsDeclarant(sub);
+        var me = _currentUser.MemberId;
+        var now = _clock.Now().UtcDateTime;
 
-        var cusDec = await SideScoped(sub).FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
-        if (cusDec is null || !BelongsToSubscription(cusDec, sub, isDeclarant))
+        var claimed = isDeclarant
+            ? await SideScoped(sub)
+                .Where(c => c.CusDecId == cusDecId
+                    && c.DeclarantClaimedById == null && c.DeclarantDisclaimedById == null)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(c => c.DeclarantClaimedById, (long?)me)
+                    .SetProperty(c => c.DeclarantClaimedDateTime, (DateTime?)now), ct)
+            : await SideScoped(sub)
+                .Where(c => c.CusDecId == cusDecId
+                    && c.ConsigneeClaimedById == null && c.ConsigneeDisclaimedById == null)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(c => c.ConsigneeClaimedById, (long?)me)
+                    .SetProperty(c => c.ConsigneeClaimedDateTime, (DateTime?)now), ct);
+
+        if (claimed == 1)
+            return await OutcomeAsync(CusDecActionStatus.Ok, sub, cusDecId, ct);
+
+        // Nothing changed: say why, from a fresh read of this side.
+        var side = await ReadSideAsync(sub, cusDecId, ct);
+        if (side is null)
             return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
+        if (side.DisclaimedById is not null)
+            return await OutcomeAsync(CusDecActionStatus.AlreadyDisclaimed, sub, cusDecId, ct);
+        if (side.ClaimedById == me) // same member again: Ok, the original claim time is kept
+            return await OutcomeAsync(CusDecActionStatus.Ok, sub, cusDecId, ct);
+        if (side.ClaimedById is not null)
+            return await OutcomeAsync(CusDecActionStatus.AlreadyClaimed, sub, cusDecId, ct);
 
-        var disclaimedBy = isDeclarant ? cusDec.DeclarantDisclaimedById : cusDec.ConsigneeDisclaimedById;
-        if (disclaimedBy is not null)
-            return CusDecActionResponse.Of(CusDecActionStatus.AlreadyDisclaimed);
-
-        var claimedBy = isDeclarant ? cusDec.DeclarantClaimedById : cusDec.ConsigneeClaimedById;
-        if (claimedBy is null) // idempotent: only the first acknowledge writes
-        {
-            var now = _clock.Now().UtcDateTime;
-            var me = _currentUser.MemberId;
-            if (isDeclarant) { cusDec.DeclarantClaimedById = me; cusDec.DeclarantClaimedDateTime = now; }
-            else             { cusDec.ConsigneeClaimedById = me; cusDec.ConsigneeClaimedDateTime = now; }
-            await _db.SaveChangesAsync(ct);
-        }
-
-        return CusDecActionResponse.Of(CusDecActionStatus.Ok, await BuildSingleItemAsync(sub, cusDecId, ct));
+        // The side is still free yet no row changed: treat it as not found on this side.
+        return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
     }
+
+    // Claim and disclaim columns for one side, read fresh as a projection (no tracked entity).
+    private sealed record SideState(long? ClaimedById, long? DisclaimedById);
+
+    private Task<SideState?> ReadSideAsync(MemberSubscription sub, long cusDecId, CancellationToken ct)
+    {
+        var isDeclarant = IsDeclarant(sub);
+        return SideScoped(sub)
+            .Where(c => c.CusDecId == cusDecId)
+            .Select(c => new SideState(
+                isDeclarant ? c.DeclarantClaimedById : c.ConsigneeClaimedById,
+                isDeclarant ? c.DeclarantDisclaimedById : c.ConsigneeDisclaimedById))
+            .FirstOrDefaultAsync(ct);
+    }
+
+    // The outcome with the row as it is now, so the caller can show the current state.
+    private async Task<CusDecActionResponse> OutcomeAsync(
+        CusDecActionStatus status, MemberSubscription sub, long cusDecId, CancellationToken ct) =>
+        CusDecActionResponse.Of(status, await BuildSingleItemAsync(sub, cusDecId, ct));
 
     // ── Endpoint 5: disclaim ──────────────────────────────────────────────────
 
+    // Same shape as acknowledge: one conditional UPDATE that matches only an unclaimed,
+    // undisclaimed side. Disclaim is permanent, so a second disclaim by another member loses.
     public async Task<CusDecActionResponse> DisclaimAsync(
         long memberSubscriptionId, long cusDecId, CancellationToken ct = default)
     {
@@ -269,29 +307,37 @@ public sealed class CusDecService : ICusDecService
         if (!access.IsOk) return CusDecActionResponse.Denied(access.Code);
         var sub = access.Value!;
         var isDeclarant = IsDeclarant(sub);
+        var me = _currentUser.MemberId;
+        var now = _clock.Now().UtcDateTime;
 
-        var cusDec = await SideScoped(sub).FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
-        if (cusDec is null || !BelongsToSubscription(cusDec, sub, isDeclarant))
+        var disclaimed = isDeclarant
+            ? await SideScoped(sub)
+                .Where(c => c.CusDecId == cusDecId
+                    && c.DeclarantClaimedById == null && c.DeclarantDisclaimedById == null)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(c => c.DeclarantDisclaimedById, (long?)me)
+                    .SetProperty(c => c.DeclarantDisclaimedDateTime, (DateTime?)now), ct)
+            : await SideScoped(sub)
+                .Where(c => c.CusDecId == cusDecId
+                    && c.ConsigneeClaimedById == null && c.ConsigneeDisclaimedById == null)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(c => c.ConsigneeDisclaimedById, (long?)me)
+                    .SetProperty(c => c.ConsigneeDisclaimedDateTime, (DateTime?)now), ct);
+
+        if (disclaimed == 1)
+            return await OutcomeAsync(CusDecActionStatus.Ok, sub, cusDecId, ct);
+
+        var side = await ReadSideAsync(sub, cusDecId, ct);
+        if (side is null)
             return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
+        if (side.DisclaimedById == me) // re-disclaim by the same member: no-op, Ok
+            return await OutcomeAsync(CusDecActionStatus.Ok, sub, cusDecId, ct);
+        if (side.DisclaimedById is not null)
+            return await OutcomeAsync(CusDecActionStatus.AlreadyDisclaimed, sub, cusDecId, ct);
+        if (side.ClaimedById is not null) // can't disclaim after acknowledge
+            return await OutcomeAsync(CusDecActionStatus.AlreadyClaimed, sub, cusDecId, ct);
 
-        var claimedBy   = isDeclarant ? cusDec.DeclarantClaimedById   : cusDec.ConsigneeClaimedById;
-        var disclaimedBy = isDeclarant ? cusDec.DeclarantDisclaimedById : cusDec.ConsigneeDisclaimedById;
-
-        // 409 if already claimed (can't disclaim after acknowledge)
-        if (claimedBy is not null && disclaimedBy is null)
-            return CusDecActionResponse.Of(CusDecActionStatus.AlreadyClaimed);
-
-        // permanent: once disclaimed, never overwritten; re-disclaim is a no-op
-        if (disclaimedBy is null)
-        {
-            var now = _clock.Now().UtcDateTime;
-            var me = _currentUser.MemberId;
-            if (isDeclarant) { cusDec.DeclarantDisclaimedById = me; cusDec.DeclarantDisclaimedDateTime = now; }
-            else             { cusDec.ConsigneeDisclaimedById = me; cusDec.ConsigneeDisclaimedDateTime = now; }
-            await _db.SaveChangesAsync(ct);
-        }
-
-        return CusDecActionResponse.Of(CusDecActionStatus.Ok, await BuildSingleItemAsync(sub, cusDecId, ct));
+        return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
     }
 
     // ── Endpoint 6: complete ──────────────────────────────────────────────────

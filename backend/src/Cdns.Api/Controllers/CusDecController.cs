@@ -116,8 +116,9 @@ public class CusDecController : ControllerBase
         {
             CusDecActionStatus.Ok               => Ok(response.Item),
             CusDecActionStatus.CusDecNotFound   => NotFound(new { code = "CusDecNotFound" }),
-            CusDecActionStatus.AlreadyDisclaimed => Conflict(new { code = "AlreadyDisclaimed" }),
-            CusDecActionStatus.AlreadyClaimed   => Conflict(new { code = "AlreadyClaimed" }),
+            // The conflict carries the row as it is now, so the UI can show who got there first.
+            CusDecActionStatus.AlreadyDisclaimed => Conflict(new { code = "AlreadyDisclaimed", item = response.Item }),
+            CusDecActionStatus.AlreadyClaimed   => Conflict(new { code = "AlreadyClaimed", item = response.Item }),
             CusDecActionStatus.NotClaimed       => Conflict(new { code = "NotClaimed" }),
             CusDecActionStatus.NotClaimant      => Conflict(new { code = "NotClaimant" }),
             CusDecActionStatus.NotReadyToComplete => Conflict(new { code = "NotReadyToComplete" }),

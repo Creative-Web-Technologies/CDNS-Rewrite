@@ -396,6 +396,21 @@ export default function CusDecWorkspacePage({ portal }) {
     setTimeout(() => refetchList(), 400);
   }
 
+  // A 409 means a colleague got there first. Show the row as it is now, in the list and in the
+  // open modal, then refresh the strip and tab counts. Nothing here is shown as a success.
+  function refreshAfterConflict(cusDecId, item) {
+    if (item) {
+      if (itemBelongsInView(item)) {
+        setItems((prev) => prev.map((it) => (it.cusDecId === cusDecId ? item : it)));
+      } else {
+        setItems((prev) => prev.filter((it) => it.cusDecId !== cusDecId));
+      }
+      setModalTarget((prev) => (prev?.item?.cusDecId === cusDecId ? { ...prev, item } : prev));
+    }
+    refetchStrip();
+    refetchList();
+  }
+
   async function handleAcknowledge(cusDecId) {
     if (busyCardId !== null) return;
     setBusyCardId(cusDecId);
@@ -408,8 +423,7 @@ export default function CusDecWorkspacePage({ portal }) {
         handleGateError(code);
       } else if (err.status === 409 || code === 'CusDecNotFound') {
         addToast({ type: 'error', message: cusDecErrorMessage(code) });
-        refetchStrip();
-        refetchList();
+        refreshAfterConflict(cusDecId, err.data?.item);
       } else {
         addToast({ type: 'error', message: 'Something went wrong. Please try again.' });
       }
@@ -457,8 +471,7 @@ export default function CusDecWorkspacePage({ portal }) {
         handleGateError(code);
       } else if (err.status === 409 || code === 'CusDecNotFound') {
         addToast({ type: 'error', message: cusDecErrorMessage(code) });
-        refetchStrip();
-        refetchList();
+        refreshAfterConflict(cusDecId, err.data?.item);
       } else {
         addToast({ type: 'error', message: 'Something went wrong. Please try again.' });
       }
@@ -504,8 +517,7 @@ export default function CusDecWorkspacePage({ portal }) {
         handleGateError(code);
       } else if (err.status === 409 || code === 'CusDecNotFound') {
         addToast({ type: 'error', message: cusDecErrorMessage(code) });
-        refetchStrip();
-        refetchList();
+        refreshAfterConflict(cusDecId, err.data?.item);
       } else {
         addToast({ type: 'error', message: 'Something went wrong. Please try again.' });
       }
