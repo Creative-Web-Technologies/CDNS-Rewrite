@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Cdns.Application.Features.Signup;
 using Cdns.Api.Filters;
+using Cdns.Api.Security;
 
 namespace Cdns.Api.Controllers;
 
@@ -17,6 +19,7 @@ public class SignupController : ControllerBase
 
     [HttpPost("verify-tin")]
     [RequireTurnstile]
+    [EnableRateLimiting(RateLimitPolicies.SignupSteps)]
     public async Task<IActionResult> VerifyTin([FromBody] VerifyTinRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Tin))
@@ -32,6 +35,7 @@ public class SignupController : ControllerBase
 
     // Protected by the signup pass from verify-tin (TIN-bound, 15 minutes, 5 calls) and send limits.
     [HttpPost("register")]
+    [EnableRateLimiting(RateLimitPolicies.SignupSteps)]
     public async Task<IActionResult> Register([FromBody] RegisterRequest? request)
     {
         if (request is null) return BadRequest(new { code = "InvalidRequest" });
@@ -58,6 +62,7 @@ public class SignupController : ControllerBase
     }
 
     [HttpPost("verify-otp")]
+    [EnableRateLimiting(RateLimitPolicies.SignupSteps)]
     public async Task<IActionResult> VerifyOtp([FromBody] VerifyOtpRequest request)
     {
         var result = await _signupService.VerifyOtpAsync(request);
@@ -73,6 +78,7 @@ public class SignupController : ControllerBase
 
     // Protected by the single-use "OTP verified" grant (15 minutes from verification).
     [HttpPost("set-password")]
+    [EnableRateLimiting(RateLimitPolicies.SignupSteps)]
     public async Task<IActionResult> SetPassword([FromBody] SetPasswordRequest request)
     {
         var result = await _signupService.SetPasswordAsync(request);

@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Cdns.Application.Auth;
+using Cdns.Api.Security;
 using Cdns.Application.Interfaces;
 using Cdns.Domain.Enums;
 using Microsoft.AspNetCore.Http;
@@ -55,7 +56,8 @@ public static class AuthEndpoints
                 _ => Results.StatusCode(500)
             };
         })
-        .AddEndpointFilter<TurnstileEndpointFilter>();
+        .AddEndpointFilter<TurnstileEndpointFilter>()
+        .RequireRateLimiting(RateLimitPolicies.Login);
 
         // Returns the current user's profile; 401 if no valid session
         auth.MapGet("/me", async (ClaimsPrincipal principal, CdnsDbContext db, IProfileImageStorage photos, CancellationToken ct) =>
@@ -110,7 +112,7 @@ public static class AuthEndpoints
                 CompleteProfileResult.InvalidToken => Results.NotFound(new { code = "InvalidActivationToken" }),
                 _ => Results.StatusCode(500)
             };
-        });
+        }).RequireRateLimiting(RateLimitPolicies.Activation);
 
         activation.MapPost("/password", async (
             SetActivationPasswordHttpRequest req,
@@ -128,7 +130,7 @@ public static class AuthEndpoints
                     Results.BadRequest(new { code = "WeakPassword" }),
                 _ => Results.StatusCode(500)
             };
-        });
+        }).RequireRateLimiting(RateLimitPolicies.Activation);
 
         // Bot check happens once, at forgot-password. verify-otp and reset-password are protected
         // by the code's limits: 10 minutes, 5 wrong attempts shared between them, single use.
@@ -143,7 +145,8 @@ public static class AuthEndpoints
             await svc.SendOtpAsync(req.UserName, ct);
             return Results.Ok(new { sent = true });
         })
-        .AddEndpointFilter<TurnstileEndpointFilter>();
+        .AddEndpointFilter<TurnstileEndpointFilter>()
+        .RequireRateLimiting(RateLimitPolicies.ForgotPassword);
 
         reset.MapPost("/verify-otp", async (
             VerifyOtpHttpRequest req,
@@ -157,7 +160,7 @@ public static class AuthEndpoints
                 VerifyOtpResult.Invalid => Results.BadRequest(new { code = "InvalidOtp" }),
                 _ => Results.StatusCode(500)
             };
-        });
+        }).RequireRateLimiting(RateLimitPolicies.PasswordResetCode);
 
         reset.MapPost("/reset-password", async (
             ResetPasswordHttpRequest req,
@@ -172,7 +175,7 @@ public static class AuthEndpoints
                 // Collapse InvalidOtp and UserNotFound — same code to avoid enumeration
                 _ => Results.BadRequest(new { code = "InvalidOtp" })
             };
-        });
+        }).RequireRateLimiting(RateLimitPolicies.PasswordResetCode);
 
         return app;
     }

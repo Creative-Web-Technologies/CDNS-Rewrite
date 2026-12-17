@@ -4,6 +4,7 @@ using Cdns.Api.Endpoints.Auth;
 using Cdns.Api.Endpoints.Dev;
 using Cdns.Api.Filters;
 using Cdns.Api.Middleware;
+using Cdns.Api.Security;
 using Cdns.Application.Interfaces;
 using Cdns.Infrastructure;
 using Cdns.Infrastructure.Persistence;
@@ -26,6 +27,10 @@ builder.Services.AddSingleton<LoginAttemptTracker>();
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
 var jwtSettings = JwtSettings.FromConfiguration(builder.Configuration);
 builder.Services.AddSingleton(jwtSettings);
+builder.Services.AddCdnsRateLimiting(builder.Configuration);
+builder.Services.AddCdnsSecurityHeaders(builder.Configuration);
+// Do not send the "Server: Kestrel" header.
+builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 
 builder.Services.AddCors(options =>
 {
@@ -154,15 +159,31 @@ if (!app.Environment.IsDevelopment())
     foreach (var cidr in app.Configuration.GetSection("Proxy:KnownNetworks").Get<string[]>() ?? [])
         if (System.Net.IPNetwork.TryParse(cidr, out var network))
             fwdOptions.KnownIPNetworks.Add(network);
+
+    if (fwdOptions.KnownProxies.Count == 0 && fwdOptions.KnownIPNetworks.Count == 0)
+        app.Logger.LogWarning(
+            "Proxy:KnownProxies and Proxy:KnownNetworks are empty. If a reverse proxy or CDN sits in front " +
+            "of this API, every client may share one IP for rate limiting. Configure the proxy addresses.");
 }
 
-app.UseForwardedHeaders(fwdOptions);
+// Number of proxy hops whose X-Forwarded-For entries are trusted. The framework default is 1.
+var forwardLimit = app.Configuration.GetValue("Proxy:ForwardLimit", 1);
+if (forwardLimit < 1)
+    throw new InvalidOperationException("Proxy:ForwardLimit must be at least 1.");
+fwdOptions.ForwardLimit = forwardLimit;
 
+// Order: security headers, forwarded headers, HSTS and HTTPS redirect, CORS, routing,
+// the login limiter, authentication, the rate limiter, authorization.
+app.UseCdnsSecurityHeaders();
+app.UseForwardedHeaders(fwdOptions);
+app.UseCdnsHsts(app.Environment);
+app.UseHttpsRedirection();
 app.UseCors("AllowVite");
 
 app.UseRouting();
 app.UseMiddleware<FailedLoginRateLimitMiddleware>();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();
@@ -181,8 +202,6 @@ if (app.Environment.IsDevelopment())
     // Not registered at all outside Development.
     app.MapDevSubscriptionEndpoints();
 }
-
-app.UseHttpsRedirection();
 
 app.MapHealthChecks("/health");
 app.MapAuthEndpoints();
