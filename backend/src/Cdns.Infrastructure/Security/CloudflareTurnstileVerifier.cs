@@ -24,7 +24,7 @@ public sealed class CloudflareTurnstileVerifier(
         var secret = configuration["Turnstile:SecretKey"];
         if (string.IsNullOrWhiteSpace(secret))
         {
-            logger.LogError("Turnstile:SecretKey is not configured; rejecting login verification.");
+            logger.LogError("Turnstile:SecretKey is not configured; rejecting verification.");
             return false;
         }
 
@@ -46,12 +46,12 @@ public sealed class CloudflareTurnstileVerifier(
         }
         catch (HttpRequestException exception)
         {
-            logger.LogWarning(exception, "Cloudflare Turnstile verification is unreachable; rejecting login.");
+            logger.LogWarning(exception, "Cloudflare Turnstile verification is unreachable; rejecting request.");
             return false;
         }
         catch (OperationCanceledException exception) when (!ct.IsCancellationRequested)
         {
-            logger.LogWarning(exception, "Cloudflare Turnstile verification timed out; rejecting login.");
+            logger.LogWarning(exception, "Cloudflare Turnstile verification timed out; rejecting request.");
             return false;
         }
 
@@ -60,7 +60,7 @@ public sealed class CloudflareTurnstileVerifier(
             if (!response.IsSuccessStatusCode)
             {
                 logger.LogInformation(
-                    "Cloudflare Turnstile verification returned HTTP {StatusCode}; rejecting login.",
+                    "Cloudflare Turnstile verification returned HTTP {StatusCode}; rejecting request.",
                     (int)response.StatusCode);
                 return false;
             }
@@ -72,7 +72,7 @@ public sealed class CloudflareTurnstileVerifier(
             }
             catch (JsonException exception)
             {
-                logger.LogWarning(exception, "Cloudflare Turnstile returned an invalid response; rejecting login.");
+                logger.LogWarning(exception, "Cloudflare Turnstile returned an invalid response; rejecting request.");
                 return false;
             }
 

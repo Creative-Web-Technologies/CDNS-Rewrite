@@ -312,7 +312,7 @@ export default function AdminProfilePage({ profile, profileError, canChangePassw
 										}),
 										/* @__PURE__ */ _jsx("button", {
 											type: "button",
-											className: "admin-profile-details__upload-button",
+											className: "admin-profile-details__upload-button admin-action-button",
 											disabled: isUploadingImage,
 											onClick: () => uploadInputRef.current?.click(),
 											children: isUploadingImage ? "Uploading…" : "Upload"
@@ -335,6 +335,7 @@ export default function AdminProfilePage({ profile, profileError, canChangePassw
 					/* @__PURE__ */ _jsx("strong", { children: "Change your password if necessary" }),
 					/* @__PURE__ */ _jsx("button", {
 						type: "button",
+						className: "admin-profile-password__button admin-action-button",
 						disabled: !canChangePassword,
 						title: canChangePassword ? undefined : "Your account needs the Admin Portal Manage permission.",
 						onClick: () => {

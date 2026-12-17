@@ -717,7 +717,7 @@ export default function SubscriptionPage({ canManage, route }) {
 							}),
 							canManage && /* @__PURE__ */ _jsx(Button, {
 								tone: "amber",
-								className: "subscription-status-action",
+								className: "subscription-status-action admin-action-button",
 								onClick: () => setConfirmAction({
 									plan,
 									active: !isActive

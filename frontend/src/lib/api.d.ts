@@ -1,6 +1,9 @@
 export interface ApiError extends Error {
   status?: number;
   details?: unknown;
+  title?: string;
+  alertType?: string;
+  code?: string;
 }
 
 export function apiRequest<T = unknown>(
@@ -12,7 +15,11 @@ export function apiGet<T = unknown>(url: string): Promise<T>;
 
 export function apiGetBlob(url: string): Promise<Blob>;
 
-export function apiPost<T = unknown>(url: string, body: unknown): Promise<T>;
+export function apiPost<T = unknown>(
+  url: string,
+  body: unknown,
+  headers?: Record<string, string>,
+): Promise<T>;
 
 export function apiMutation<T = unknown>(
   url: string,

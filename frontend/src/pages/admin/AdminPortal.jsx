@@ -32,6 +32,16 @@ function isPagedPortalResult(result) {
 function sameStringSet(left, right) {
 	return left.length === right.length && new Set(left).size === left.length && left.every((value) => right.includes(value));
 }
+function getEmployeeAccountActionPrompt(action) {
+	if (action.kind === "create") {
+		return "Are you sure? Would you like to create a user account for this employee?";
+	}
+	if (action.kind === "reset") {
+		const employeeName = [action.row.firstName, action.row.lastName].filter(Boolean).join(" ") || "this employee";
+		return `Are you sure? Do you want to reset the password for ${employeeName}?`;
+	}
+	return "Are you sure? Would you like to resend the activation email?";
+}
 const themeOptions = [
 	{
 		value: "light",
@@ -2170,15 +2180,14 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 	const [formDirty, setFormDirty] = useState(false);
 	const [refreshKey, setRefreshKey] = useState(0);
 	const [toast, setToast] = useState("");
+	const [toastType, setToastType] = useState("success");
 	const [confirming, setConfirming] = useState(null);
 	const [pendingAction, setPendingAction] = useState(null);
 	const [actionReason, setActionReason] = useState("");
 	const [actionError, setActionError] = useState("");
 	const [actionSubmitting, setActionSubmitting] = useState(false);
-	const [passwordResetTarget, setPasswordResetTarget] = useState(null);
-	const [resetPassword, setResetPassword] = useState("");
-	const [resetPasswordError, setResetPasswordError] = useState("");
-	const [resetPasswordSubmitting, setResetPasswordSubmitting] = useState(false);
+	const [employeeAccountAction, setEmployeeAccountAction] = useState(null);
+	const [employeeAccountActionSubmitting, setEmployeeAccountActionSubmitting] = useState(false);
 	const [draft, setDraft] = useState({});
 	const [choices, setChoices] = useState({});
 	const [selectedConsignees, setSelectedConsignees] = useState([]);
@@ -2250,11 +2259,15 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 		try {
 			await exportAdminRows(format, pageKey, exportRows);
 			if (format === "copy") {
-				setToast("Copied to clipboard successfully");
+				showToast("Copied to clipboard successfully");
 			}
 		} catch (cause) {
-			setToast(cause instanceof Error ? cause.message : "The export could not be completed.");
+			showToast(cause instanceof Error ? cause.message : "The export could not be completed.");
 		}
+	}
+	function showToast(message, type = "success") {
+		setToastType(type);
+		setToast(message);
 	}
 	useEffect(() => {
 		let active = true;
@@ -2458,7 +2471,7 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 				document.documentElement.dataset.theme = draft.theme;
 			}
 			setFormDirty(false);
-			setToast(`${definition.title} saved`);
+			showToast(`${definition.title} saved`);
 			navigate(toPublicRoute(baseRoute));
 			setRefreshKey((key) => key + 1);
 		} catch (cause) {
@@ -2467,20 +2480,38 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 			setSaving(false);
 		}
 	}
-	async function submitPasswordReset(event) {
-		event.preventDefault();
-		if (!passwordResetTarget || resetPasswordSubmitting) return;
-		setResetPasswordError("");
-		setResetPasswordSubmitting(true);
+	async function submitEmployeeAccountAction() {
+		if (!employeeAccountAction || employeeAccountActionSubmitting) return;
+		setEmployeeAccountActionSubmitting(true);
+		const actionRoutes = {
+			create: "account",
+			reset: "password-reset-email",
+			resend: "activation-email"
+		};
 		try {
-			await apiMutation(`${endpoint}/${encodeURIComponent(String(passwordResetTarget.id))}/password`, "POST", { password: resetPassword });
-			setPasswordResetTarget(null);
-			setResetPassword("");
-			setToast("Employee password reset");
+			const action = employeeAccountAction;
+			const result = await apiMutation(
+				`${endpoint}/${encodeURIComponent(String(action.row.id))}/${actionRoutes[action.kind]}`,
+				"POST"
+			);
+			if (!result || result.success !== true) {
+				const error = new Error(result?.message || "The employee account action could not be completed.");
+				error.title = result?.title;
+				error.alertType = result?.alertType;
+				throw error;
+			}
+			const alertType = ["success", "warning", "error"].includes(result.alertType) ? result.alertType : "success";
+			showToast(`${result.title}: ${result.message}`, alertType);
+			refresh();
 		} catch (cause) {
-			setResetPasswordError(cause instanceof Error ? cause.message : "Password reset failed.");
+			const title = cause instanceof Error && typeof cause.title === "string" ? `${cause.title}: ` : "";
+			const alertType = cause instanceof Error && ["success", "warning", "error"].includes(cause.alertType)
+				? cause.alertType
+				: "error";
+			showToast(`${title}${cause instanceof Error ? cause.message : "The employee account action could not be completed."}`, alertType);
 		} finally {
-			setResetPasswordSubmitting(false);
+			setEmployeeAccountAction(null);
+			setEmployeeAccountActionSubmitting(false);
 		}
 	}
 	async function remove(row) {
@@ -2491,7 +2522,7 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 				setServerTotalCount((count) => Math.max(0, count - 1));
 				setRefreshKey((key) => key + 1);
 			}
-			setToast(`${definition.title} deleted`);
+			showToast(`${definition.title} deleted`);
 			setConfirming(null);
 		} catch (cause) {
 			setError(cause instanceof Error ? cause.message : "Delete request failed.");
@@ -2508,7 +2539,7 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 				...pageKey === "members" ? { status: active ? "Active" : "Suspended" } : {},
 				...pageKey === "notifications" ? { status: active ? "Unread" : "Seen" } : {}
 			} : item));
-			setToast(definition.statusActionLabels?.[row.active ? 0 : 1] ?? (Boolean(row.active) ? "Record suspended" : "Record activated"));
+			showToast(definition.statusActionLabels?.[row.active ? 0 : 1] ?? (Boolean(row.active) ? "Record suspended" : "Record activated"));
 			return true;
 		} catch (cause) {
 			setActionError(cause instanceof Error ? cause.message : "Status update failed.");
@@ -2526,7 +2557,7 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 				status
 			} : item));
 			setRefreshKey((key) => key + 1);
-			setToast(status === "rejected" ? "Declaration rejected" : "Declaration moved to In Progress");
+			showToast(status === "rejected" ? "Declaration rejected" : "Declaration moved to In Progress");
 			return true;
 		} catch (cause) {
 			setActionError(cause instanceof Error ? cause.message : "Status update failed.");
@@ -2543,7 +2574,7 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 				...item,
 				status: approved ? "Approved" : "Rejected"
 			} : item));
-			setToast(approved ? "Subscription request approved" : "Subscription request rejected");
+			showToast(approved ? "Subscription request approved" : "Subscription request rejected");
 			return true;
 		} catch (cause) {
 			setActionError(cause instanceof Error ? cause.message : "Request review failed.");
@@ -2746,23 +2777,31 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 				const statusClass = status === "Active" ? "active" : status === "Suspended" ? "suspended" : status === "No account" ? "no-account" : "pending";
 				const renderEmployeeActionButtons = () => [
 					canEdit && /* @__PURE__ */ _jsx(Button, {
-						tone: "blue",
+						className: "employee-action-button employee-action-button--edit",
 						onClick: () => {
 							navigate(toPublicRoute(`${baseRoute}/edit/${encodeURIComponent(String(row.id))}`));
 						},
 						children: "Edit"
 					}, "edit"),
-					canManage && row.hasAccount === true && /* @__PURE__ */ _jsx(Button, {
-						className: "employee-reset-button",
+					canManage && row.hasAccount === false && /* @__PURE__ */ _jsx(Button, {
+						className: "employee-action-button employee-action-button--create",
 						onClick: () => {
-							setResetPassword("");
-							setResetPasswordError("");
-							setPasswordResetTarget(row);
+							setEmployeeAccountAction({ row, kind: "create" });
 						},
+						children: "Create User"
+					}, "create-user"),
+					canManage && row.hasAccount === true && row.active === true && /* @__PURE__ */ _jsx(Button, {
+						className: "employee-action-button employee-action-button--reset",
+						onClick: () => setEmployeeAccountAction({ row, kind: "reset" }),
 						children: "Reset Password"
 					}, "reset-password"),
-					canManage && row.hasAccount === true && /* @__PURE__ */ _jsx(Button, {
-						tone: "amber",
+					canManage && row.hasAccount === true && row.status === "Pending activation" && /* @__PURE__ */ _jsx(Button, {
+						className: "employee-action-button employee-action-button--resend",
+						onClick: () => setEmployeeAccountAction({ row, kind: "resend" }),
+						children: "Resend Email"
+					}, "resend-email"),
+					canManage && row.hasAccount === true && (row.status === "Active" || row.status === "Suspended") && /* @__PURE__ */ _jsx(Button, {
+						className: "employee-action-button employee-action-button--status",
 						onClick: () => {
 							setActionReason("");
 							setActionError("");
@@ -2774,12 +2813,12 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 						children: row.active ? "Suspend" : "Activate"
 					}, "toggle-status"),
 					canDelete && /* @__PURE__ */ _jsx(Button, {
-						tone: "danger",
+						className: "employee-action-button employee-action-button--delete",
 						onClick: () => setConfirming(row),
 						children: "Delete"
 					}, "delete")
 				];
-				const employeeActionButtons = renderEmployeeActionButtons();
+				const employeeActionButtons = renderEmployeeActionButtons().filter(Boolean);
 				return /* @__PURE__ */ _jsxs("article", {
 					className: "record-card",
 					role: "listitem",
@@ -2804,9 +2843,9 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 							})]
 						}), /* @__PURE__ */ _jsx("div", {
 							className: "record-actions employee-actions-desktop",
-							children: employeeActionButtons.filter(Boolean)
+							children: employeeActionButtons
 						}), /* RESPONSIVE: pair mobile employee name fields with their existing actions. */ /* @__PURE__ */ _jsxs("div", {
-							className: "employee-mobile-actions-layout",
+							className: `employee-mobile-actions-layout${employeeActionButtons.length === 3 ? " employee-mobile-actions-layout--three-actions" : ""}`,
 							children: [
 								_jsxs("div", {
 									className: "employee-mobile-action-row",
@@ -2821,7 +2860,7 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 										}),
 										_jsx("div", {
 											className: "record-actions employee-mobile-action-buttons",
-											children: employeeActionButtons.slice(0, 2).filter(Boolean)
+											children: employeeActionButtons.slice(0, 2)
 										})
 									]
 								}),
@@ -2838,7 +2877,7 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 										}),
 										_jsx("div", {
 											className: "record-actions employee-mobile-action-buttons",
-											children: employeeActionButtons.slice(2, 4).filter(Boolean)
+											children: employeeActionButtons.slice(2, 4)
 										})
 									]
 								})
@@ -2882,13 +2921,10 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 					})]
 				}, row.id);
 			})
-		}) : isOfficeCodesPage ? /* @__PURE__ */ _jsx("div", {
-			className: "office-code-table-wrap",
-			role: "region",
-			"aria-label": "Office code records",
-			tabIndex: 0,
-			children: /* @__PURE__ */ _jsxs("table", {
+		}) : isOfficeCodesPage ? /* @__PURE__ */ _jsxs("table", {
 				className: "office-code-table",
+				"aria-label": "Office code records",
+				tabIndex: 0,
 				children: [/* @__PURE__ */ _jsx("thead", {
 					className: "office-code-visually-hidden",
 					children: /* @__PURE__ */ _jsxs("tr", { children: [
@@ -2918,18 +2954,19 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 						className: "office-code-actions",
 						children: [canEdit && /* @__PURE__ */ _jsx(Button, {
 							tone: "blue",
+							className: "admin-action-button",
 							onClick: () => {
 								navigate(toPublicRoute(`${baseRoute}/edit/${encodeURIComponent(String(row.id))}`));
 							},
 							children: "Edit"
 						}), canDelete && /* @__PURE__ */ _jsx(Button, {
 							tone: "danger",
+							className: "admin-action-button",
 							onClick: () => setConfirming(row),
 							children: "Delete"
 						})]
 					}) })
 				] }, row.id)) })]
-			})
 		}) : /* @__PURE__ */ _jsx("div", {
 			className: `record-list admin-record-list ${isDepartmentsPage ? "directorate-record-list" : ""} ${isSecurityGroupsPage ? "security-group-list" : ""}`,
 			children: visibleRows.map((row) => /* @__PURE__ */ _jsx("article", {
@@ -2952,6 +2989,7 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 								className: "record-actions",
 								children: [/* @__PURE__ */ _jsx(Button, {
 									tone: "blue",
+									className: "admin-action-button",
 									onClick: () => {
 										setActionReason("");
 										setActionError("");
@@ -2963,6 +3001,7 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 									children: "Process"
 								}), /* @__PURE__ */ _jsx(Button, {
 									tone: "danger",
+									className: "admin-action-button",
 									onClick: () => {
 										setActionReason("");
 										setActionError("");
@@ -3087,6 +3126,7 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 								})] }),
 								canEdit && definition.fields && /* @__PURE__ */ _jsx(Button, {
 									tone: "blue",
+									className: isDepartmentsPage || isSecurityGroupsPage ? "admin-action-button" : undefined,
 									onClick: () => {
 										navigate(toPublicRoute(`${baseRoute}/edit/${encodeURIComponent(String(row.id))}`));
 									},
@@ -3094,6 +3134,7 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 								}),
 								canDelete && /* @__PURE__ */ _jsx(Button, {
 									tone: "danger",
+									className: isDepartmentsPage || isSecurityGroupsPage ? "admin-action-button" : undefined,
 									onClick: () => setConfirming(row),
 									children: "Delete"
 								})
@@ -3431,59 +3472,28 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 			})] }),
 			children: /* @__PURE__ */ _jsx("p", { children: (pageKey === "departments" || pageKey === "master-data" && confirming.category === "Directorate") && Number(confirming.employeeCount) > 0 ? `This directorate is assigned to ${formatNumber(Number(confirming.employeeCount))} employee(s). The server will prevent deletion until those employees are reassigned.` : isSecurityGroupsPage ? String(confirming.name).toUpperCase() === "ADMIN" ? "This will soft-delete the ADMIN group and remove its permissions from every assigned employee. It may prevent administrators from accessing the portal. Assignment records will be retained." : "This group will be soft-deleted. Employees assigned to it will no longer receive its permissions, but their assignment records will be retained." : "This action will be applied by the server. You cannot undo the request after confirmation." })
 		}),
-		passwordResetTarget && /* @__PURE__ */ _jsx(Modal, {
-			title: `Reset password for ${String(passwordResetTarget.firstName ?? "employee")}`,
+		employeeAccountAction && /* @__PURE__ */ _jsx(Modal, {
+			title: employeeAccountAction.kind === "create" ? "Create user account?" : employeeAccountAction.kind === "reset" ? "Reset password?" : "Resend activation email?",
 			onClose: () => {
-				if (resetPasswordSubmitting) return;
-				setPasswordResetTarget(null);
-				setResetPassword("");
-				setResetPasswordError("");
+				if (!employeeAccountActionSubmitting) setEmployeeAccountAction(null);
 			},
-			className: "employee-modal",
 			footer: /* @__PURE__ */ _jsxs(_Fragment, { children: [/* @__PURE__ */ _jsx(Button, {
-				disabled: resetPasswordSubmitting,
-				onClick: () => {
-					setPasswordResetTarget(null);
-					setResetPassword("");
-					setResetPasswordError("");
-				},
+				disabled: employeeAccountActionSubmitting,
+				onClick: () => setEmployeeAccountAction(null),
 				children: "Cancel"
 			}), /* @__PURE__ */ _jsx(Button, {
-				type: "submit",
-				form: "employee-password-reset-form",
 				tone: "primary",
-				disabled: resetPasswordSubmitting,
-				children: resetPasswordSubmitting ? "Resetting…" : "Reset Password"
+				disabled: employeeAccountActionSubmitting,
+				onClick: () => void submitEmployeeAccountAction(),
+				children: employeeAccountActionSubmitting ? "Please wait! Process in progress" : employeeAccountAction.kind === "create" ? "Yes, Create" : employeeAccountAction.kind === "reset" ? "Yes, Reset" : "Yes, Resend"
 			})] }),
-			children: /* @__PURE__ */ _jsxs("form", {
-				id: "employee-password-reset-form",
-				className: "employee-form",
-				onSubmit: (event) => void submitPasswordReset(event),
-				children: [
-					/* @__PURE__ */ _jsx("p", { children: "Enter a temporary password with at least 12 characters. Share it with the employee using a secure channel." }),
-					/* @__PURE__ */ _jsx(Field, {
-						label: "Temporary password",
-						required: true,
-						children: /* @__PURE__ */ _jsx("input", {
-							type: "password",
-							autoComplete: "new-password",
-							minLength: 12,
-							maxLength: 100,
-							required: true,
-							value: resetPassword,
-							onChange: (event) => setResetPassword(event.target.value)
-						})
-					}),
-					resetPasswordError && /* @__PURE__ */ _jsx("p", {
-						className: "request-error-message",
-						role: "alert",
-						children: resetPasswordError
-					})
-				]
-			})
+			children: /* @__PURE__ */ _jsxs(_Fragment, { children: [
+				/* @__PURE__ */ _jsx("p", { children: getEmployeeAccountActionPrompt(employeeAccountAction) }),
+				employeeAccountActionSubmitting && /* @__PURE__ */ _jsx("p", { role: "status", children: "Please wait! Process in progress" })
+			] })
 		}),
 		toast && /* @__PURE__ */ _jsxs("div", {
-			className: "toast",
+			className: `toast toast--${toastType}`,
 			role: "status",
 			children: [toast, /* @__PURE__ */ _jsx("button", {
 				type: "button",

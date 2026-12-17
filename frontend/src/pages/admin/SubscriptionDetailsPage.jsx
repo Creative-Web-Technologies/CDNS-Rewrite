@@ -200,7 +200,7 @@ export default function SubscriptionDetailsPage() {
 							})]
 						}), /* @__PURE__ */ _jsxs("button", {
 							type: "button",
-							className: "subscription-report__members-button",
+							className: "subscription-report__members-button admin-action-button",
 							onClick: () => navigate(`/admin/reports/subscriptions/${row.id}/members`),
 							children: [/* @__PURE__ */ _jsx(UsersRound, {
 								size: 14,

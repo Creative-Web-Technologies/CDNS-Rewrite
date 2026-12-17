@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { AlertCircle, ArrowRight, Eye, EyeOff, Info, Lock, ArrowLeft, WifiOff } from 'lucide-react';
 import AuthShell, { AuthLogoRow } from '../AuthShell';
@@ -57,7 +57,18 @@ function LoadingOverlay() {
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { refreshUser } = useAuth();
+  const activationNoticeShown = useRef(false);
+
+  useEffect(() => {
+    const message = location.state?.activationSuccess;
+    if (typeof message !== 'string' || activationNoticeShown.current) return;
+
+    activationNoticeShown.current = true;
+    window.alert(message);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location, navigate]);
 
   const [view, setView] = useState('login');
   const [showLoader, setShowLoader] = useState(false);
@@ -66,11 +77,14 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
-  // 'invalid' | 'locked' | 'network' | 'verification' | 'member-portal' | 'empty-username' | 'empty-password' | null
+  // 'invalid' | 'locked' | 'network' | 'verification' | 'empty-username' | 'empty-password' | null
   const [loginError, setLoginError] = useState(null);
+  const [loginServerMessage, setLoginServerMessage] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileError, setTurnstileError] = useState('');
   const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0);
+  // Server CaptchaFailed message for the forgot/reset forms.
+  const [captchaMessage, setCaptchaMessage] = useState('');
 
   const [forgotUsername, setForgotUsername] = useState('');
   const [forgotLoading, setForgotLoading] = useState(false);
@@ -102,21 +116,27 @@ export default function LoginPage() {
     setTurnstileWidgetKey(key => key + 1);
   }
 
-  function goToForgot() {
+  // The token state is shared by every form on this page. Clear it and remount the
+  // widget on each view change so a token from one form is never sent by another.
+  function switchView(next) {
     resetTurnstile();
+    setCaptchaMessage('');
+    setView(next);
+  }
+
+  function goToForgot() {
     setForgotUsername(username);
     setForgotError(null);
-    setView('forgot');
+    switchView('forgot');
   }
 
   function goToLogin() {
-    resetTurnstile();
     setLoginError(null);
     setResetOtp('');
     setResetPassword('');
     setResetOtpError(null);
     setResetPwError(null);
-    setView('login');
+    switchView('login');
   }
 
   // ── Login ──
@@ -128,44 +148,26 @@ export default function LoginPage() {
 
     setLoginLoading(true);
     setLoginError(null);
+    setLoginServerMessage('');
 
     // Anti-flash: only show the overlay if the round-trip takes longer than 300 ms
     const loaderTimer = scheduleTimeout(() => setShowLoader(true), 300);
 
     try {
-      let data;
+      if (!turnstileToken) {
+        setLoginError('verification');
+        return;
+      }
       try {
-        await apiPost('/api/auth/login', { userName: username, password });
-        await apiPost('/api/auth/logout', {});
-        setLoginError('member-portal');
-        return;
-      } catch (err) {
-        if (err.status === 401 && err.code === 'AccountLocked') {
-          await apiPost('/api/auth/logout', {});
-          setLoginError('member-portal');
-          return;
-        }
-        if (err.status !== 401 || err.code !== 'InvalidCredentials') throw err;
-        if (!turnstileToken) {
-          setLoginError('verification');
-          return;
-        }
-        try {
-          data = await apiPost('/api/admin/auth/login', {
-            userName: username.trim(),
-            password,
-            turnstileToken,
-          });
-        } finally {
-          resetTurnstile();
-        }
+        await apiPost('/api/admin/auth/login', {
+          userName: username.trim(),
+          password,
+          turnstileToken,
+        });
+      } finally {
+        // The token is single-use: reset after every attempt, success or failure.
+        resetTurnstile();
       }
-
-      if (data?.type === 'masterActivationRequired') {
-        navigate(`/master-activation?token=${data.activationToken}`);
-        return;
-      }
-
       const u = await refreshUser();
 
       if (!u) {
@@ -185,9 +187,15 @@ export default function LoginPage() {
       } else if (err.code === 'AccountLocked') {
         setPassword('');
         setLoginError('locked');
-      } else {
+      } else if (err.status === 401) {
         setPassword('');
         setLoginError('invalid');
+      } else if (err.status === 403) {
+        setLoginServerMessage(err.message || 'This account is not permitted to sign in. Contact an administrator.');
+        setLoginError('access-denied');
+      } else {
+        setLoginServerMessage(err.message || 'The sign-in request could not be completed.');
+        setLoginError('server');
       }
     } finally {
       clearTimeout(loaderTimer);
@@ -203,23 +211,35 @@ export default function LoginPage() {
       setForgotError('Enter your username.');
       return;
     }
+    if (!turnstileToken) return;
     setForgotLoading(true);
     setForgotError(null);
+    setCaptchaMessage('');
     try {
-      await apiPost('/api/auth/password-reset/forgot-password', { userName: forgotUsername });
+      await apiPost(
+        '/api/auth/password-reset/forgot-password',
+        { userName: forgotUsername },
+        { 'X-Turnstile-Token': turnstileToken },
+      );
       setResetOtp('');
       setResetPassword('');
       setResetOtpError(null);
       setResetPwError(null);
-      setView('reset');
+      switchView('reset');
     } catch (err) {
-      setForgotError(
-        !err.status || err.status >= 500
-          ? 'Something went wrong. Check your connection and try again.'
-          : 'Unable to send a reset code. Please try again.',
-      );
+      if (err.code === 'CaptchaFailed') {
+        setCaptchaMessage(err.message);
+      } else {
+        setForgotError(
+          !err.status || err.status >= 500
+            ? 'Something went wrong. Check your connection and try again.'
+            : 'Unable to send a reset code. Please try again.',
+        );
+      }
     } finally {
       setForgotLoading(false);
+      // Single-use token: remount the widget after every attempt.
+      resetTurnstile();
     }
   }
 
@@ -244,26 +264,63 @@ export default function LoginPage() {
 
     if (!valid) return;
 
+    // No bot check here: forgot-password had one, and the code itself is limited
+    // (10 minutes, 5 wrong attempts, single use).
     setResetLoading(true);
     try {
-      await apiPost('/api/auth/password-reset/reset-password', {
-        userName: forgotUsername,
-        otp: resetOtp,
-        newPassword: resetPassword,
-      });
-      setView('resetDone');
+      await apiPost(
+        '/api/auth/password-reset/reset-password',
+        {
+          userName: forgotUsername,
+          otp: resetOtp,
+          newPassword: resetPassword,
+        },
+      );
+      switchView('resetDone');
     } catch (err) {
       if (err.code === 'WeakPassword') {
         setResetPwError('That password does not meet the rules above.');
       } else if (!err.status || err.status >= 500) {
         setResetOtpError('Something went wrong. Check your connection and try again.');
       } else {
-        setResetOtpError('The code may have expired — go back and request a new one.');
+        setResetOtpError('That code is wrong, expired or used up. Go back and request a new one.');
       }
     } finally {
       setResetLoading(false);
     }
   }
+
+  // Widget for the forgot form; the sign-in form keeps its own block below.
+  const resetTurnstileField = (
+    <div>
+      <TurnstileWidget
+        key={turnstileWidgetKey}
+        onToken={token => {
+          // '' arrives on expiry; Turnstile refreshes the token by itself.
+          setTurnstileToken(token);
+          setTurnstileError('');
+        }}
+        onError={message => {
+          setTurnstileToken('');
+          setTurnstileError(message);
+        }}
+      />
+      {turnstileError && (
+        <p className="auth-field-error" role="alert">{turnstileError}</p>
+      )}
+    </div>
+  );
+
+  const captchaBanner = captchaMessage && (
+    <Rise delay={0}>
+      <Banner
+        variant="warning"
+        icon={<Info size={20} color="#6B3D06" />}
+        title="Security check failed"
+        body={captchaMessage}
+      />
+    </Rise>
+  );
 
   const leftTop = (
     <>
@@ -297,22 +354,6 @@ export default function LoginPage() {
             </div>
           </Rise>
 
-          {loginError === 'member-portal' && (
-            <Rise delay={0}>
-              <Banner
-                variant="warning"
-                icon={<Info size={20} color="#6B3D06" />}
-                title="This is Admin portal"
-                body={(
-                  <>
-                    Please login with member portal{' '}
-                    <Link to="/login" className="auth-link-btn" style={{ display: 'inline' }}>
-                    </Link>
-                  </>
-                )}
-              />
-            </Rise>
-          )}
           {loginError === 'invalid' && (
             <Rise delay={0}>
               <Banner
@@ -320,6 +361,16 @@ export default function LoginPage() {
                 icon={<AlertCircle size={20} color="#7A1C14" />}
                 title="Incorrect username or password"
                 body="Check your details and try again."
+              />
+            </Rise>
+          )}
+          {(loginError === 'access-denied' || loginError === 'server') && (
+            <Rise delay={0}>
+              <Banner
+                variant="warning"
+                icon={<Info size={20} color="#6B3D06" />}
+                title={loginError === 'access-denied' ? 'Account access needs attention' : 'Sign-in could not be completed'}
+                body={loginServerMessage}
               />
             </Rise>
           )}
@@ -363,7 +414,7 @@ export default function LoginPage() {
                   className={`auth-input${loginError === 'empty-username' ? ' auth-input--error' : ''}`}
                   type="text"
                   value={username}
-                  onChange={e => { setUsername(e.target.value); if (loginError) setLoginError(null); }}
+                  onChange={e => { setUsername(e.target.value); if (loginError) setLoginError(null); setLoginServerMessage(''); }}
                   placeholder="name@company.lk"
                   autoComplete="username"
                   aria-invalid={loginError === 'empty-username' || loginError === 'invalid'}
@@ -388,7 +439,7 @@ export default function LoginPage() {
                     className={`auth-input${loginError === 'empty-password' ? ' auth-input--error' : ''}`}
                     type={showPassword ? 'text' : 'password'}
                     value={password}
-                    onChange={e => { setPassword(e.target.value); if (loginError) setLoginError(null); }}
+                    onChange={e => { setPassword(e.target.value); if (loginError) setLoginError(null); setLoginServerMessage(''); }}
                     placeholder="Enter your password"
                     autoComplete="current-password"
                     aria-invalid={loginError === 'empty-password' || loginError === 'invalid'}
@@ -444,6 +495,7 @@ export default function LoginPage() {
             </div>
           </Rise>
 
+          {captchaBanner}
           {/* Only show banner for API-level errors, not for empty-field (#10) */}
           {forgotError && forgotError !== 'Enter your username.' && (
             <Rise delay={0}>
@@ -476,8 +528,12 @@ export default function LoginPage() {
               </div>
             </Rise>
 
+            <Rise delay={0.09}>
+              {resetTurnstileField}
+            </Rise>
+
             <Rise delay={0.12}>
-              <button type="submit" className="auth-btn" disabled={forgotLoading}>
+              <button type="submit" className="auth-btn" disabled={forgotLoading || !turnstileToken}>
                 {forgotLoading && <span className="auth-btn-spinner" />}
                 {forgotLoading ? 'Sending…' : 'Send reset code'}
               </button>
@@ -553,7 +609,7 @@ export default function LoginPage() {
               </div>
             </Rise>
 
-            <Rise delay={0.18}>
+            <Rise delay={0.15}>
               <button type="submit" className="auth-btn" disabled={resetLoading}>
                 {resetLoading && <span className="auth-btn-spinner" />}
                 {resetLoading ? 'Resetting…' : 'Reset password'}

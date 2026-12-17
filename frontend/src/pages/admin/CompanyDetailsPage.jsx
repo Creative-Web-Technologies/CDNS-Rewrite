@@ -235,6 +235,7 @@ export default function CompanyDetailsPage({ canActivateCompany, canSuspendCompa
 								className: "company-details-card__actions",
 								children: [/* @__PURE__ */ _jsx(Button, {
 									tone: "amber",
+									className: "admin-action-button",
 									disabled: !canChangeStatus || actionSubmitting,
 									title: canChangeStatus ? undefined : "You do not have permission to change company status.",
 									onClick: () => {
@@ -247,6 +248,7 @@ export default function CompanyDetailsPage({ canActivateCompany, canSuspendCompa
 									children: row.active ? "Suspend" : "Activate"
 								}), /* @__PURE__ */ _jsx(Button, {
 									tone: "purple",
+									className: "admin-action-button",
 									disabled: !canResetPassword || !row.memberHasAccount || !row.memberId || actionSubmitting,
 									title: !canResetPassword ? "You do not have permission to reset this member's password." : !row.memberHasAccount ? "This member has no sign-in account." : undefined,
 									onClick: () => {

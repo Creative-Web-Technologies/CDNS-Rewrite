@@ -18,6 +18,7 @@ const AdminLoginPage = lazy(() => import('./pages/auth/Login/AdminLoginPage'));
 const LoginPage = lazy(() => import('./pages/auth/Login/LoginPage'));
 const SignupPage = lazy(() => import('./pages/auth/Signup/SignupPage'));
 const MasterActivationPage = lazy(() => import('./pages/auth/MasterActivation/MasterActivationPage'));
+const EmployeeActivationPage = lazy(() => import('./pages/auth/EmployeeActivation/EmployeeActivationPage'));
 const OtpVerificationPage = lazy(() => import('./pages/auth/OtpVerification/OtpVerificationPage'));
 const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPassword/ForgotPasswordPage'));
 
@@ -201,6 +202,7 @@ function AppRoutes() {
         <RedirectIfLoggedIn><SignupPage /></RedirectIfLoggedIn>
       } />
       {/* Activation/OTP are transient; don't redirect mid-flow */}
+      <Route path="/AdminPortalLogin/ActivateLogin/:activationKey" element={<EmployeeActivationPage />} />
       <Route path="/master-activation" element={<MasterActivationPage />} />
       <Route path="/otp-verification"  element={<OtpVerificationPage />} />
       <Route path="/forgot-password"   element={<ForgotPasswordPage />} />

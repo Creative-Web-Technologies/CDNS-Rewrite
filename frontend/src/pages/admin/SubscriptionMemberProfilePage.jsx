@@ -329,7 +329,7 @@ export default function SubscriptionMemberProfilePage({ memberId, subscriptionId
 										className: "member-profile-account-actions",
 										children: [/* @__PURE__ */ _jsx("button", {
 											type: "button",
-											className: "member-profile-account-action member-profile-account-action--reset",
+											className: "member-profile-account-action member-profile-account-action--reset admin-action-button",
 											disabled: !hasMemberAccount || actionSubmitting,
 											onClick: () => {
 												setActionError("");
@@ -339,7 +339,7 @@ export default function SubscriptionMemberProfilePage({ memberId, subscriptionId
 											children: "Reset Password"
 										}), /* @__PURE__ */ _jsx("button", {
 											type: "button",
-											className: "member-profile-account-action member-profile-account-action--status",
+											className: "member-profile-account-action member-profile-account-action--status admin-action-button",
 											disabled: !hasMemberAccount || actionSubmitting,
 											onClick: () => {
 												setActionError("");
@@ -448,7 +448,7 @@ export default function SubscriptionMemberProfilePage({ memberId, subscriptionId
 									}),
 									subscription.status === 1 && /* @__PURE__ */ _jsx("button", {
 										type: "button",
-										className: "member-profile-subscription__change-type",
+										className: "member-profile-subscription__change-type admin-action-button",
 										"aria-label": `Change subscription type for ${subscription.name}`,
 										onClick: () => {
 											setActionError("");

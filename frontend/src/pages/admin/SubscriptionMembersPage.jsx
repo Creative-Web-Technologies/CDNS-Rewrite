@@ -187,7 +187,7 @@ export default function SubscriptionMembersPage({ subscriptionId }) {
 							children: [/* @__PURE__ */ _jsx("span", { children: "Full Name" }), /* @__PURE__ */ _jsx("strong", { children: row.fullName || "Unknown member" })]
 						}), /* @__PURE__ */ _jsxs("button", {
 							type: "button",
-							className: "subscription-report__members-button",
+							className: "subscription-report__members-button admin-action-button",
 							onClick: () => navigate(`/admin/reports/subscriptions/${subscriptionId}/members/${row.memberId}`),
 							children: [/* @__PURE__ */ _jsx(UserRound, {
 								size: 14,

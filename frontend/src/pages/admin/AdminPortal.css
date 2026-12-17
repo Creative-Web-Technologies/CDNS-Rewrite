@@ -888,10 +888,10 @@ body:has(.cdns-admin-layout) {
 }
 
 .admin-record-card.simple-record .record-actions .button {
-  min-height: 26px;
-  padding: 5px 10px;
-  border-radius: 6px;
-  font-size: 10px;
+  min-height: 36px;
+  padding: 9px 13px;
+  border-radius: 8px;
+  font-size: 12px;
 }
 
 .modal.directorate-modal {
@@ -1065,11 +1065,6 @@ body:has(.cdns-admin-layout) {
   font-size: 10px;
 }
 
-.office-code-table-wrap {
-  margin-top: 20px;
-  overflow-x: auto;
-}
-
 .office-code-table {
   width: 100%;
   min-width: 560px;
@@ -1190,10 +1185,6 @@ body:has(.cdns-admin-layout) {
 /* --- RESPONSIVE: -(max-width: 720px) --- */
 @media (max-width: 720px) {
   .employee-table-wrap {
-    margin-top: 16px;
-  }
-
-  .office-code-table-wrap {
     margin-top: 16px;
   }
 }
@@ -1537,6 +1528,18 @@ body:has(.cdns-admin-layout) {
   background: #f0fdf4;
   color: #14532d;
   box-shadow: 0 12px 30px rgb(15 23 42 / 15%);
+}
+
+.toast--error {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.toast--warning {
+  border-color: #fcd34d;
+  background: #fffbeb;
+  color: #92400e;
 }
 
 .toast button {
@@ -1914,6 +1917,18 @@ body:has(.cdns-admin-layout) {
   border-color: #166534;
   background: #052e16;
   color: #dcfce7;
+}
+
+:root[data-theme="dark"] .toast--error {
+  border-color: #991b1b;
+  background: #450a0a;
+  color: #fecaca;
+}
+
+:root[data-theme="dark"] .toast--warning {
+  border-color: #854d0e;
+  background: #451a03;
+  color: #fde68a;
 }
 
 :root[data-theme="dark"] .request-error-message {
@@ -2343,7 +2358,6 @@ body:has(.cdns-admin-layout) {
     .record-card,
     .admin-record-card,
     .employee-table-wrap,
-    .office-code-table-wrap,
     .subscription-plan-card,
     .subscription-create-card,
     .subscription-report-card,
@@ -2367,7 +2381,6 @@ body:has(.cdns-admin-layout) {
     .record-card,
     .admin-record-card,
     .employee-table-wrap,
-    .office-code-table-wrap,
     .subscription-plan-card,
     .subscription-create-card,
     .subscription-report-card,
@@ -3039,7 +3052,6 @@ body:has(.cdns-admin-layout) {
       .record-card,
       .admin-record-card,
       .employee-table-wrap,
-      .office-code-table-wrap,
       .subscription-plan-card,
       .subscription-create-card,
       .subscription-report-card,
@@ -3331,8 +3343,7 @@ button.action-btn,
     min-width: 0;
   }
 
-  .employee-table-wrap,
-  .office-code-table-wrap {
+  .employee-table-wrap {
     max-width: 100%;
     overflow-x: auto;
   }
@@ -3404,8 +3415,7 @@ button.action-btn,
     margin-right: 14px;
   }
 
-  .employee-table-wrap,
-  .office-code-table-wrap {
+  .employee-table-wrap {
     max-width: 100%;
     overflow-x: auto;
   }
@@ -3441,8 +3451,7 @@ button.action-btn,
     justify-content: flex-start;
   }
 
-  .employee-table-wrap,
-  .office-code-table-wrap {
+  .employee-table-wrap {
     max-width: 100%;
     overflow-x: auto;
   }
@@ -3476,8 +3485,7 @@ button.action-btn,
     width: 60px;
   }
 
-  .employee-table-wrap,
-  .office-code-table-wrap {
+  .employee-table-wrap {
     max-width: 100%;
     overflow-x: auto;
   }
@@ -3510,8 +3518,7 @@ button.action-btn,
     width: 58px;
   }
 
-  .employee-table-wrap,
-  .office-code-table-wrap {
+  .employee-table-wrap {
     max-width: 100%;
     overflow-x: auto;
   }
@@ -3552,8 +3559,7 @@ button.action-btn,
     flex-basis: 18px;
   }
 
-  .employee-table-wrap,
-  .office-code-table-wrap {
+  .employee-table-wrap {
     max-width: 100%;
     overflow-x: auto;
   }
@@ -4545,5 +4551,266 @@ button.action-btn,
   .workspace .employee-list .record-details .detail dd > strong {
     font-size: 11px;
     line-height: 14px;
+  }
+}
+
+@media (max-width: 639px) {
+  .workspace .employee-mobile-actions-layout--three-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 176px;
+    grid-template-rows: repeat(2, minmax(36px, auto));
+    gap: 6px 8px;
+    align-items: center;
+  }
+
+  .workspace .employee-mobile-actions-layout--three-actions .employee-mobile-action-row,
+  .workspace .employee-mobile-actions-layout--three-actions .employee-mobile-action-buttons {
+    display: contents;
+  }
+
+  .workspace .employee-mobile-actions-layout--three-actions .employee-mobile-action-row:first-child > .detail {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .workspace .employee-mobile-actions-layout--three-actions .employee-mobile-action-row:last-child > .detail {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .workspace .employee-mobile-actions-layout--three-actions .employee-mobile-action-row:first-child .employee-mobile-action-buttons > .button:nth-child(1) {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: start;
+    width: calc(50% - 3px);
+  }
+
+  .workspace .employee-mobile-actions-layout--three-actions .employee-mobile-action-row:last-child .employee-mobile-action-buttons > .button:nth-child(1) {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    width: calc(50% - 3px);
+  }
+
+  .workspace .employee-mobile-actions-layout--three-actions .employee-mobile-action-row:first-child .employee-mobile-action-buttons > .button:nth-child(2) {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: stretch;
+    width: 100%;
+  }
+}
+
+@media (max-width: 360px) {
+  .workspace .employee-mobile-actions-layout--three-actions {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .workspace .employee-mobile-actions-layout--three-actions .employee-mobile-action-row:first-child .employee-mobile-action-buttons > .button:nth-child(1) {
+    grid-column: 2;
+    grid-row: 1;
+    width: 100%;
+  }
+
+  .workspace .employee-mobile-actions-layout--three-actions .employee-mobile-action-row:last-child .employee-mobile-action-buttons > .button:nth-child(1) {
+    grid-column: 3;
+    grid-row: 1;
+    width: 100%;
+  }
+
+  .workspace .employee-mobile-actions-layout--three-actions .employee-mobile-action-row:first-child .employee-mobile-action-buttons > .button:nth-child(2) {
+    grid-column: 2 / span 2;
+    grid-row: 2;
+    width: 100%;
+  }
+}
+
+.workspace .employee-top .record-actions .button.employee-action-button {
+  min-height: 36px;
+  padding: 9px 13px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  font-size: 12px;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, color 140ms ease, transform 140ms ease;
+}
+
+.workspace .employee-top .record-actions .button.employee-action-button--edit {
+  color: #1d4ed8;
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.workspace .employee-top .record-actions .button.employee-action-button--create {
+  color: #047857;
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+
+.workspace .employee-top .record-actions .button.employee-action-button--reset {
+  color: #1C4E5E;
+  background: #f0f7fa;
+  border-color: #d6e9fe;
+}
+
+.workspace .employee-top .record-actions .button.employee-action-button--status {
+  color: #c2410c;
+  background: #fff7ed;
+  border-color: #fed7aa;
+}
+
+.workspace .employee-top .record-actions .button.employee-action-button--delete {
+  color: #b91c1c;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.workspace .employee-top .record-actions .button.employee-action-button--resend {
+  color: #0f766e;
+  background: #f0fdfa;
+  border-color: #99f6e4;
+}
+
+.workspace .employee-top .record-actions .button.employee-action-button:hover:not(:disabled) {
+  color: #fff;
+  box-shadow: 0 3px 8px rgb(15 23 42 / 18%);
+  transform: translateY(-1px);
+}
+
+.workspace .employee-top .record-actions .button.employee-action-button--edit:hover:not(:disabled) {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+
+.workspace .employee-top .record-actions .button.employee-action-button--create:hover:not(:disabled) {
+  background: #047857;
+  border-color: #047857;
+}
+
+.workspace .employee-top .record-actions .button.employee-action-button--reset:hover:not(:disabled) {
+  background: #1C4E5E;
+  border-color: #1C4E5E;
+}
+
+.workspace .employee-top .record-actions .button.employee-action-button--status:hover:not(:disabled) {
+  background: #c2410c;
+  border-color: #c2410c;
+}
+
+.workspace .employee-top .record-actions .button.employee-action-button--delete:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+
+.workspace .employee-top .record-actions .button.employee-action-button--resend:hover:not(:disabled) {
+  background: #0f766e;
+  border-color: #0f766e;
+}
+
+@media (max-width: 639px) {
+  .workspace .employee-top .employee-mobile-action-buttons > .button.employee-action-button {
+    min-height: 36px;
+    padding: 4px 3px;
+    font-size: 10px;
+  }
+}
+
+.workspace .admin-action-button,
+.workspace .processing-card-heading .record-actions .admin-action-button,
+.workspace .admin-record-card.simple-record .record-actions .admin-action-button,
+.workspace .security-group-card .record-actions .admin-action-button,
+.workspace .office-code-actions .admin-action-button,
+.workspace .subscription-plan-card .admin-action-button,
+.workspace .subscription-report-card .admin-action-button,
+.workspace .subscription-member-card .admin-action-button,
+.workspace .member-details-card__actions .admin-action-button,
+.workspace .member-profile-account-actions .admin-action-button,
+.workspace .member-profile-subscription .admin-action-button,
+.workspace .company-details-card__actions .admin-action-button,
+.workspace .admin-profile-page .admin-action-button {
+  min-height: 36px;
+  min-width: auto;
+  padding: 9px 13px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: normal;
+  line-height: 16px;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.workspace .admin-action-button.blue {
+  --admin-action-hover-color: #1d6076;
+}
+
+.workspace .admin-action-button.danger {
+  --admin-action-hover-color: #e00010;
+}
+
+.workspace .admin-action-button.amber {
+  --admin-action-hover-color: #ae5b06;
+}
+
+.workspace .admin-action-button.purple {
+  --admin-action-hover-color: #284a76;
+}
+
+.workspace .admin-action-button.subscription-report__members-button {
+  --admin-action-hover-color: #3c7282;
+}
+
+.workspace .admin-action-button.member-details__profile-button {
+  --admin-action-hover-color: #356a7a;
+}
+
+.workspace .admin-action-button.member-details__password-button {
+  --admin-action-hover-color: #253f73;
+}
+
+.workspace .admin-action-button.member-profile-account-action--reset {
+  --admin-action-hover-color: #4f46e5;
+}
+
+.workspace .admin-action-button.member-profile-account-action--status {
+  --admin-action-hover-color: #ba1a1a;
+}
+
+.workspace .admin-action-button.member-profile-subscription__change-type {
+  --admin-action-hover-color: #3c7282;
+}
+
+.workspace .admin-action-button.admin-profile-details__upload-button {
+  --admin-action-hover-color: #52616c;
+}
+
+.workspace .admin-action-button.admin-profile-password__button {
+  --admin-action-hover-color: #5850ee;
+}
+
+.workspace .admin-action-button:hover:not(:disabled),
+.workspace .processing-card-heading .record-actions .admin-action-button:hover:not(:disabled),
+.workspace .admin-record-card.simple-record .record-actions .admin-action-button:hover:not(:disabled),
+.workspace .security-group-card .record-actions .admin-action-button:hover:not(:disabled),
+.workspace .office-code-actions .admin-action-button:hover:not(:disabled),
+.workspace .subscription-plan-card .admin-action-button:hover:not(:disabled),
+.workspace .subscription-report-card .admin-action-button:hover:not(:disabled),
+.workspace .subscription-member-card .admin-action-button:hover:not(:disabled),
+.workspace .member-details-card__actions .admin-action-button:hover:not(:disabled),
+.workspace .member-profile-account-actions .admin-action-button:hover:not(:disabled),
+.workspace .member-profile-subscription .admin-action-button:hover:not(:disabled),
+.workspace .company-details-card__actions .admin-action-button:hover:not(:disabled),
+.workspace .admin-profile-page .admin-action-button:hover:not(:disabled) {
+  color: #fff;
+  background-color: var(--admin-action-hover-color);
+  border-color: var(--admin-action-hover-color);
+  filter: none;
+}
+
+:root[data-theme="dark"] .workspace .admin-action-button.admin-profile-details__upload-button {
+  --admin-action-hover-color: #475569;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] .workspace .admin-action-button.admin-profile-details__upload-button {
+    --admin-action-hover-color: #475569;
   }
 }

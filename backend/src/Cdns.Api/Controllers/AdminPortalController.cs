@@ -12,6 +12,7 @@ using Cdns.Domain.Entities.MemberLoginTables;
 using Cdns.Domain.Entities.MemberSignupTables;
 using Cdns.Domain.Entities.SystemInfrastructureAuditing;
 using Cdns.Domain.Enums;
+using Cdns.Application.Feature.EmployeeAccounts;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
 using Microsoft.AspNetCore.Authorization;
@@ -27,6 +28,7 @@ namespace Cdns.Api.Controllers;
 public sealed class AdminPortalController(
     CdnsDbContext db,
     IPasswordHasher passwordHasher,
+    IEmployeeAccountService employeeAccountService,
     IWebHostEnvironment environment,
     ILogger<AdminPortalController> logger) : ControllerBase
 {
@@ -3005,11 +3007,74 @@ public sealed class AdminPortalController(
         var user = await db.User.SingleOrDefaultAsync(item => item.EmployeeId == id, ct);
         if (user is null)
             return Conflict(new { success = false, message = "This employee has no sign-in account to activate or suspend." });
+        if (!user.IsActive && !user.IsSuspended)
+            return BadRequest(new
+            {
+                success = false,
+                message = "Pending employee accounts must be activated through the emailed activation link before their status can be changed."
+            });
         user.IsActive = request.Active.Value;
         user.IsSuspended = !request.Active.Value;
         user.SuspendedAt = request.Active.Value ? null : DateTimeOffset.UtcNow;
         await SaveWithAuditAsync(request.Active.Value ? "Activated employee account" : "Suspended employee account", ct);
         return Ok(new { success = true });
+    }
+
+    [HttpPost("employees/{id:long}/account")]
+    [UserAuthorize]
+    [AccessAuthorize("CDNS.AdminPortal.Manage")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateEmployeeUser(long id, CancellationToken ct)
+    {
+        if (!TryGetEmployeeId(out var createdByEmployeeId))
+            return Forbid();
+
+        var result = await employeeAccountService.CreateUserAsync(id, createdByEmployeeId, ct);
+        return EmployeeAccountActionResponse(result);
+    }
+
+    [HttpPost("employees/{id:long}/password-reset-email")]
+    [UserAuthorize]
+    [AccessAuthorize("CDNS.AdminPortal.Manage")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SendEmployeePasswordReset(long id, CancellationToken ct)
+    {
+        if (!TryGetEmployeeId(out var requestedByEmployeeId))
+            return Forbid();
+
+        var result = await employeeAccountService.SendPasswordResetAsync(id, requestedByEmployeeId, ct);
+        return EmployeeAccountActionResponse(result);
+    }
+
+    [HttpPost("employees/{id:long}/activation-email")]
+    [UserAuthorize]
+    [AccessAuthorize("CDNS.AdminPortal.Manage")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResendEmployeeActivationEmail(long id, CancellationToken ct)
+    {
+        if (!TryGetEmployeeId(out var requestedByEmployeeId))
+            return Forbid();
+
+        var result = await employeeAccountService.ResendActivationEmailAsync(
+            id,
+            requestedByEmployeeId,
+            ct);
+        return EmployeeAccountActionResponse(result);
+    }
+
+    private IActionResult EmployeeAccountActionResponse(EmployeeAccountActionResult result)
+    {
+        if (result.Success)
+            return Ok(result);
+
+        return result.Code switch
+        {
+            "EmployeeNotFound" or "UserNotFound" => NotFound(result),
+            "UserAlreadyExists" or "UserNameAlreadyExists" => Conflict(result),
+            "EmailDeliveryFailed" or "ApplicationUrlNotConfigured" => StatusCode(StatusCodes.Status503ServiceUnavailable, result),
+            "UserCreationFailed" or "UserUpdateFailed" => StatusCode(StatusCodes.Status500InternalServerError, result),
+            _ => BadRequest(result)
+        };
     }
 
     [HttpPost("employees/{id:long}/password")]

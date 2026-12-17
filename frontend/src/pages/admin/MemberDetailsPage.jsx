@@ -222,12 +222,12 @@ export default function MemberDetailsPage() {
 						}), /* @__PURE__ */ _jsx("h2", { children: row.fullName || "Unknown member" })] }), /* @__PURE__ */ _jsxs("div", {
 							className: "member-details-card__actions",
 							children: [/* @__PURE__ */ _jsx(Link, {
-								className: "member-details__profile-button",
+								className: "member-details__profile-button admin-action-button",
 								to: `/admin/reports/members/${row.id}`,
 								children: "View Profile"
 							}), /* @__PURE__ */ _jsx("button", {
 								type: "button",
-								className: "member-details__password-button",
+								className: "member-details__password-button admin-action-button",
 								disabled: row.status === "No account",
 								onClick: () => {
 									setActionError("");
