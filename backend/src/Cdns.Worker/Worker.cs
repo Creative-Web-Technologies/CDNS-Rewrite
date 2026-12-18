@@ -3,10 +3,11 @@ using Cdns.Domain.Entities.SystemInfrastructureAuditing;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Sync;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Cdns.Worker;
 
-public class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> logger) : BackgroundService
+public class Worker(IServiceScopeFactory scopeFactory, IOptions<SyncOptions> options, ILogger<Worker> logger) : BackgroundService
 {
     // Identifies this sync job's own row in task_schedule_app_details, so its watermark
     // (LastRunDateTime) is tracked independently of any other scheduled job that might
@@ -15,13 +16,35 @@ public class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> logger) :
     private static readonly Guid AsycudaSyncAppId = new("3f2a9c1e-6b7d-4e3a-9f0a-5d8c4b1e2a77");
     private const string AppName = "AsycudaCusDecSync";
 
-    private static readonly TimeSpan SyncInterval = TimeSpan.FromMinutes(10);
+    // Timing comes from the "Sync" configuration section; see SyncOptions for what each value
+    // means and its default.
+    private readonly TimeSpan SyncInterval = options.Value.Interval;
+    private readonly TimeSpan SyncOverlap = options.Value.Overlap;
+    private readonly TimeSpan FirstRunLookback = options.Value.FirstRunLookback;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            await RunSyncCycleAsync(stoppingToken);
+            try
+            {
+                await RunSyncCycleAsync(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                // Shutting down: exit the loop cleanly.
+                return;
+            }
+            catch (Exception ex)
+            {
+                // Only reached when something outside the cycle's own try fails: creating the
+                // scope's services (e.g. a missing AsycudaDb connection string), or reading or
+                // saving the app-detail row (e.g. Postgres unreachable). Sync failures are
+                // recorded inside RunSyncCycleAsync. Swallowed so the hosted service keeps
+                // looping: an exception escaping ExecuteAsync would stop this service and, by
+                // default, the whole host, including PaymentSummaryWorker.
+                logger.LogError(ex, "ASYCUDA sync cycle could not record its result. Next attempt in {Interval}.", SyncInterval);
+            }
 
             try
             {
@@ -40,9 +63,7 @@ public class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> logger) :
         // services, so each cycle gets its own scope.
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<CdnsDbContext>();
-        var asycudaSyncService = scope.ServiceProvider.GetRequiredService<IAsycudaSyncService>();
-        var processor = scope.ServiceProvider.GetRequiredService<CusDecSyncProcessor>();
-        var itemProcessor = scope.ServiceProvider.GetRequiredService<CusDecItemSyncProcessor>();
+        var syncCycleRunner = scope.ServiceProvider.GetRequiredService<SyncCycleRunner>();
 
         var appDetail = await db.TaskScheduleAppDetails
             .FirstOrDefaultAsync(a => a.AppId == AsycudaSyncAppId, stoppingToken);
@@ -60,29 +81,50 @@ public class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> logger) :
         }
 
         // Capture the run's start time up front — this becomes the new watermark on
-        // success, same idea as legacy's SetDate(). If there's never been a successful
-        // run yet, fall back to 26 hours ago (matches legacy's own fallback window).
+        // success, same idea as legacy's SetDate(). One window is computed here and shared
+        // by every step: from the watermark (or FirstRunLookback ago if there is none yet)
+        // minus SyncOverlap, up to the run's start.
         var runStartTime = DateTimeOffset.UtcNow;
-        var since = appDetail.LastRunDateTime?.UtcDateTime ?? runStartTime.UtcDateTime.AddHours(-26);
+        var windowAnchorUtc = appDetail.LastRunDateTime?.UtcDateTime
+            ?? runStartTime.UtcDateTime - FirstRunLookback;
+        var window = new SyncWindow(windowAnchorUtc - SyncOverlap, runStartTime.UtcDateTime);
 
         try
         {
-            logger.LogInformation("CusDec sync starting. Window: {Since} to {RunStartTime}", since, runStartTime);
+            logger.LogInformation(
+                "ASYCUDA sync starting. Window (UTC): {StartUtc:o} to {EndUtc:o}. Oracle (Colombo): {StartColombo} to {EndColombo}",
+                window.StartUtc, window.EndUtc, window.StartColomboText, window.EndColomboText);
 
-            var rows = await asycudaSyncService.GetChangedCusDecsAsync(since, stoppingToken);
-            await processor.ProcessAsync(rows, stoppingToken);
+            // The 11 extraction + process steps, in order; see SyncCycleRunner.
+            var result = await syncCycleRunner.RunAsync(window, stoppingToken);
+            var skippedSummaries = result.SkippedSummaries;
 
-            var itemRows = await asycudaSyncService.GetChangedCusDecItemsAsync(since, stoppingToken);
-            await itemProcessor.ProcessAsync(itemRows, stoppingToken);
+            if (skippedSummaries.Count > 0)
+            {
+                // The good rows are already processed, but a skipped row would be lost for
+                // good if the watermark moved past it, so treat the run as failed and let
+                // the next cycle re-read the same window.
+                var errors = "Rows were skipped during Oracle extraction because they failed to map. "
+                    + "Watermark not advanced; next run retries the same window."
+                    + Environment.NewLine
+                    + string.Join(Environment.NewLine, skippedSummaries);
 
-            // Only advance the watermark when the whole cycle succeeds — this is the
-            // legacy bug we're deliberately fixing: a failed run must not lose its window.
-            appDetail.LastRunDateTime = runStartTime;
-            appDetail.IsSuccess = true;
-            appDetail.Errors = null;
+                logger.LogWarning("ASYCUDA sync finished with skipped rows. {Errors}", errors);
 
-            logger.LogInformation("CusDec sync finished. {RowCount} rows processed.", rows.Count);
-            logger.LogInformation("CusDecItem sync finished. {RowCount} rows processed.", itemRows.Count);
+                appDetail.IsSuccess = false;
+                appDetail.Errors = errors;
+                // LastRunDateTime intentionally left untouched.
+            }
+            else
+            {
+                // Only advance the watermark when the whole cycle succeeds — this is the
+                // legacy bug we're deliberately fixing: a failed run must not lose its window.
+                appDetail.LastRunDateTime = runStartTime;
+                appDetail.IsSuccess = true;
+                appDetail.Errors = null;
+
+                logger.LogInformation("ASYCUDA sync finished. Watermark advanced to {RunStartTime:o}.", runStartTime);
+            }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -91,7 +133,7 @@ public class Worker(IServiceScopeFactory scopeFactory, ILogger<Worker> logger) :
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "CusDec sync failed. Watermark not advanced; next run retries the same window.");
+            logger.LogError(ex, "ASYCUDA sync failed. Watermark not advanced; next run retries the same window.");
 
             appDetail.IsSuccess = false;
             appDetail.Errors = ex.ToString();
