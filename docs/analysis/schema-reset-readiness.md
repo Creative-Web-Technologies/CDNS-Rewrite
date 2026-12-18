@@ -317,7 +317,7 @@ Seed uses ranges `900_000_001` → `900_000_012` and `950_000_001`+. The integra
 
 ```
 Build succeeded.
-2 Warning(s)   [NU1903: Microsoft.OpenApi 2.0.0 high severity vulnerability — in test project only]
+2 Warning(s)   [NU1903: Microsoft.OpenApi 2.0.0 high severity vulnerability — in test project only] (resolved 18 Dec 2026: direct Microsoft.OpenApi 2.7.5 pin in Cdns.Api)
 0 Error(s)
 Time Elapsed 00:00:09.87
 ```
@@ -378,6 +378,6 @@ This must return exit code 0 (no pending changes). If it returns exit code 2 (pe
 
 ---
 
-### R5 — `Microsoft.OpenApi` vulnerability warning in test project (LOW)
+### R5 — `Microsoft.OpenApi` vulnerability warning in test project (LOW) — RESOLVED 18 Dec 2026
 
-The test project (`Cdns.Infrastructure.Tests`) references `Microsoft.OpenApi 2.0.0` with a known high-severity CVE. Unrelated to the DB reset, but worth upgrading before the next release cut.
+The test projects (`Cdns.Infrastructure.Tests` and `Cdns.Application.Tests`) referenced `Microsoft.OpenApi 2.0.0` with a known high-severity CVE (GHSA-v5pm-xwqc-g5wc). Resolved 18 Dec 2026 by a direct `Microsoft.OpenApi` 2.7.5 reference in `Cdns.Api`; the test projects now resolve 2.7.5. Unrelated to the DB reset.

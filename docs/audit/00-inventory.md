@@ -539,7 +539,7 @@ Searched all `apiGet`, `apiPost`, `apiPut`, `apiDelete`, `apiUpload` calls. All 
 | Feature | Location |
 |---------|----------|
 | Seeding (`AuthSeedData`, `MemberPortalSeedData`) | `Program.cs:126-131` — runs at startup in Development |
-| `app.MapOpenApi()` (Swagger) | `Program.cs:132` |
+| `app.MapOpenApi()` (Swagger) | `Program.cs:199` |
 | `MapDevSubscriptionEndpoints()` | `Program.cs:136` — registers `/api/dev/subscriptions/rekey` |
 | `IEregService` = `FakeEregService` | `DependencyInjection.cs:53-55` — fake Ereg used in Development (also if `Ereg:UseFake=true`) |
 

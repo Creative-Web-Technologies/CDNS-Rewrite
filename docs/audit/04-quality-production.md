@@ -95,10 +95,10 @@ Time Elapsed 00:00:10.75
 
 | ID | Severity | Package | Affecting project |
 |----|----------|---------|-------------------|
-| NU1903 | High | `Microsoft.OpenApi` 2.0.0 | `Cdns.Infrastructure.Tests` (transitive via `Cdns.Api` → `Microsoft.AspNetCore.OpenApi`) |
-| NU1903 | High | `Microsoft.OpenApi` 2.0.0 | (repeated) |
+| NU1903 | High | `Microsoft.OpenApi` 2.0.0 | `Cdns.Application.Tests` and `Cdns.Infrastructure.Tests` (transitive via `Cdns.Api` → `Microsoft.AspNetCore.OpenApi`). **Resolved 18 Dec 2026:** direct `Microsoft.OpenApi` 2.7.5 pin in `Cdns.Api`. |
+| NU1903 | High | `Microsoft.OpenApi` 2.0.0 | (repeated) — **resolved 18 Dec 2026**, now 2.7.5 in all three projects. |
 
-Advisory: GHSA-v5pm-xwqc-g5wc. The package is used in the test project (which references `Cdns.Api`) and the API project. This vulnerability affects the OpenAPI/Swagger document-generation path; it is dev-only (`app.MapOpenApi()` gated in Development), but the vulnerable version is still present in the binary.
+Advisory: GHSA-v5pm-xwqc-g5wc. **Resolved 18 Dec 2026** by the direct `Microsoft.OpenApi` 2.7.5 reference in `backend/src/Cdns.Api/Cdns.Api.csproj`. The advisory concerns parsing untrusted OpenAPI documents: circular schema references can crash the parser (uncontrolled recursion, CWE-674). CDNS only generates its OpenAPI document (`app.MapOpenApi()`, `Program.cs:199`, Development only) and never parses one, so the vulnerable parser path is not reachable from the application.
 
 ### B2 — Backend Tests (`dotnet test --filter 'FullyQualifiedName!~CusDecSyncProcessorTests'`)
 
@@ -111,7 +111,7 @@ Advisory: GHSA-v5pm-xwqc-g5wc. The package is used in the test project (which re
 | `Cdns.Infrastructure.Tests` (filtered) | 307 | 307 | 0 | 4.9 s |
 | **Total** | **344** | **344** | **0** | |
 
-No test failures. No test warnings. Build warnings (NU1903) appear during test restore but do not affect test results.
+No test failures. No test warnings. The NU1903 warning that appeared during test restore was resolved on 18 Dec 2026 by the direct `Microsoft.OpenApi` 2.7.5 pin in `Cdns.Api`; it no longer appears and did not affect test results.
 
 **`CusDecSyncProcessorTests` (5 tests) excluded.** These tests use real Postgres against `cdns_test`. They run in CI where a `postgres:17` service and `CDNS_TEST_CONNECTION` are provided. They must not run locally without a matching `cdns_test` database.
 
@@ -366,9 +366,9 @@ File: `.github/workflows/ci.yml`
 
 | Package | Severity | Advisory | Affects |
 |---------|----------|---------|---------|
-| `Microsoft.OpenApi` 2.0.0 | High | GHSA-v5pm-xwqc-g5wc | `Cdns.Infrastructure.Tests` (transitive via `Cdns.Api` reference) |
+| `Microsoft.OpenApi` 2.0.0 | High | GHSA-v5pm-xwqc-g5wc | `Cdns.Infrastructure.Tests` (transitive via `Cdns.Api` reference) — **resolved 18 Dec 2026** |
 
-The vulnerable package is `Microsoft.OpenApi`, a transitive dependency of `Microsoft.AspNetCore.OpenApi`. In the API, OpenAPI is only mapped in Development (`app.MapOpenApi()` at `Program.cs:132`), limiting production exposure. However the advisory still applies to any environment where Swagger is enabled. The package should be updated when a patched version is available.
+The vulnerable package was `Microsoft.OpenApi` 2.0.0, a transitive dependency of `Microsoft.AspNetCore.OpenApi`. **Resolved 18 Dec 2026:** `Cdns.Api` now references `Microsoft.OpenApi` 2.7.5 directly, so all three projects resolve 2.7.5. In the API, OpenAPI is only mapped in Development (`app.MapOpenApi()` at `Program.cs:199`), limiting production exposure.
 
 ### D14 — README and Setup Documentation
 
@@ -387,7 +387,7 @@ The vulnerable package is `Microsoft.OpenApi`, a transitive dependency of `Micro
 | Item | Risk | Gating |
 |------|------|--------|
 | `AuthSeedData` + `MemberPortalSeedData` (seed accounts `Test@12345`) | Dev accounts in DB | Gated by `app.Environment.IsDevelopment()` at `Program.cs:124-131`. Safe. |
-| Swagger (`app.MapOpenApi()`) | API schema exposure | Gated by `IsDevelopment()` at `Program.cs:132`. Safe. |
+| Swagger (`app.MapOpenApi()`) | API schema exposure | Gated by `IsDevelopment()` at `Program.cs:191` (mapping at `Program.cs:199`). Safe. |
 | `/api/dev/subscriptions/rekey` endpoint | Maintenance endpoint bypassing normal flow | Gated by `IsDevelopment()` at `Program.cs:136`. Safe. |
 | `FakeEregService` | Fake eReg credential validation | **Partially gated.** Registered when `environment.IsDevelopment() || configuration.GetValue<bool>("Ereg:UseFake")` (`DependencyInjection.cs:53-55`). The `Ereg:UseFake=true` flag can enable the fake in any environment including production. Fake password falls back to `"Ereg@12345"` if `Ereg:FakeValidPassword` is not set. |
 | `LoggingEmailService` | OTP emails only logged, never sent | **Not gated — registered in all environments.** `DependencyInjection.cs:58`. No SMTP/SendGrid implementation exists. |
