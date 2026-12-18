@@ -1,4 +1,5 @@
 using Cdns.Application.DTOs.Sync;
+using Cdns.Domain.Entities.CusdecTables;
 using Cdns.Infrastructure;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Sync;
@@ -85,6 +86,7 @@ public class CusDecContainerSyncProcessorTests
         {
             CusDecExternalSystemNumber = TestExternalId,
             ContainerKey = TestContainerKey,
+            Source = CusDecContainerSources.Main,
             Container = "TCLU1234567",
             Location = "CMB",
             CurrentStatus = "ARRIVED",
@@ -136,6 +138,7 @@ public class CusDecContainerSyncProcessorTests
         {
             CusDecExternalSystemNumber = TestExternalId,
             ContainerKey = TestContainerKey,
+            Source = CusDecContainerSources.Main,
             Container = originalContainer,
             Location = "OLD-LOC",
             CurrentStatus = "OLD-STATUS",
@@ -157,6 +160,7 @@ public class CusDecContainerSyncProcessorTests
         {
             CusDecExternalSystemNumber = TestExternalId,
             ContainerKey = TestContainerKey,
+            Source = CusDecContainerSources.Main,
             Container = "SHOULD-NOT-OVERWRITE",
             Location = "NEW-LOC",
             CurrentStatus = "NEW-STATUS",
@@ -220,6 +224,7 @@ public class CusDecContainerSyncProcessorTests
         {
             CusDecExternalSystemNumber = TestExternalId,
             ContainerKey = TestContainerKey,
+            Source = CusDecContainerSources.Main,
             Container = "TCLU1234567",
             GlobalIdentity = Guid.NewGuid(),
         };
@@ -252,6 +257,7 @@ public class CusDecContainerSyncProcessorTests
         {
             CusDecExternalSystemNumber = TestExternalId,
             ContainerKey = TestContainerKey,
+            Source = CusDecContainerSources.Main,
             Container = "TCLU1234567",
             GlobalIdentity = Guid.NewGuid(),
         };
@@ -328,6 +334,7 @@ public class CusDecContainerSyncProcessorTests
         {
             CusDecExternalSystemNumber = TestExternalId,
             ContainerKey = TestContainerKey,
+            Source = CusDecContainerSources.Main,
             Container = containerNumber,
             GlobalIdentity = Guid.NewGuid(),
         };

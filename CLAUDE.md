@@ -455,41 +455,184 @@ was handled:
     client encoding.** Em-dashes in the comments are stored as `â€”`; the
     logic is unaffected. Apply future SQL as UTF-8; migrations already do this.
 
-### Current status (as of 2026-11-26)
+### Current status (as of 2026-12-17)
 
-| Table | Function in git | Migration | In `cdns_dev` | In `cdns_container_verify` | Wired in `Worker.cs` | Tests |
-|---|---|---|---|---|---|---|
-| CusDec | committed (`sync_cus_dec.sql`, which reconciles **items only**) | yes (`…093850`, re-created in `…071911`) | yes, identical to the committed SQL | yes, but the **scratch v2** version (also reconciles containers) | **yes** | 5, passing |
-| CusDecItem | committed | yes (`…071911`) | yes | yes | **yes** | 4, passing |
-| CusDecContainer | **untracked scratch** `backend/sync_cus_dec_container.sql` | **no** | **no** | yes (hand-applied) | **no** (processor registered in DI; DI change uncommitted) | 5, passing on verify DB only |
-| CusDecContainerStatus | **untracked scratch** `backend/sync_cus_dec_container_status.sql` | **no** (and needs the 3-column index) | **no** (has the 2-column index) | yes (hand-applied, with a hand-made 3-column index) | **no** | 4, passing on verify DB only |
+Written on 2026-12-17 from git and the code only; **no database was queried for
+this update**. Re-check database state with the commands in the next section.
+The per-table reference above (written 2026-11-26) predates much of this; where
+they disagree, this section and the code win.
 
-Other facts as of 2026-11-26:
-- `cdns_dev` `__EFMigrationsHistory` ends at
-  `20261124071911_AddSyncCusDecItemFunction`. `cdns_container_verify` has the
-  same migration history; its extra functions and index are not recorded there.
-- The Oracle extraction methods and DTOs for containers and statuses, the
-  interface additions, the two new processors and their tests are all
-  uncommitted (some modified, some untracked).
-- `cdns_dev` had 0 rows in all four tables and no `task_schedule_app_details`
-  row, so there is no evidence of a sync cycle having run against it.
-- All 18 Sync tests passed against `cdns_container_verify` on 2026-11-26.
-- `cdns_container_verify` is the throwaway verification database for the
-  container work. It has **not** been dropped yet, which is the final step
-  under rule 6. Only drop it when the user says to.
+#### Main sync worker (`Cdns.Worker/Worker.cs`): all 11 extraction steps wired
 
-To wire containers in properly, the expected order is:
-1. Get user approval for a migration.
-2. Update the EF configuration to the 3-column index.
-3. Add a migration that inlines the three scratch functions (`sync_cus_dec` v2,
-   `sync_cus_dec_container`, `sync_cus_dec_container_status`) and swaps the
-   index.
-4. Update the reference `.sql` files under `Persistence/Sql/Functions/`.
-5. In `Worker.RunSyncCycleAsync`, add container and then container-status
-   steps **after** CusDec and Item, so inline joins resolve within the same
-   cycle.
+One shared window per cycle (`SyncWindow`: watermark minus `Sync:Overlap`, or
+`Sync:FirstRunLookback` ago on the first run, up to the cycle start; bound to
+Oracle as Colombo local text). The steps live in
+`Cdns.Infrastructure/Sync/SyncCycleRunner.cs`
+(`Task<SyncCycleResult> RunAsync(SyncWindow, CancellationToken)`, scoped, registered
+in `AddInfrastructure`) and run in this order, each followed by its processor.
+The runner owns no watermark; the Worker computes the window, owns the
+app-detail row and error handling, and builds `Errors` from
+`SyncCycleResult.SkippedSummaries`. Step names are in `SyncStepNames`. A row that
+fails to map is skipped and recorded, and any skipped row keeps the watermark
+from advancing.
 
-Also settle open issues 1 and 2 first.
+| # | Step | Extraction (`AsycudaSyncService*.cs`) | Function | Created by migration |
+|---|---|---|---|---|
+| 1 | CusDec | `GetChangedCusDecsAsync` | `sync_cus_dec` | committed (latest: untracked `20261216061837`) |
+| 2 | CusDecItem | `GetChangedCusDecItemsAsync` | `sync_cus_dec_item` | committed `20261207040703` |
+| 3 | Container (main) | `GetChangedCusDecContainersAsync` | `sync_cus_dec_container` | committed `20261207040703`; replaced by **untracked** `20261216092505_AddCusDecContainerSource` (adds `source`) |
+| 4 | Container (dispatch) | `GetChangedDispatchCusDecContainersAsync` | same as 3 | same as 3 |
+| 5 | ContainerStatus | `GetChangedCusDecContainerStatusesAsync` | `sync_cus_dec_container_status` | committed `20261207040703` (3-column unique index) |
+| 6 | Status history | `GetChangedCusDecStatusesAsync` | `sync_cus_dec_status` | **untracked** `20261216061837_AddCusDecStatusSyncFunctions` |
+| 7 | Exit notes | `GetChangedCusDecExitNotesAsync` | `sync_cus_dec_status` (same processor as 6) | same as 6 |
+| 8 | InspectStatus | `GetChangedCusDecInspectStatusesAsync` | `sync_cus_dec_inspect_status` (own table) | same as 6 |
+| 9 | Tax | `GetChangedCusDecTaxesAsync` | `sync_cus_dec_tax` | committed `20261209061952` |
+| 10 | Inspection | `GetChangedCusDecInspectionsAsync` | `sync_cus_dec_inspection` | committed `20261208073317` |
+| 11 | InspectionSectionTab | `GetChangedCusDecInspectionSectionTabsAsync` | `sync_cus_dec_inspection_section_tab` | committed `20261209071334` |
+
+- Steps 4 and 6-11 share one paging loop (`ReadAllPagesAsync` in
+  `AsycudaSyncService.cs`); steps 1, 2, 3 and 5 have their own loops.
+- Every query's ORDER BY is meant to be unique, with two exceptions:
+  - The container-status dispatch flow is not unique (open issue 7).
+  - Step 4's order is unique only if `(INSTANCEID, cadt.INSTANCE_ID, CTN_NBR)`
+    is unique after its GROUP BY. This is unverified.
+- Order differs from legacy (`WS:20-53`). Dispatch containers run straight after
+  main containers instead of near the end, and exit notes run before inspect
+  status.
+- Every Oracle DATE is converted with `SriLankaTime.FromColomboToUtc`.
+
+#### PaymentSummary worker (`Cdns.Worker/PaymentSummaryWorker.cs`)
+
+- Separate hosted service with its own `task_schedule_app_details` row
+  (`AppName = "AsycudaPaymentSummarySync"`,
+  `AppId = e0234fe0-1d16-435d-a8db-46114357d760`; never change it).
+- The first cycle runs 10 minutes after start, then hourly.
+- Each cycle is a full-history recompute with no window. It is one Oracle query
+  (`ReadPaymentSummaryBatchesAsync`) that merges legacy's three aggregates with
+  UNION ALL and orders by `NLSSORT(UPPER(RTRIM(..)),'NLS_SORT=BINARY')`.
+- The result is streamed in batches of about 5000 rows. `PaymentSummaryBatcher`
+  never splits a normalised TIN pair across batches, because
+  `sync_cus_dec_payment_summary` (untracked migration `20261215113035`) sums the
+  variants of a pair only within one call and then overwrites the stored totals.
+- A mapping error fails the whole read. On failure, `LastRunDateTime` stays
+  unchanged, and batches already written keep their new totals.
+
+#### Both workers
+
+- Timing comes from `Sync` in `Cdns.Worker/appsettings.json`, bound to
+  `SyncOptions` and validated at startup: `Interval`, `Overlap`,
+  `FirstRunLookback`, `PaymentSummaryInterval`, `PaymentSummaryInitialDelay`,
+  `OracleCommandTimeoutSeconds` (default 600, must be > 0).
+- `Sync:OracleCommandTimeoutSeconds` (read by `AsycudaSyncService` from `IConfiguration`, so
+  service, `--smoke` and `--backfill` all use it) is the `CommandTimeout` of every windowed
+  extraction command, per page. A timeout throws `AsycudaStepTimeoutException` ("<Step> page N
+  timed out after Ns"): it is not a skipped row, fails the cycle, and leaves the watermark alone.
+  PaymentSummary keeps its own 900 s.
+- An outer try/catch around each cycle logs and swallows failures outside the
+  cycle's own try (resolving services, loading or saving the app-detail row), so
+  the loop keeps running.
+- Oracle is read from `ConnectionStrings:AsycudaDb`, in `AsycudaSyncService`'s
+  constructor. It is in no appsettings file: supply it through user secrets or
+  the `ConnectionStrings__AsycudaDb` environment variable.
+
+#### One-shot modes: `--smoke` and `--backfill` (`Cdns.Worker/Modes/`)
+
+`Program.cs` parses the arguments (`WorkerCommandLine`). With neither flag it runs
+the hosted services exactly as before. With either flag it builds a host for
+configuration and logging only (log level Warning), registers **no** hosted
+services, never starts the host, and exits. Any unknown argument in these modes
+is an error (exit code 2, usage printed); host arguments such as
+`--environment` are not accepted there, so set `DOTNET_ENVIRONMENT` instead.
+`dotnet run` uses the launch profile, which sets `DOTNET_ENVIRONMENT=Development`,
+so user secrets and `appsettings.Development.json` are loaded, and that file's
+`ConnectionStrings:Default` points at **cdns_dev**.
+
+```bash
+cd backend/src/Cdns.Worker
+# Smoke: read-only, last N hours (default 2; decimals allowed)
+dotnet run -- --smoke --hours 2
+# Backfill: dry run first (prints target DB and plan, writes nothing, exit 2)
+dotnet run -- --backfill --from 2026-01-01 --to 2026-02-01 --chunk-hours 24
+# Backfill: actually write
+dotnet run -- --backfill --from 2026-01-01 --to 2026-02-01 --chunk-hours 24 --yes
+```
+
+- **Smoke** (`SmokeRunner`) needs **only** `ConnectionStrings:AsycudaDb`. It does
+  not call `AddInfrastructure`, so no DbContext exists and Postgres is never
+  touched. It runs the 11 `GetChanged*` methods for `[now - hours, now]`, then
+  `ReadPaymentSummaryBatchesAsync(500)` and stops after 2 batches. One line per
+  step: name, rows, skipped (up to 5 keys), elapsed, first row as JSON (same
+  serialiser as the processors). A step that throws prints the exception and
+  the run carries on. Exit 0 only if no step threw and nothing was skipped,
+  else 1. Note: PaymentSummary is a full-history ORDER BY, so Oracle still
+  computes the whole aggregate before the first batch arrives.
+- **Backfill** (`BackfillRunner`) needs `ConnectionStrings:AsycudaDb`,
+  `ConnectionStrings:Default` **and** `--yes`. `--from`/`--to` are Colombo days,
+  meaning Colombo midnight at the start of the day; `--to` is exclusive and
+  defaults to now (a future `--to` is capped at now). Chunks of `--chunk-hours`
+  (default 24; the last may be shorter), no overlap; each chunk is one
+  `SyncWindow` passed to `SyncCycleRunner.RunAsync` with the Worker's processors.
+  PaymentSummary is not included.
+  - Own row: `AppName = "AsycudaBackfill"`,
+    `AppId = a7cca28f-1e58-4668-a14d-0019cc6b04d9` (never change it).
+    `LastRunDateTime` = end of the last fully completed chunk. It never reads or
+    writes the Worker's or PaymentSummaryWorker's rows.
+  - Always prints `current_database()` and host:port, the plan and a warning
+    first. Without `--yes` it stops there (exit 2) having written nothing.
+  - Resume: if the stored point is later than `--from`, it starts there. If the
+    stored point is at or after the end, it does nothing (exit 0). There is no
+    flag to ignore the stored point; backfilling an earlier range after a later
+    one needs the row's `LastRunDateTime` reset (a DB write: ask first).
+  - A chunk that throws or skips rows: records `IsSuccess = false` and `Errors`
+    on the backfill row, does not advance `LastRunDateTime`, prints the chunk
+    window and the skipped keys, stops the run, exit 1. Steps that ran before
+    the failure in that chunk stay committed (idempotent upserts).
+  - One progress line per chunk: `[n/N] Colombo <start> to <end> ok | <step>=<rows>, ... | <s>s`.
+  - Running it while the service is running is not prevented.
+
+#### Tests and databases
+
+- `cdns_test` was at migration `20261216092505` with all 10 `sync_` functions
+  when last checked (read-only) on 2026-12-17.
+- The suite runs there via `CDNS_TEST_CONNECTION`: Domain 1, Application 51,
+  Infrastructure 492 (2026-12-17, after the Oracle command timeout work).
+- `cdns_dev` and `cdns_container_verify` were not re-checked. Whether
+  `cdns_container_verify` has been dropped is unknown.
+
+#### Open items
+
+1. **Oracle column types unconfirmed** (no Oracle access so far):
+   - `EXIT_NOTE_DETAIL_GENERAL_SEG.VAL_TIM`: read leniently, as a DATE or as
+     parseable text.
+   - `INSP_ACT_TAB.APR`/`STF`: read as text.
+   - `INS_FRD_TAB.FRD_VAL`: read as a decimal. If it is VARCHAR2, every
+     inspection/inspect-status row is skipped.
+   - `UN_ASYBRK_TRACK.DOC_VER`: a NULL is a skipped row.
+   - A wrong guess makes every row of that step skip, which blocks the
+     watermark on every cycle.
+2. **Historical load:** there is no backfill. A first run reads only
+   `FirstRunLookback` (26 h). Loading history needs a separate, deliberate plan
+   (window size, Oracle load, how to run it).
+3. **Dispatch container key:** see "Open architecture decision" below. Dispatch
+   rows use `container_key = CARGO_DISPATCH_TAB.INSTANCE_ID`. Several containers
+   in one dispatch therefore collapse to one row (legacy parity), and an
+   `INSTANCE_ID` above int range is a skipped row.
+4. **Uncommitted work:** migrations `20261215113035`, `20261216061837`,
+   `20261216092505` and their model snapshot change, and all of the extraction,
+   worker and test work since `b5c496b`, are uncommitted.
+5. **Still open from the 2026-11-26 list:**
+   - 2: the container-status inline join is not on a unique key; a multi-match
+     raises 21000.
+   - 6: reconciliation is skipped when the parent batch is empty.
+   - 7: the dispatch-flow status ORDER BY lacks `CTN_NBR`.
+   - 8: `sync_cus_dec_item` still dedups with `ord ASC`.
+6. **Resolved from that list:**
+   - 1: dispatch containers are ported.
+   - 3: overlap on every run.
+   - 4: one time zone for both window ends.
+   - 5: DATEs converted to UTC before serialising.
+   - 8's paging part: items ORDER BY now includes `KEY_ITM_NBR`.
+   - 9: `cdns_test` is current.
 
 ### Re-verifying status (read-only)
 
