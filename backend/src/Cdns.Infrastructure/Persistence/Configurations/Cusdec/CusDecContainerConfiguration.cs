@@ -33,8 +33,17 @@ public class CusDecContainerConfiguration : IEntityTypeConfiguration<CusDecConta
             .HasForeignKey(x => x.CusDecId)
             .OnDelete(DeleteBehavior.Restrict);
 
-        builder.HasIndex(x => new { x.CusDecExternalSystemNumber, x.ContainerKey }).IsUnique();
+                builder.Property(x => x.Source)
+            .HasMaxLength(20)
+            .IsRequired();
 
+        // Rows from the two Oracle sources are kept apart (see CusDecContainerSources).
+        builder.HasIndex(x => new { x.CusDecExternalSystemNumber, x.Source, x.ContainerKey }).IsUnique();
+
+        builder.ToTable(t => t.HasCheckConstraint(
+            "ck_cus_dec_containers_source",
+            "source IN ('main', 'dispatch')"));
+            
         builder.Property(x => x.CusDecExternalSystemNumber).IsRequired();
         
         builder.Property(x => x.ContainerKey).IsRequired();

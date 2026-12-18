@@ -1404,6 +1404,12 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("size");
 
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("source");
+
                     b.Property<string>("Type")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
@@ -1425,11 +1431,14 @@ namespace Cdns.Infrastructure.Migrations
                     b.HasIndex("CusDecId")
                         .HasDatabaseName("ix_cus_dec_containers_cus_dec_id");
 
-                    b.HasIndex("CusDecExternalSystemNumber", "ContainerKey")
+                    b.HasIndex("CusDecExternalSystemNumber", "Source", "ContainerKey")
                         .IsUnique()
-                        .HasDatabaseName("ix_cus_dec_containers_cus_dec_external_system_number_container");
+                        .HasDatabaseName("ix_cus_dec_containers_cus_dec_external_system_number_source_co");
 
-                    b.ToTable("cus_dec_containers", (string)null);
+                    b.ToTable("cus_dec_containers", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_cus_dec_containers_source", "source IN ('main', 'dispatch')");
+                        });
                 });
 
             modelBuilder.Entity("Cdns.Domain.Entities.CusdecTables.CusDecContainerStatus", b =>

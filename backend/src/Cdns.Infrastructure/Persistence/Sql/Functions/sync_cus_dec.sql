@@ -121,6 +121,25 @@ BEGIN
     FROM cus_decs cd
     WHERE cst.cus_dec_id IS NULL
       AND cst.cus_dec_external_system_number = cd.cus_dec_external_system_number;
+
+
+        -- Reconciliation: same idea, for CusDecStatus rows that arrived before
+    -- their parent CusDec did.
+    UPDATE cus_dec_statuses cs
+    SET cus_dec_id = cd.cus_dec_id,
+        cus_dec_global_identity = cd.global_identity
+    FROM cus_decs cd
+    WHERE cs.cus_dec_id IS NULL
+      AND cs.cus_dec_external_system_number = cd.cus_dec_external_system_number;
+
+    -- Reconciliation: same idea, for CusDecInspectStatus rows that arrived
+    -- before their parent CusDec did.
+    UPDATE cus_dec_inspect_statuses cis
+    SET cus_dec_id = cd.cus_dec_id,
+        cus_dec_global_identity = cd.global_identity
+    FROM cus_decs cd
+    WHERE cis.cus_dec_id IS NULL
+      AND cis.cus_dec_external_system_number = cd.cus_dec_external_system_number;
     
 END;
 $$;

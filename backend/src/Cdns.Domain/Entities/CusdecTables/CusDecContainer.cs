@@ -17,6 +17,7 @@ public class CusDecContainer
     public string? Vessel { get; set; }
     public long CusDecExternalSystemNumber { get; set; }
     public int ContainerKey { get; set; }
+    public string Source { get; set; } = CusDecContainerSources.Main;
     public int ContainerPassNumber { get; set; }
 
     // Navigation

@@ -6,6 +6,7 @@ BEGIN
     WITH source AS (
         SELECT
             (elem->>'CusDecExternalSystemNumber')::bigint AS cus_dec_external_system_number,
+            (elem->>'Source')                               AS source,
             (elem->>'ContainerKey')::int                  AS container_key,
             (elem->>'Container')                            AS container,
             (elem->>'Location')                             AS location,
@@ -19,9 +20,9 @@ BEGIN
         FROM jsonb_array_elements(p_rows) WITH ORDINALITY AS t(elem, ord)
     ),
     deduped AS (
-        SELECT DISTINCT ON (cus_dec_external_system_number, container_key) *
+        SELECT DISTINCT ON (cus_dec_external_system_number, source, container_key) *
         FROM source
-        ORDER BY cus_dec_external_system_number, container_key, ord DESC
+        ORDER BY cus_dec_external_system_number, source, container_key, ord DESC
     ),
     resolved AS (
         SELECT
@@ -40,16 +41,16 @@ BEGIN
     INSERT INTO cus_dec_containers (
         cus_dec_id, cus_dec_global_identity, global_identity,
         container, location, current_status, type, vessel, arrival_date,
-        cus_dec_external_system_number, container_key, container_pass_number,
+        cus_dec_external_system_number, source, container_key, container_pass_number,
         last_sync_date
     )
     SELECT
         r.cus_dec_id, r.cus_dec_global_identity, r.global_identity,
         r.container, r.location, r.current_status, r.type, r.vessel, r.arrival_date,
-        r.cus_dec_external_system_number, r.container_key, r.container_pass_number,
+        r.cus_dec_external_system_number, r.source, r.container_key, r.container_pass_number,
         p_now
     FROM resolved r
-    ON CONFLICT (cus_dec_external_system_number, container_key) DO UPDATE SET
+    ON CONFLICT (cus_dec_external_system_number, source, container_key) DO UPDATE SET
         location               = EXCLUDED.location,
         current_status          = EXCLUDED.current_status,
         arrival_date             = EXCLUDED.arrival_date,
