@@ -83,6 +83,10 @@ public static class DependencyInjection
         services.AddScoped<CusDecTaxSyncProcessor>();
         services.AddScoped<CusDecInspectionSectionTabSyncProcessor>();
         services.AddScoped<CusDecContainerStatusSyncProcessor>();
+        services.AddScoped<CusDecPaymentSummarySyncProcessor>();
+        services.AddScoped<CusDecStatusSyncProcessor>();
+        services.AddScoped<CusDecInspectStatusSyncProcessor>();
+        services.AddScoped<SyncCycleRunner>();
         services.AddScoped<CusDecSubscriptionScope>();
         services.AddScoped<ICusDecService, CusDecService>();
         services.AddScoped<IContainerService, ContainerService>();

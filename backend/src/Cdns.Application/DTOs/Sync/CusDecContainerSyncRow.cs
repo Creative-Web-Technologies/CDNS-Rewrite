@@ -3,6 +3,7 @@ namespace Cdns.Application.DTOs.Sync;
 public class CusDecContainerSyncRow
 {
     public long CusDecExternalSystemNumber { get; set; }
+    public string Source { get; set; } = null!;
     public int ContainerKey { get; set; }
     public string? Container { get; set; }
     public string? Location { get; set; }

@@ -8,7 +8,8 @@ public class CusDecTaxSyncRow
     public string? TaxCode { get; set; }
     public decimal? TaxAmount { get; set; }
 
-    // TaxAmount is nullable here even though the entity column is non-nullable —
-    // the real NULL->0 coercion belongs at the Oracle extraction step (not yet
-    // written), and sync_cus_dec_tax.sql also COALESCEs defensively.
+    // TaxAmount is nullable here even though the entity column is non-nullable. The
+    // Oracle extraction step (AsycudaSyncService.GetChangedCusDecTaxesAsync) already
+    // coerces NULL TAX_LIN_AMT to 0, matching legacy, and sync_cus_dec_tax.sql also
+    // COALESCEs defensively.
 }
