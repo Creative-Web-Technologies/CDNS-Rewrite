@@ -62,13 +62,22 @@ public class OracleCommandTimeoutTests
     [Fact]
     public void ShippedAppsettings_SetsTheDefault()
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
-        if (!File.Exists(path))
+        string? path = null;
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && path is null)
         {
-            return; // the Worker's appsettings.json is only copied next to the Worker's own output
+            var candidate = Path.Combine(dir.FullName, "src", "Cdns.Worker", "appsettings.json");
+            if (File.Exists(candidate))
+            {
+                path = candidate;
+            }
+
+            dir = dir.Parent;
         }
 
-        var cfg = new ConfigurationBuilder().AddJsonFile(path).Build();
+        Assert.True(path is not null, "Could not find src/Cdns.Worker/appsettings.json above the test output folder.");
+
+        var cfg = new ConfigurationBuilder().AddJsonFile(path!).Build();
         Assert.Equal("600", cfg["Sync:OracleCommandTimeoutSeconds"]);
     }
 
