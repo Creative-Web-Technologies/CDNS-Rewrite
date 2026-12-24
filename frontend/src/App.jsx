@@ -1,39 +1,45 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext.jsx';
 import { useAuth } from './contexts/useAuth';
 import { PageTransition } from './components/ui';
-import AdminPortal from './pages/admin/AdminPortal';
-
-// Auth pages
-import AdminLoginPage from './pages/auth/Login/AdminLoginPage';
-import LoginPage from './pages/auth/Login/LoginPage';
-import SignupPage from './pages/auth/Signup/SignupPage';
-import MasterActivationPage from './pages/auth/MasterActivation/MasterActivationPage';
-import OtpVerificationPage from './pages/auth/OtpVerification/OtpVerificationPage';
-import ForgotPasswordPage from './pages/auth/ForgotPassword/ForgotPasswordPage';
 
 // Portal layout
 import PortalLayout from './components/portal/PortalLayout';
 
+// Route pages are loaded on demand (React.lazy) so each portal ships in its
+// own chunk. Guards, PortalLayout and redirects stay statically imported.
+
+// Admin portal
+const AdminPortal = lazy(() => import('./pages/admin/AdminPortal'));
+
+// Auth pages
+const AdminLoginPage = lazy(() => import('./pages/auth/Login/AdminLoginPage'));
+const LoginPage = lazy(() => import('./pages/auth/Login/LoginPage'));
+const SignupPage = lazy(() => import('./pages/auth/Signup/SignupPage'));
+const MasterActivationPage = lazy(() => import('./pages/auth/MasterActivation/MasterActivationPage'));
+const OtpVerificationPage = lazy(() => import('./pages/auth/OtpVerification/OtpVerificationPage'));
+const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPassword/ForgotPasswordPage'));
+
 // Portal pages
-import MemberDashboard from './pages/member/MemberDashboard';
-import CompanyDashboard from './pages/company/CompanyDashboard';
-import ComingSoon from './pages/portal/ComingSoon';
-import SubscriptionsPage from './pages/member/subscriptions/SubscriptionsPage';
-import RequestsPage from './pages/member/requests/RequestsPage';
-import NewRequestPage from './pages/member/requests/NewRequestPage';
-import RequestDetailPage from './pages/member/requests/RequestDetailPage';
-import MasterRequestsPage from './pages/company/requests/MasterRequestsPage';
-import MasterRequestDetailPage from './pages/company/requests/MasterRequestDetailPage';
-import MasterPlanPickerPage from './pages/company/requests/MasterPlanPickerPage';
-import MasterSubscriptionsPage from './pages/company/subscriptions/MasterSubscriptionsPage';
-import MasterSubscriptionDetailPage from './pages/company/subscriptions/MasterSubscriptionDetailPage';
-import SubscriptionPickerPage from './features/cusdec/SubscriptionPickerPage';
-import CusDecWorkspacePage from './features/cusdec/CusDecWorkspacePage';
-import ContainersPage from './features/containers/ContainersPage';
-import NotificationsPage from './pages/member/notifications/NotificationsPage';
-import SupportPage from './pages/member/support/SupportPage';
-import ProfilePage from './pages/member/profile/ProfilePage';
+const MemberDashboard = lazy(() => import('./pages/member/MemberDashboard'));
+const CompanyDashboard = lazy(() => import('./pages/company/CompanyDashboard'));
+const ComingSoon = lazy(() => import('./pages/portal/ComingSoon'));
+const SubscriptionsPage = lazy(() => import('./pages/member/subscriptions/SubscriptionsPage'));
+const RequestsPage = lazy(() => import('./pages/member/requests/RequestsPage'));
+const NewRequestPage = lazy(() => import('./pages/member/requests/NewRequestPage'));
+const RequestDetailPage = lazy(() => import('./pages/member/requests/RequestDetailPage'));
+const MasterRequestsPage = lazy(() => import('./pages/company/requests/MasterRequestsPage'));
+const MasterRequestDetailPage = lazy(() => import('./pages/company/requests/MasterRequestDetailPage'));
+const MasterPlanPickerPage = lazy(() => import('./pages/company/requests/MasterPlanPickerPage'));
+const MasterSubscriptionsPage = lazy(() => import('./pages/company/subscriptions/MasterSubscriptionsPage'));
+const MasterSubscriptionDetailPage = lazy(() => import('./pages/company/subscriptions/MasterSubscriptionDetailPage'));
+const SubscriptionPickerPage = lazy(() => import('./features/cusdec/SubscriptionPickerPage'));
+const CusDecWorkspacePage = lazy(() => import('./features/cusdec/CusDecWorkspacePage'));
+const ContainersPage = lazy(() => import('./features/containers/ContainersPage'));
+const NotificationsPage = lazy(() => import('./pages/member/notifications/NotificationsPage'));
+const SupportPage = lazy(() => import('./pages/member/support/SupportPage'));
+const ProfilePage = lazy(() => import('./pages/member/profile/ProfilePage'));
 
 const screenRoutes = {
   163: '/admin',
@@ -182,6 +188,7 @@ function LegacyAdminRedirect() {
 // ── App ─────────────────────────────────────────────────────────────────────
 function AppRoutes() {
   return (
+    <Suspense fallback={<LoadingScreen />}>
     <Routes>
       {/* Auth routes — redirect to portal if already logged in */}
       <Route path="/login" element={
@@ -241,6 +248,7 @@ function AppRoutes() {
       {/* Catch-all */}
       <Route path="*" element={<LegacyAdminRedirect />} />
     </Routes>
+    </Suspense>
   );
 }
 

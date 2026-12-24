@@ -6,7 +6,8 @@ using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using System.Threading;
+using System.Globalization;
+using Cdns.Domain.Entities.MemberLoginTables;
 
 namespace Cdns.Infrastructure.Services.Auth;
 
@@ -15,22 +16,35 @@ public class MasterActivationService : IMasterActivationService
     private readonly CdnsDbContext _db;
     private readonly IPasswordHasher _hasher;
     private readonly IAuthResultIssuer _issuer;
+    private readonly AuthTicketStore _tickets;
     private readonly ILogger<MasterActivationService> _logger;
 
     public MasterActivationService(
         CdnsDbContext db,
         IPasswordHasher hasher,
         IAuthResultIssuer issuer,
+        AuthTicketStore tickets,
         ILogger<MasterActivationService> logger)
     {
         _db = db;
         _hasher = hasher;
         _issuer = issuer;
+        _tickets = tickets;
         _logger = logger;
     }
 
+    private static bool TryParseMemberId(string subject, out long memberId) =>
+        long.TryParse(subject, NumberStyles.None, CultureInfo.InvariantCulture, out memberId);
+
+    private Task<MemberUser?> FindPendingMasterAsync(long memberId, CancellationToken ct) =>
+        _db.MemberUsers
+            .Include(u => u.Member)
+            .FirstOrDefaultAsync(u => u.MemberId == memberId
+                                   && u.MemberType == MemberType.CompanyMasterMember
+                                   && u.RequiredEregVerification, ct);
+
     public async Task<CompleteProfileResult> CompleteProfileAsync(
-        Guid activationToken,
+        string activationToken,
         CompleteProfileRequest request,
         CancellationToken ct = default)
     {
@@ -45,13 +59,13 @@ public class MasterActivationService : IMasterActivationService
         if (fieldErr is not null)
             return new CompleteProfileResult.ValidationError(fieldErr.Value.Code, fieldErr.Value.Field);
 
-        var memberUser = await _db.MemberUsers
-            .Include(u => u.Member)
-            .FirstOrDefaultAsync(u => u.GlobalIdentity == activationToken, ct);
+        // The profile step may repeat; it only reads the ticket.
+        if (!_tickets.TryPeek(AuthTicketStore.MasterActivation, activationToken, out var subject)
+            || !TryParseMemberId(subject, out var memberId))
+            return new CompleteProfileResult.InvalidToken();
 
-        if (memberUser is null
-            || memberUser.MemberType != MemberType.CompanyMasterMember
-            || !memberUser.RequiredEregVerification)
+        var memberUser = await FindPendingMasterAsync(memberId, ct);
+        if (memberUser is null)
             return new CompleteProfileResult.InvalidToken();
 
         var member = memberUser.Member;
@@ -66,53 +80,71 @@ public class MasterActivationService : IMasterActivationService
     }
 
     public async Task<SetActivationPasswordResult> SetPasswordAsync(
-        Guid activationToken,
+        string activationToken,
         string newPassword,
         CancellationToken ct = default)
     {
-        var memberUser = await _db.MemberUsers
-            .Include(u => u.Member)
-            .FirstOrDefaultAsync(u => u.GlobalIdentity == activationToken, ct);
-
-        if (memberUser is null
-            || memberUser.MemberType != MemberType.CompanyMasterMember
-            || !memberUser.RequiredEregVerification)
-            return new SetActivationPasswordResult.InvalidToken();
-
+        // Checked before claiming so a weak password never holds the ticket.
         if (!PasswordPolicy.IsValid(newPassword))
             return new SetActivationPasswordResult.WeakPassword();
 
-        // All DB mutations run inside a single transaction so that a failure in
-        // ClaimCusDecsForMaster (or any later step) rolls back the password change
-        // and RequiredEregVerification flip, leaving the master still unactivated
-        // and retryable.
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        // Single-use claim: of several parallel calls only one gets past here.
+        if (!_tickets.TryClaim(AuthTicketStore.MasterActivation, activationToken, out var subject))
+            return new SetActivationPasswordResult.InvalidToken();
+
+        MemberUser? memberUser;
         try
         {
-            var (hash, salt) = _hasher.HashNewPassword(newPassword);
-            memberUser.Password = hash;
-            memberUser.PasswordSalt = salt;
-            memberUser.RequiredEregVerification = false;
-            memberUser.UserStatusType = UserStatusType.Active;
+            memberUser = TryParseMemberId(subject, out var memberId)
+                ? await FindPendingMasterAsync(memberId, ct)
+                : null;
 
-            await _db.SaveChangesAsync(ct);
-
-            var mapping = await _db.CompanyMemberMappings
-                .FirstOrDefaultAsync(m => m.MemberId == memberUser.MemberId && !m.IsDeleted, ct);
-
-            if (mapping is not null)
+            if (memberUser is null)
             {
-                await SetupDefaultSubscription(memberUser.MemberId, mapping.CompanyId, ct);
-                await ClaimCusDecsForMaster(memberUser.MemberId, mapping.CompanyId, ct);
+                _tickets.Complete(AuthTicketStore.MasterActivation, activationToken);
+                return new SetActivationPasswordResult.InvalidToken();
             }
 
-            await tx.CommitAsync(ct);
+            // All DB mutations run inside a single transaction so that a failure in
+            // ClaimCusDecsForMaster (or any later step) rolls back the password change
+            // and RequiredEregVerification flip, leaving the master still unactivated
+            // and retryable.
+            await using var tx = await _db.Database.BeginTransactionAsync(ct);
+            try
+            {
+                var (hash, salt) = _hasher.HashNewPassword(newPassword);
+                memberUser.Password = hash;
+                memberUser.PasswordSalt = salt;
+                memberUser.RequiredEregVerification = false;
+                memberUser.UserStatusType = UserStatusType.Active;
+
+                await _db.SaveChangesAsync(ct);
+
+                var mapping = await _db.CompanyMemberMappings
+                    .FirstOrDefaultAsync(m => m.MemberId == memberUser.MemberId && !m.IsDeleted, ct);
+
+                if (mapping is not null)
+                {
+                    await SetupDefaultSubscription(memberUser.MemberId, mapping.CompanyId, ct);
+                    await ClaimCusDecsForMaster(memberUser.MemberId, mapping.CompanyId, ct);
+                }
+
+                await tx.CommitAsync(ct);
+            }
+            catch
+            {
+                await tx.RollbackAsync(ct);
+                throw;
+            }
         }
         catch
         {
-            await tx.RollbackAsync(ct);
+            // Rolled back: give the ticket back so the master can retry.
+            _tickets.Release(AuthTicketStore.MasterActivation, activationToken);
             throw;
         }
+
+        _tickets.Complete(AuthTicketStore.MasterActivation, activationToken);
 
         // Session issued AFTER commit: cookie writes are not transactional.
         // If IssueAsync fails, the master is fully activated and can log in normally.

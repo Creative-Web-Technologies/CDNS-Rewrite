@@ -60,22 +60,15 @@ public sealed class DashboardController(CdnsDbContext db) : ControllerBase
     [HttpGet("member-details")]
     public async Task<ActionResult<MemberDetailsDto>> GetMemberDetails(CancellationToken ct = default)
     {
-        // Join Member -> MemberUser on MemberId
-        // Filter: MemberUser.UserStatusType == 1 (Active) AND RequiredEregVerification == false (0)
-        // Group by Member.MemberType: 1 = Other Members, 2 = Company Members
-        var query = from m in db.Members
-                    join u in db.MemberUsers on m.MemberId equals u.MemberId
-                    where (int)u.UserStatusType == 1 && !u.RequiredEregVerification
-                    select m.MemberType;
-
-        var memberGroups = await query
-            .GroupBy(m => (int)m)
+        // Count actual member records; Member's query filter excludes soft-deleted rows.
+        var memberGroups = await db.Members
+            .GroupBy(member => (int)member.MemberType)
             .Select(g => new { MemberType = g.Key, Count = g.Count() })
             .ToListAsync(ct);
 
         var otherMembers = memberGroups.FirstOrDefault(g => g.MemberType == 1)?.Count ?? 0;
         var companyMembers = memberGroups.FirstOrDefault(g => g.MemberType == 2)?.Count ?? 0;
-        var total = otherMembers + companyMembers;
+        var total = await db.Members.CountAsync(ct);
 
         var byStatus = new Dictionary<string, int>
         {
@@ -114,8 +107,7 @@ public sealed class DashboardController(CdnsDbContext db) : ControllerBase
                       && cd.ConsigneeDisclaimedById == null)
             .CountAsync(ct);
 
-        // Preserve the old behaviour: Total = sum of categories (NOT direct row count)
-        var total = acknowledged + disclaimed + pending;
+        var total = await db.CusDecs.CountAsync(ct);
 
         return Ok(new CusDecAcknowledgementDto
         {
@@ -133,27 +125,12 @@ public sealed class DashboardController(CdnsDbContext db) : ControllerBase
             .OrderBy(a => a.TaskScheduleAppDetailId)
             .ToListAsync(ct);
 
-        var appErrors = await db.SystemErrorLogs
-            .OrderByDescending(e => e.LogDateTime)
-            .Take(100)
-            .ToListAsync(ct);
-
-        var result = apps.Select(app =>
+        var result = apps.Select(app => new SyncStatusItemDto
         {
-            var latestError = appErrors.FirstOrDefault(e =>
-                (!string.IsNullOrEmpty(e.Activity) && e.Activity.Contains(app.AppName, StringComparison.OrdinalIgnoreCase)) ||
-                (!string.IsNullOrEmpty(e.Description) && e.Description.Contains(app.AppName, StringComparison.OrdinalIgnoreCase)));
-
-            var isError = latestError != null
-                && (app.LastRunDateTime == null || latestError.LogDateTime >= app.LastRunDateTime);
-
-            return new SyncStatusItemDto
-            {
-                AppName = app.AppName,
-                LastRunTime = app.LastRunDateTime,
-                SuccessStatus = !isError,
-                ErrorText = isError ? (latestError?.Error ?? latestError?.Description ?? "Synchronization error") : null
-            };
+            AppName = app.AppName,
+            LastRunTime = app.LastRunDateTime,
+            SuccessStatus = app.IsSuccess,
+            ErrorText = app.Errors
         }).ToList();
 
         return Ok(result);

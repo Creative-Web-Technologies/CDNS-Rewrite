@@ -34,9 +34,29 @@ public sealed record PaymentSummary(
     decimal TotalTaxPaid,
     decimal InspectionRecoveries);
 
+/// <summary>
+/// Counts for the member's declaration status card, scoped to declarations
+/// the member has claimed or completed on the matching subscription side and
+/// not yet disclaimed. InProgress covers everything not cancelled or completed.
+/// </summary>
+public sealed record DeclarationStatusCounts(int InProgress, int Completed, int Cancelled);
+
+/// <summary>
+/// Counts for the master's declaration status card. Each CusDec is counted once
+/// using the lowest-rank bucket that applies across both sides:
+/// Cancelled (rank 0) &gt; InProgress (rank 1) &gt; NotYetClaimed (rank 2) &gt; Completed (rank 3).
+/// Disclaimed CusDecs are excluded. Only companies covered by a usable subscription contribute.
+/// </summary>
+public sealed record MasterDeclarationStatusCounts(
+    int Cancelled,
+    int InProgress,
+    int NotYetClaimed,
+    int Completed);
+
 public sealed record MemberDashboardSummary(
     SubscriptionCounts Subscriptions,
     CusDecCounts CusDecs,
+    DeclarationStatusCounts DeclarationStatus,
     IReadOnlyList<MonthlyCompletedPoint> MonthlyCompleted,
     IReadOnlyList<WeeklyPoint> Weekly,
     double WeeklyAverage,
@@ -47,6 +67,7 @@ public sealed record MemberDashboardSummary(
 public sealed record CompanyDashboardSummary(
     SubscriptionCounts Subscriptions,
     CusDecCounts CusDecs,
+    MasterDeclarationStatusCounts DeclarationStatus,
     IReadOnlyList<MonthlyCompletedPoint> MonthlyCompleted,
     IReadOnlyList<WeeklyPoint> Weekly,
     double WeeklyAverage,

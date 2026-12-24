@@ -74,6 +74,25 @@ public sealed class CompanyDashboardService : ICompanyDashboardService
                 DashboardSupport.Key(s.Company.TinNumber)!, (SubscriptionType)s.SubscriptionTypeEnum))
             .ToList();
 
+        // Company ids per side, from usable subscriptions only.
+        var declCompanyIds = usableSubs
+            .Where(s => s.SubscriptionTypeEnum == (int)SubscriptionType.Declarant)
+            .Select(s => s.CompanyId)
+            .Distinct()
+            .ToList();
+
+        var consCompanyIds = usableSubs
+            .Where(s => s.SubscriptionTypeEnum == (int)SubscriptionType.Consignee)
+            .Select(s => s.CompanyId)
+            .Distinct()
+            .ToList();
+
+        var declarationStatus = declCompanyIds.Count == 0 && consCompanyIds.Count == 0
+            ? new MasterDeclarationStatusCounts(0, 0, 0, 0)
+            : await MasterDeclarationStatusQuery.Build(_db, declCompanyIds, consCompanyIds)
+                .FirstOrDefaultAsync(ct)
+                ?? new MasterDeclarationStatusCounts(0, 0, 0, 0);
+
         var visible = await DashboardSupport.LoadVisibleCusDecsAsync(_db, scopes, ct);
         var nowColombo = SriLankaTime.ToColombo(now.UtcDateTime);
         var weekly = DashboardCalculator.Weekly(visible, DateOnly.FromDateTime(nowColombo));
@@ -82,6 +101,7 @@ public sealed class CompanyDashboardService : ICompanyDashboardService
             Subscriptions: DashboardCalculator.SubscriptionCounts(
                 requestStatuses, subs, today),
             CusDecs: DashboardCalculator.CountCusDecs(visible),
+            DeclarationStatus: declarationStatus,
             MonthlyCompleted: DashboardCalculator.MonthlyCompleted(visible, nowColombo.Year),
             Weekly: weekly,
             WeeklyAverage: DashboardCalculator.WeeklyAverage(weekly),

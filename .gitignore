@@ -1,3 +1,6 @@
+# .env — never commit secrets
+.env
+
 # ASP.NET local-development configuration
 appsettings.Development.json
 appsettings.*.json
@@ -65,4 +68,5 @@ Thumbs.db
 
 ## ── Uploaded files (profile images, etc.) — server storage, never committed ──
 backend/src/Cdns.Api/uploads/
+
 .env
