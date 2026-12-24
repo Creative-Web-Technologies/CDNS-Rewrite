@@ -44,7 +44,7 @@ public class TypedUserNameTests
                 ActivityTestDoubles.RealLogger(Db, clock: Clock));
         }
 
-        public string Code => Db.MemberUsers.Single().ActivationCode.ToString();
+        public string Code => Mail.Code;
         public string WrongCode => Code == "111111" ? "222222" : "111111";
     }
 

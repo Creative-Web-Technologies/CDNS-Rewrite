@@ -52,10 +52,10 @@ Branch: `feature/QA-Testing` · Commit: `4792955f96869d055a762e0fca204c08071e4d4
 **Callers:** `AuthEndpoints.cs:124` (send), `:132` (verify — dead from frontend), `:146` (reset)
 
 **Business rules:**
-- OTP: `RandomNumberGenerator.GetInt32(100_000, 1_000_000)` → 6-digit, stored as `ActivationCode` on `MemberUser`; `IsActiveOtp = true`.
+- OTP: 6 digits, held only in memory: valid for 10 minutes, 5 wrong tries, single use (`OtpChallengeStore`). `ActivationCode` is set to 0 (empty); `IsActiveOtp = true`.
 - `VerifyOtpAsync`: validates format, clears `IsWrongAttempt` (unlocks account) and the attempt counter in one save, then logs `AccountUnlocked`.
-- `ResetPasswordAsync`: validates OTP inline (no separate verify call needed); if valid, loads and deletes ALL existing sessions, hashes new password, clears `IsActiveOtp`, clears `IsWrongAttempt` and the attempt counter, all in one save, then logs `PasswordReset`.
-- `IEmailService` stub means OTP is only logged, not delivered. See SVC-4.
+- `ResetPasswordAsync`: validates OTP inline (no separate verify call needed); if valid, loads and deletes ALL existing sessions, hashes new password, sets `IsActiveOtp = false`, clears `IsWrongAttempt` and the attempt counter, all in one save, then logs `PasswordReset`.
+- The code is emailed by `MailService`. In Development it is also printed to the terminal. See SVC-4 (resolved).
 
 ---
 
@@ -88,9 +88,9 @@ Static helper for OTP and send-limit cache keys. The former `WrongAttempts(userN
 
 **Business rules:**
 - TIN verification calls PostgreSQL function `check_tin_signup_status({tin})` via raw SQL (`SqlQueryRaw`). Return codes: 1 = ok; 2–6 = various error states. Function defined in `Persistence/Sql/Functions/check_tin_signup_status.sql`.
-- Register: normalises all fields; validates via `ProfileValidator.ValidateSignup`; re-runs TIN gate (same logic, can't drift); checks master username clash; checks duplicate email in `MemberUsers` and `Members`; soft-deletes stale `TemporaryMember` rows for the same email; creates new `TemporaryMember` with OTP.
-- OTP verify: looks up `TemporaryMember` by `GlobalIdentity && !IsDeleted`; on match sets `OneTimePassword = 0` as a "verified" sentinel.
-- Set password: finds `TemporaryMember` with `OneTimePassword == 0` (OTP already cleared); validates password policy; creates `Member` and `MemberUser`; hard-deletes `TemporaryMember`.
+- Register: normalises all fields; validates via `ProfileValidator.ValidateSignup`; re-runs TIN gate (same logic, can't drift); checks master username clash; checks duplicate email in `MemberUsers` and `Members`; soft-deletes stale `TemporaryMember` rows for the same email; creates new `TemporaryMember` (the OTP is not saved on it).
+- OTP verify: looks up `TemporaryMember` by `GlobalIdentity && !IsDeleted`, checks the code in memory, and grants a 15-minute, single-use ticket. No database write.
+- Set password: refused without that ticket; validates password policy; creates `Member` and `MemberUser`; hard-deletes `TemporaryMember`.
 - Uses `DateTimeOffset.UtcNow` and `DateTime.UtcNow` directly (not clock abstraction). See SVC-9.
 
 **Queries:** Multiple sequential queries per step; no AsNoTracking on stale-row load (tracked unnecessarily).
@@ -468,9 +468,9 @@ Same calculation formulas as MemberDashboard with these scope differences:
 
 ---
 
-### A32. LoggingEmailService (`Notifications/LoggingEmailService.cs`, 18 lines)
+### A32. MailService (`Email/MailService.cs`)
 
-Stub. Logs OTP via `ILogger.LogInformation`. No email sent. See SVC-4.
+Sends email over SMTP. It replaced the `LoggingEmailService` stub on 11 Dec 2026. In Development it prints the code of a code email before sending, and counts that email as sent even if SMTP is off or fails. Elsewhere the code is never logged and a failed email is a failure.
 
 ---
 
@@ -870,7 +870,6 @@ The UI pages for status timeline, containers, items, taxes, inspections, and pay
 | Component | State | File:line |
 |-----------|-------|-----------|
 | `IEregService` (production) | `EregService` when `Ereg:ApiUrl` and `Ereg:Secret` are set, otherwise `ClosedEregService` (unavailable). | `EregSetup.cs` |
-| `IEmailService` | `LoggingEmailService` — OTP logged only, not sent. No SMTP/SendGrid integration. | `LoggingEmailService.cs` |
 | `MasterActivationService.SetupDefaultSubscription` | Explicit stub — logs warning, does nothing. | `MasterActivationService.cs:123-133` |
 | All child-table syncs (status, items, containers, taxes, inspections, payments) | No code exists for any of these. | — |
 | `OfficeCode` table population | No sync or seed populates this. Referenced by FK on `CusDecReadyToProcessSetting`. | — |
@@ -922,11 +921,13 @@ After a master activates their account, no subscription is created. The master m
 
 ---
 
-### SVC-4 — High — Email delivery is a stub; all OTPs are only logged — CONFIRMED
+### SVC-4 — High — Email delivery is a stub; all OTPs are only logged — CONFIRMED — RESOLVED 11 Dec 2026
 
 **File:** `LoggingEmailService.cs:14-18`
 
 `IEmailService.SendOtpAsync` logs the OTP via `ILogger.LogInformation`. No SMTP or email API is wired. Password-reset, signup OTPs, and future notification emails are silently dropped in all environments. CONFIRMED.
+
+**Resolved 11 Dec 2026:** `MailService` sends signup and password-reset codes over SMTP (`Smtp:*` settings).
 
 ---
 

@@ -60,21 +60,20 @@ public sealed class MailService(
         var settings = options.Value;
         var recipient = EmailMask.MaskRecipients(message);
 
+        // Development only: test addresses are not real, so the code is printed before the send,
+        // whether SMTP is on, off or failing. An email that is not delivered then still counts as
+        // sent, or signup would cancel the code just printed. Never true outside Development.
+        var codePrinted = environment.IsDevelopment() && !string.IsNullOrEmpty(message.OneTimeCode);
+        if (codePrinted)
+            logger.LogInformation("Development only: the {EmailType} code for {Recipient} is {OneTimeCode}",
+                message.Type, recipient, message.OneTimeCode);
+
         if (!settings.Enabled)
         {
-            if (environment.IsDevelopment())
-            {
-                // Development only: the note (e.g. the OTP) lets a flow finish without a mail server.
-                logger.LogInformation(
-                    "Email {EmailType} to {Recipient}: email not sent, SMTP disabled. {DevelopmentNote}",
-                    message.Type, recipient, message.DevelopmentLogNote ?? string.Empty);
-                return true;
-            }
-
             logger.LogWarning(
                 "Email {EmailType} to {Recipient}: email not sent, SMTP disabled (Smtp:Enabled is false)",
                 message.Type, recipient);
-            return false;
+            return codePrinted;
         }
 
         try
@@ -95,7 +94,7 @@ public sealed class MailService(
             logger.LogWarning(
                 "Email {EmailType} to {Recipient}: not sent, {ExceptionType}, SMTP status {SmtpStatus}",
                 message.Type, recipient, ex.GetType().Name, status?.ToString() ?? "none");
-            return false;
+            return codePrinted;
         }
     }
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { Eye, EyeOff } from 'lucide-react';
 import AuthShell, { AuthLogoRow } from '../AuthShell';
@@ -55,8 +55,9 @@ function validateProfileField(name, value) {
 }
 
 export default function MasterActivationPage() {
-  const [params] = useSearchParams();
-  const activationToken = params.get('token') ?? '';
+  // Set by the login page. The browser keeps page state across a refresh.
+  const { state } = useLocation();
+  const activationToken = state?.activationToken ?? '';
   const navigate = useNavigate();
   const { refreshUser } = useAuth();
 
@@ -74,12 +75,15 @@ export default function MasterActivationPage() {
   const [confirmPw, setConfirmPw] = useState('');
   const [showConfirmPw, setShowConfirmPw] = useState(false);
 
-  // No bot check on these steps: login had one, and the activation ticket in the URL is
+  // No bot check on these steps: login had one, and the activation ticket is
   // random, single use and valid for 15 minutes. When it expires, go back to sign in.
   function backToSignIn() {
     navigate('/login', {
       replace: true,
-      state: { notice: 'Your activation session expired. Sign in again to continue activating your account.' },
+      state: {
+        noticeTitle: 'Activation session expired',
+        notice: 'Your activation session expired. Sign in again to continue activating your account.',
+      },
     });
   }
 
@@ -102,14 +106,14 @@ export default function MasterActivationPage() {
 
   if (!activationToken) {
     return (
-      <AuthShell leftTop={leftTop}>
-        <Rise delay={0}>
-          <div className="auth-heading-block">
-            <h2>Invalid Activation Link</h2>
-            <p>No activation token found. Please log in again to restart the activation flow.</p>
-          </div>
-        </Rise>
-      </AuthShell>
+      <Navigate
+        to="/login"
+        replace
+        state={{
+          noticeTitle: 'Sign in to activate your account',
+          notice: 'Activation starts when you sign in. Enter your username and password to continue.',
+        }}
+      />
     );
   }
 
@@ -185,7 +189,7 @@ export default function MasterActivationPage() {
           ? 'Password does not meet the requirements. Please choose a stronger password.'
           : !err.status || err.status >= 500
           ? 'Something went wrong. Check your connection and try again.'
-          : 'Could not set password. The activation link may have expired.',
+          : 'Could not set password. Please try again.',
       );
     } finally {
       setLoading(false);

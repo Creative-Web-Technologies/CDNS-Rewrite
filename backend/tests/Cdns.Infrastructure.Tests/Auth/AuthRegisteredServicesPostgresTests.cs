@@ -62,7 +62,8 @@ public class AuthRegisteredServicesPostgresTests
 
         Assert.IsType<SendOtpResult.Sent>(await ResetAsync(app, s => s.SendOtpAsync(typed)));
         Assert.Equal(Stored, Assert.Single(Assert.Single(mail.Sent).To));
-        var code = (await db.MemberUsers.Select(u => u.ActivationCode).SingleAsync()).ToString();
+        var code = mail.Code;
+        Assert.Equal(0, await db.MemberUsers.Select(u => u.ActivationCode).SingleAsync()); // never saved
 
         Assert.IsType<VerifyOtpResult.Valid>(await ResetAsync(app, s => s.VerifyOtpAsync(typed, code)));
         Assert.False(await db.MemberUsers.Select(u => u.IsWrongAttempt).SingleAsync());

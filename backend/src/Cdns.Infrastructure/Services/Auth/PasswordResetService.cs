@@ -56,9 +56,10 @@ public class PasswordResetService : IPasswordResetService
         if (memberUser is null)
             return new SendOtpResult.UserNotFound();
 
-        // The live code (expiry, attempts, single use) is held only in the cache.
+        // The code (expiry, attempts, single use) is held only in the cache and never saved.
+        // activation_code is a required column, so 0 (never a real code) means empty.
         var otp = _otp.Issue(AuthCacheKeys.ResetOtp(userName));
-        memberUser.ActivationCode = otp;
+        memberUser.ActivationCode = 0;
         memberUser.IsActiveOtp = true;
         memberUser.LastOtpGeneratedDateTime = DateTimeOffset.UtcNow;
         await _db.SaveChangesAsync(ct);

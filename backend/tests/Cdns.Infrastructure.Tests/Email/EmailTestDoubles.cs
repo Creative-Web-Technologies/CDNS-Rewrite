@@ -33,6 +33,7 @@ internal sealed class FakeSmtpTransport : ISmtpTransport
     public SmtpSendSettings? Settings { get; private set; }
     public Exception? Throw { get; set; }
     public bool HangUntilCancelled { get; set; }
+    public Action? OnSend { get; set; }
 
     // Snapshot of the message (it is disposed after the send).
     public string? From { get; private set; }
@@ -48,6 +49,7 @@ internal sealed class FakeSmtpTransport : ISmtpTransport
     public async Task SendAsync(SmtpSendSettings settings, MailMessage message, CancellationToken ct)
     {
         Calls++;
+        OnSend?.Invoke();
         Settings = settings;
         From = message.From?.Address;
         FromDisplayName = message.From?.DisplayName;
@@ -71,11 +73,20 @@ internal sealed class FakeMailService(bool result) : IMailService
 {
     public List<EmailMessage> Sent { get; } = new();
 
+    /// <summary>The code in the last email, as its reader sees it. The database never holds it.</summary>
+    public string Code => EmailCode.In(Sent[^1].TextBody!);
+
     public Task<bool> SendEmailAsync(EmailMessage message, CancellationToken ct = default)
     {
         Sent.Add(message);
         return Task.FromResult(result);
     }
+}
+
+internal static class EmailCode
+{
+    public static string In(string textBody) =>
+        System.Text.RegularExpressions.Regex.Match(textBody, @"Code: (\d{6})\b").Groups[1].Value;
 }
 
 internal sealed class TestEnvironment(string name) : IHostEnvironment

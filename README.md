@@ -199,6 +199,19 @@ have not activated their account yet are told to try again later. Everyone else 
 Development never calls the real eReg. It uses a fake that accepts one password for every Master:
 set `Ereg:FakeValidPassword` in your `appsettings.Development.json`. There is no default.
 
+**One-time codes in Development**
+
+Signup, resend and password reset email a 6-digit code. In Development the API also prints it to its
+terminal before sending, so test addresses work whether SMTP is on, off or failing. Look for:
+
+```
+Development only: the SignupOtp code for j***@example.com is <code>
+```
+
+Master activation has no code: sign in with your `Ereg:FakeValidPassword`. Outside Development a code
+is never printed, and an email that cannot be sent is reported as a failure. Codes are kept in memory
+only, never in the database, so restarting the API cancels them.
+
 **Profile image storage: `Cdns:Storage:ProfileImagesPath`**
 
 Profile photos are stored on a server folder (never under a web root). A non-secret

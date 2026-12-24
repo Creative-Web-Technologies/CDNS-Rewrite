@@ -2,7 +2,7 @@ using System.Net;
 
 namespace Cdns.Application.Email;
 
-/// <summary>Emails sent by the sign-in flows. Bodies carry the code; they are never logged by the SMTP sender.</summary>
+/// <summary>Emails sent by the sign-in flows. Bodies carry the code and are never logged.</summary>
 public static class AuthEmailTemplates
 {
     public const string SignupOtpType = "SignupOtp";
@@ -54,7 +54,7 @@ public static class AuthEmailTemplates
             Subject = subject,
             HtmlBody = html,
             TextBody = text,
-            DevelopmentLogNote = $"OTP {code}"
+            OneTimeCode = code
         };
     }
 }

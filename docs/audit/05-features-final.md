@@ -53,10 +53,10 @@ code or comments in the codebase assert them. No legacy behaviour is claimed bey
 | Feature | UI | API | Service | Data | Status | Notes |
 |---------|-----|-----|---------|------|--------|-------|
 | Login | `LoginPage.jsx:124` | `POST /api/auth/login` | `LoginService.cs` | `MemberLoginSession`, `MemberUserLoginDetail` | **Working in code** | PBKDF2-SHA1 hashing; 8-h session cookie |
-| Signup (4-step) | `SignupPage.jsx` | `POST /api/signup/*` (4 endpoints) | `SignupService.cs` | `TemporaryMember`, `Member`, `MemberUser` | **Working in code** | Email OTP not delivered — see SVC-4 |
-| Email OTP delivery | `SignupPage.jsx:360`, `LoginPage.jsx:167` | Calls `IEmailService.SendOtpAsync` | `LoggingEmailService.cs` | Logs only | **Partial** | OTP generated and stored; never emailed — `LoggingEmailService` is a stub with no SMTP |
-| Password setup (signup) | `SignupPage.jsx:411` | `POST /api/signup/set-password` | `SignupService.SetPasswordAsync` | `Member`, `MemberUser` | **Working in code** | Gates on `OneTimePassword == 0` sentinel |
-| Forgot/reset password | `LoginPage.jsx:167,207` | `POST /api/auth/password-reset/forgot-password`, `reset-password` | `PasswordResetService.cs` | `MemberUser` | **Partial** | OTP not emailed; no time-based expiry (API-1); no brute-force protection (API-2) |
+| Signup (4-step) | `SignupPage.jsx` | `POST /api/signup/*` (4 endpoints) | `SignupService.cs` | `TemporaryMember`, `Member`, `MemberUser` | **Working in code** | Codes are held in memory only and sent by `MailService` (SVC-4 resolved) |
+| Email OTP delivery | `SignupPage.jsx`, `LoginPage.jsx` | `IMailService.SendEmailAsync` | `MailService.cs` | Memory only | **Working in code** | Needs `Smtp:*` settings outside Development. In Development the code is also printed to the terminal |
+| Password setup (signup) | `SignupPage.jsx:411` | `POST /api/signup/set-password` | `SignupService.SetPasswordAsync` | `Member`, `MemberUser` | **Working in code** | Needs the 15-minute ticket granted when the code is verified |
+| Forgot/reset password | `LoginPage.jsx:167,207` | `POST /api/auth/password-reset/forgot-password`, `reset-password` | `PasswordResetService.cs` | `MemberUser` | **Working in code** | Code valid for 10 minutes and 5 tries, never saved (API-1 and API-2 resolved) |
 | Lockout | `LoginService.cs:80` | Returns `{code:"AccountLocked"}` 401 | `LoginLockoutStore.cs` | `MemberUser.IsWrongAttempt` | **Working in code** | Attempt counter and flag on `member_users` (survive restart, shared by instances); 5 attempts per 20 min window, reserved before the password check |
 | Master activation | `MasterActivationPage.jsx` | `POST /api/auth/master-activation/profile`, `/password` | `MasterActivationService.cs` | `Member`, `MemberUser`, `MemberLoginSession` | **Partial** | Real eReg check added 24 Dec 2026 (QA-2 resolved); needs `Ereg:ApiUrl` and `Ereg:Secret` in production, and has not been tried against the real eReg yet |
 | Logout and session expiry | `AuthContext.jsx:33` | `POST /api/auth/logout` | `AuthEndpoints.cs:63` | `MemberLoginSession` | **Working in code** | 8-h server expiry; explicit delete on logout |
@@ -167,7 +167,7 @@ Each tile is listed separately.
 |---------|-----|-----|---------|--------|-------|
 | In-app notifications list | `NotificationsPage.jsx` | `GET /api/{portal}/notifications` | `NotificationService.cs:22-45` | **Working in code** | Paginated; grouped by Colombo day; mark-all-read |
 | Unread count badge | `PortalLayout.jsx:95` | `GET /api/{portal}/notifications/unread-count` | `DashboardSupport.UnreadNotificationCountAsync` | **Working in code** | Polled on each navigation |
-| Email notifications | Not present | `IEmailService.SendOtpAsync` (OTP only) | `LoggingEmailService` (stub) | **Stub** | No email notification for subscription events, approvals, or rejections. Notifications are created in the DB but only surfaced in-app |
+| Email notifications | Not present | `IMailService.SendEmailAsync` (OTP only) | `MailService` | **Stub** | No email notification for subscription events, approvals, or rejections. Notifications are created in the DB but only surfaced in-app |
 | Live push (SSE/WebSocket) | Not present | Not present | Not present | **Missing** | No server-sent events, WebSocket, or push mechanism exists anywhere in the repo |
 
 ---
@@ -223,7 +223,7 @@ Each tile is listed separately.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| OTP delivery (signup, password reset) | **Stub** | `LoggingEmailService` logs to stdout only. No SMTP, no SendGrid. Registered in all environments with no guard |
+| OTP delivery (signup, password reset) | **Working in code** | `MailService` over SMTP. In Development the code is also printed to the terminal; elsewhere it is never logged |
 | Subscription event notifications by email | **Missing** | No email is sent on request creation, approval, rejection, deactivation |
 
 ---
@@ -487,7 +487,7 @@ The table below is de-duplicated across all six audit parts. Where the same unde
 
 | ID | Sev | Conf | Area | Problem | File:line | Suggested fix | Effort |
 |----|-----|------|------|---------|-----------|---------------|--------|
-| SVC-4 / QA-1 | H | CON | Email | `LoggingEmailService` is a stub; OTPs are only logged, never emailed — signup and password-reset both broken in any shared environment | `LoggingEmailService.cs:14` | Implement SMTP or SendGrid `IEmailService`; remove OTP from log message | M |
+| SVC-4 / QA-1 | H | CON | Email | **RESOLVED 11 Dec 2026.** `LoggingEmailService` is a stub; OTPs are only logged, never emailed — signup and password-reset both broken in any shared environment | `LoggingEmailService.cs:14` | Implement SMTP or SendGrid `IEmailService`; remove OTP from log message | M |
 | SVC-6 / QA-2 | H | CON | eReg | **RESOLVED 24 Dec 2026.** `ClosedEregService` always returns `false`; Master Activation permanently blocked in production | `FakeEregService.cs:23-36` | Implement real `IEregService` HTTP client, OR document that fake flag (`Ereg:UseFake`) must be set for QA and ensure `Ereg:FakeValidPassword` is set to a non-public value | M |
 | API-3 | H | CON | CusDec | AcknowledgementOnly plan holders can call disclaim / complete / reopen via API, bypassing UI restriction | `CusDecService.cs:258-260`, `293`, `327` | Add `IsAcknowledgementOnly` check to `DisclaimAsync`, `CompleteAsync`, `ReopenAsync`, matching the check already in `ContainerService.ResolveGatedAsync` | S |
 | FT-6 | H | CON | CusDec | Complete API does not server-check for ASYCUDA exit status; any in-progress CusDec can be completed | `CusDecService.cs:289-317` | Add server-side check: if `LoadExitedIdsAsync` does not include this CusDec, return `NotExited` error | S |
@@ -497,15 +497,15 @@ The table below is de-duplicated across all six audit parts. Where the same unde
 | FT-5 / SVC-1 | H | SUS | CusDec | `LoadExitedIdsAsync` compares raw ASYCUDA `status` column against CDNS-mapped label constants; if the mapping is not identity, the IsExited badge, tracking `isExited`, and Complete button will never fire | `CusDecService.cs:730-758`, `DashboardCalculator.cs:17-20` | Confirm mapping in DB. If codes differ: resolve raw status through `AsycudaStatusResolver.ToCdns()` before comparing, same as the dashboard path | S |
 | FT-1 | M | CON | Dashboard | Disclaimed CusDecs included in dashboard Total/Processing counts | `DashboardSupport.cs:46-60` | Decide intent: if disclaimed CusDecs should be excluded, add `DeclarantDisclaimedById == null && ConsigneeDisclaimedById == null` filter (or scope to claim side) | S |
 | QA-3 | M | CON | Reliability | No global exception handler; unhandled exceptions (DB timeout, Oracle error) return empty 500 responses with no structured body | `Program.cs` (absence) | Add `app.UseExceptionHandler(...)` and `builder.Services.AddProblemDetails()` | S |
-| API-2 | H | CON | Security | No brute-force protection on OTP verification endpoints; 900,000-value space enumerable without lockout | `PasswordResetService.cs:66-80`, `SignupService.cs:172-204` | Add attempt counter with lockout to `VerifyOtpAsync` and `ResetPasswordAsync`; add server-side rate limiting | M |
-| API-1 | H | CON | Security | OTP has no time-based expiry; a password-reset or signup OTP remains valid indefinitely | `PasswordResetService.cs:57-63`, `SignupService.cs:172` | Check `LastOtpGeneratedDateTime` / `CreatedDateTime` on verification; reject if older than N minutes (e.g., 15) | S |
+| API-2 | H | CON | Security | **RESOLVED 11 Dec 2026.** No brute-force protection on OTP verification endpoints; 900,000-value space enumerable without lockout | `PasswordResetService.cs:66-80`, `SignupService.cs:172-204` | Add attempt counter with lockout to `VerifyOtpAsync` and `ResetPasswordAsync`; add server-side rate limiting | M |
+| API-1 | H | CON | Security | **RESOLVED 11 Dec 2026.** OTP has no time-based expiry; a password-reset or signup OTP remains valid indefinitely | `PasswordResetService.cs:57-63`, `SignupService.cs:172` | Check `LastOtpGeneratedDateTime` / `CreatedDateTime` on verification; reject if older than N minutes (e.g., 15) | S |
 
 #### Must Fix Before Production
 
 | ID | Sev | Conf | Area | Problem | File:line | Suggested fix | Effort |
 |----|-----|------|------|---------|-----------|---------------|--------|
 | API-4 / QA-4 | H | CON | Security | **RESOLVED 24 Dec 2026.** `Ereg:UseFake=true` can be set in production, activating fake eReg with default password `"[removed]"` from public source | `DependencyInjection.cs:53-55`, `FakeEregService.cs:14` | Add explicit guard: refuse `UseFake` in Production environment | S |
-| API-5 | H | CON | Security | OTP value logged in plaintext at `LogLevel.Information`; anyone with log access can read all issued OTPs | `LoggingEmailService.cs:14` | Remove OTP from the log message; log only `"OTP issued → {Email}"` without the value | S |
+| API-5 | H | CON | Security | **RESOLVED 24 Dec 2026.** OTP value logged in plaintext at `LogLevel.Information`; anyone with log access can read all issued OTPs | `LoggingEmailService.cs:14` | Remove OTP from the log message; log only `"OTP issued → {Email}"` without the value | S |
 | SVC-2 | H | CON | Performance | Dashboard loads full status history for ALL visible CusDecs per request with no limit; a company with thousands of declarations will cause severe latency | `DashboardSupport.cs:51-70` | Replace inline correlated subquery with a bounded join (e.g., last N status rows per CusDec, using ROW_NUMBER or LATERAL with `LIMIT`) | M |
 | SVC-3 | H | CON | Functionality | `SetupDefaultSubscription` is an explicit stub; master gets no subscription on activation | `MasterActivationService.cs:123-133` | Implement default subscription creation on activation or document the manual step | M |
 | FT-9 / B.10 | M | CON | Subscriptions | No scheduled expiry job; `StatusEnum` never flips to `Expired`; no expiry notification sent to members | Absence in `Cdns.Worker` | Add a Worker task that marks `StatusEnum = Expired` and sends a notification for subscriptions past `ExpiryDate` | M |

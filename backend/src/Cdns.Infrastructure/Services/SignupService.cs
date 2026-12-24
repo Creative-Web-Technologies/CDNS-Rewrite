@@ -197,7 +197,8 @@ public class SignupService : ISignupService
 
         // 5. Create TemporaryMember
         string newGlobalIdentity = Guid.NewGuid().ToString();
-        // The live code (10 min, 5 attempts, single use) is held in the cache, keyed by the session.
+        // The code (10 min, 5 attempts, single use) is held only in the cache, keyed by the session.
+        // It is never saved: one_time_password stays empty.
         int otp = _otp.Issue(AuthCacheKeys.SignupOtp(newGlobalIdentity));
 
         var tempMember = new TemporaryMember
@@ -208,7 +209,6 @@ public class SignupService : ISignupService
             Mobile = mobile,
             Nic = nic,
             Designation = designation,
-            OneTimePassword = otp,
             CreatedDateTime = DateTime.UtcNow,
             GlobalIdentity = newGlobalIdentity
         };
@@ -229,7 +229,8 @@ public class SignupService : ISignupService
             };
         }
 
-        _logger.LogInformation("Signup OTP sent for session {GlobalIdentity}", newGlobalIdentity);
+        // The session token (GlobalIdentity) lets its holder finish the signup, so it is never logged.
+        _logger.LogInformation("Signup OTP sent for signup row {TemporaryMemberId}", tempMember.TemporaryMemberId);
 
         return new RegisterResponse
         {
@@ -260,8 +261,8 @@ public class SignupService : ISignupService
             catch (Exception ex)
             {
                 // The row stays, but its code is revoked so it cannot be used.
-                _logger.LogError("Could not remove unsent signup row {GlobalIdentity} ({ExceptionType})",
-                    created.GlobalIdentity, ex.GetType().Name);
+                _logger.LogError("Could not remove unsent signup row {TemporaryMemberId} ({ExceptionType})",
+                    created.TemporaryMemberId, ex.GetType().Name);
             }
         }
     }
@@ -281,24 +282,23 @@ public class SignupService : ISignupService
 
         if (tempMember == null)
         {
-            _logger.LogWarning("VerifyOtp: no active TemporaryMember for token {GlobalIdentity}", globalId);
+            _logger.LogWarning("VerifyOtp: no active signup row for the given token");
             return new SignupVerifyOtpResult.InvalidToken();
         }
 
         // Expiry, the 5-attempt limit and single use are enforced by the store.
         if (_otp.Check(AuthCacheKeys.SignupOtp(globalId), request.Otp, consume: true) != OtpCheckResult.Valid)
         {
-            _logger.LogWarning("VerifyOtp: OTP invalid, expired or exhausted for token {GlobalIdentity}", globalId);
+            _logger.LogWarning("VerifyOtp: OTP invalid, expired or exhausted for signup row {TemporaryMemberId}",
+                tempMember.TemporaryMemberId);
             return new SignupVerifyOtpResult.InvalidToken();
         }
 
-        tempMember.OneTimePassword = 0;
-        await _dbContext.SaveChangesAsync();
-
-        // A fresh 15 minutes for set-password, counted from now rather than from the code's issue time.
+        // The only proof that the code was verified: set-password needs this ticket. A fresh 15 minutes,
+        // counted from now rather than from the code's issue time.
         _tickets.Grant(AuthTicketStore.SignupVerified, globalId, tempMember.Email ?? string.Empty, VerifiedLifetime);
 
-        _logger.LogInformation("OTP verified for signup session {GlobalIdentity}", globalId);
+        _logger.LogInformation("OTP verified for signup row {TemporaryMemberId}", tempMember.TemporaryMemberId);
         return new SignupVerifyOtpResult.Success();
     }
 
@@ -315,10 +315,11 @@ public class SignupService : ISignupService
         if (!PasswordPolicy.IsValid(request.Password))
             return new SignupSetPasswordResult.WeakPassword();
 
-        // Single-use claim: of several parallel calls only one gets past here.
+        // Refused without a verified, unexpired ticket. Claiming it is single use: of several
+        // parallel calls only one gets past here.
         if (!_tickets.TryClaim(AuthTicketStore.SignupVerified, globalId, out _))
         {
-            _logger.LogWarning("SetPassword: no verified, unclaimed session for token {GlobalIdentity}", globalId);
+            _logger.LogWarning("SetPassword: no verified, unclaimed session for the given token");
             return new SignupSetPasswordResult.InvalidToken();
         }
 
@@ -329,9 +330,9 @@ public class SignupService : ISignupService
             var tempMember = await _dbContext.TemporaryMembers
                 .FirstOrDefaultAsync(x => x.GlobalIdentity == globalId && !x.IsDeleted);
 
-            if (tempMember == null || tempMember.OneTimePassword != 0)
+            if (tempMember == null)
             {
-                _logger.LogWarning("SetPassword: temp member not found or OTP not verified for token {GlobalIdentity}", globalId);
+                _logger.LogWarning("SetPassword: the verified session has no active signup row");
                 _tickets.Complete(AuthTicketStore.SignupVerified, globalId);
                 return new SignupSetPasswordResult.InvalidToken();
             }

@@ -105,9 +105,9 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **OTP generation:** `RandomNumberGenerator.GetInt32(100_000, 1_000_000)` — cryptographically random, range [100000, 999999]. CONFIRMED.
 
-**OTP delivery:** Writes OTP to `MemberUser.ActivationCode`, `IsActiveOtp = true`, `LastOtpGeneratedDateTime`. Sends via `IEmailService.SendOtpAsync`. Current implementation is `LoggingEmailService` (stub), which logs the OTP in plaintext — see **API-5**.
+**OTP delivery:** Emailed by `MailService`. The code is held only in memory, as a salted hash; `ActivationCode` is set to 0 (empty). `IsActiveOtp` and `LastOtpGeneratedDateTime` are still written, and neither decides whether a code is valid. Updated 24 Dec 2026.
 
-**OTP expiry:** No time-based expiry check. OTP stays valid until used or overwritten by a new `forgot-password` call — see **API-1**.
+**OTP expiry:** 10 minutes. See **API-1** (resolved).
 
 ---
 
@@ -135,7 +135,7 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **Session invalidation:** Removes all `MemberLoginSession` rows for the user before saving the new password (`PasswordResetService.cs:84-87`). CONFIRMED.
 
-**OTP consumption:** Sets `IsActiveOtp = false`, `ActivationCode = 0` after successful reset. CONFIRMED.
+**OTP consumption:** A correct code is removed from memory when it is used. `IsActiveOtp` is set to false.
 
 **Error collapsing:** Both `InvalidOtp` and `UserNotFound` return `400 {code:"InvalidOtp"}` — prevents username enumeration. CONFIRMED.
 
@@ -181,9 +181,9 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **OTP generation:** `RandomNumberGenerator.GetInt32(100_000, 1_000_000)`. CONFIRMED.
 
-**OTP delivery:** Via `IEmailService` (logging stub — OTP in logs). See **API-5**.
+**OTP delivery:** Emailed by `MailService`. The code is held only in memory; `OneTimePassword` stays empty. See **API-5** (resolved).
 
-**OTP expiry:** No time-based expiry on `TemporaryMember` row — see **API-1**.
+**OTP expiry:** 10 minutes. See **API-1** (resolved).
 
 **Duplicate handling:** Soft-deletes stale `TemporaryMember` rows for the same email before creating a new one, so only one live signup session per email. CONFIRMED.
 
@@ -191,7 +191,7 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 #### `POST /api/signup/verify-otp`
 
-**Purpose:** Verifies the signup OTP. Sets `OneTimePassword = 0` to mark session as verified.
+**Purpose:** Verifies the signup OTP and grants a 15-minute, single-use ticket (`AuthTicketStore.SignupVerified`), held in memory. Nothing is written to the database.
 
 **Authorization:** Anonymous.
 
@@ -207,7 +207,7 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **Authorization:** Anonymous.
 
-**OTP verification gate:** `tempMember.OneTimePassword != 0` check prevents skipping the OTP step (since the generator never produces 0). CONFIRMED.
+**OTP verification gate:** Refused without the verified, unexpired ticket. `OneTimePassword` is no longer read. Updated 24 Dec 2026.
 
 **Password policy:** `PasswordPolicy.IsValid` enforced.
 
@@ -720,14 +720,13 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **Password reset OTP:**
 - Generated with `RandomNumberGenerator.GetInt32(100_000, 1_000_000)` — cryptographically random. CONFIRMED.
-- **No time-based expiry.** `LastOtpGeneratedDateTime` is stored but never checked. See **API-1**.
-- **No attempt counter.** See **API-2**.
-- OTP consumed on `ResetPasswordAsync` (IsActiveOtp → false). Re-use prevented. CONFIRMED.
-- Multiple calls to `forgot-password` overwrite the OTP without expiring it immediately. Each new OTP invalidates the previous one (single `ActivationCode` column).
+- Held only in memory: valid for 10 minutes, 5 wrong tries, single use (`OtpChallengeStore`). `ActivationCode` stays empty. Updated 24 Dec 2026; see **API-1** and **API-2** (resolved).
+- OTP consumed on `ResetPasswordAsync`. Re-use prevented. CONFIRMED.
+- Each new code replaces the previous one.
 
 **Signup OTP:**
 - Same generation mechanism. CONFIRMED.
-- **No time-based expiry** on `TemporaryMember.CreatedDateTime`. See **API-1**.
+- Same limits, also held only in memory. `OneTimePassword` stays empty. See **API-1** (resolved).
 - Zeroed on `VerifyOtpAsync` success (marker technique). Cannot skip OTP step. CONFIRMED.
 - **No attempt counter.** See **API-2**.
 
@@ -846,11 +845,9 @@ Uses EF Core's parameterized `{0}` syntax — equivalent to a named parameter. N
 
 ### C.16 — Sensitive Data in Logs
 
-**OTP logged in plaintext:** `LoggingEmailService.cs:14`:
-```csharp
-_logger.LogInformation("[EMAIL STUB] OTP {Otp} → {Email}", otp, toEmail);
-```
-Both the OTP value and the target email address are written to application logs. Because the email service is a stub (no real SMTP/SendGrid implementation), this is currently the **only way OTPs reach users** — via log inspection. If logs are retained, the OTP window is effectively permanent. See **API-5**.
+**One-time codes:** Printed to the terminal in Development only, by `MailService`. Never logged elsewhere, and never saved to the database. See **API-5** (resolved).
+
+**Tokens:** Signup tokens, activation tickets and session ids are never logged; signup lines name the `temporary_members` row number instead. The activation ticket travels in page state, not in the address, so web server logs do not get it. Updated 24 Dec 2026.
 
 **Other sensitive fields:** Password hash/salt are never logged. Subscription HMAC key/secret logged at `SubscriptionAccessService.cs:107-108` (failure logs include `MemberSubscriptionId`, `CallerMemberId`, and access `Code` only — no key or secret). CONFIRMED.
 
@@ -862,7 +859,7 @@ Both the OTP value and the target email address are written to application logs.
 
 ## D. Findings
 
-### API-1 — High — OTP has no time-based expiry — CONFIRMED
+### API-1 — High — OTP has no time-based expiry — CONFIRMED — RESOLVED 11 Dec 2026
 
 **Files:** `PasswordResetService.cs:27-46`, `SignupService.cs:143-203`
 
@@ -879,9 +876,11 @@ if (memberUser is null || !memberUser.IsActiveOtp || memberUser.ActivationCode !
 
 **Recommendation:** Reject OTPs generated more than N minutes ago (e.g., 15 minutes). Check `LastOtpGeneratedDateTime` in both `VerifyOtpAsync` and `ResetPasswordAsync`.
 
+**Resolved 11 Dec 2026:** codes moved to `OtpChallengeStore`: valid for 10 minutes, 5 wrong tries, single use. On 24 Dec 2026 the database copy was removed too.
+
 ---
 
-### API-2 — High — No brute-force protection on OTP verification — CONFIRMED
+### API-2 — High — No brute-force protection on OTP verification — CONFIRMED — RESOLVED 11 Dec 2026
 
 **Files:** `PasswordResetService.cs:49-64`, `PasswordResetService.cs:66-101`, `SignupService.cs:172-204`
 
@@ -905,6 +904,8 @@ public async Task<ResetPasswordResult> ResetPasswordAsync(
 ```
 
 **Recommendation:** Add an attempt counter (shared with or separate from the login lockout) on OTP verification. Lock out after 5–10 wrong OTP attempts. Add rate limiting on auth endpoints.
+
+**Resolved 11 Dec 2026:** the fifth wrong try cancels the code (`OtpChallengeStore`), and these endpoints are rate limited.
 
 ---
 
@@ -954,7 +955,7 @@ If `Ereg:UseFake=true` is set in a production environment, the eReg master activ
 
 ---
 
-### API-5 — High — OTP logged in plaintext to application logs — CONFIRMED
+### API-5 — High — OTP logged in plaintext to application logs — CONFIRMED — RESOLVED 24 Dec 2026
 
 **File:** `LoggingEmailService.cs:14`
 
@@ -967,6 +968,8 @@ The `LoggingEmailService` is the only registered `IEmailService`. Both the numer
 If logs are retained long-term, every OTP ever issued remains accessible. This makes the OTP mechanism ineffective as a security control in its current state.
 
 **Recommendation:** Implement a real email delivery service (SMTP or SendGrid) before enabling OTP-based flows in any shared environment. If a log-based stub must remain, redact the OTP from the log message: log only that an OTP was sent, not its value.
+
+**Resolved:** `MailService` replaced the stub on 11 Dec 2026. Since 24 Dec 2026 the code is printed in Development only, before the email is sent, whether SMTP is on, off or failing. No other environment ever logs it.
 
 ---
 

@@ -163,11 +163,17 @@ public class EregServiceTests
     // ── Logs ──────────────────────────────────────────────────────────────────
 
     /// <summary>Every log line of every category at every level, including the HTTP client's own.</summary>
-    private sealed class CapturingProvider : ILoggerProvider
+    internal sealed class CapturingProvider : ILoggerProvider
     {
         private readonly ListLogger<object> _log = new();
         public string All => _log.All;
-        public ILogger CreateLogger(string categoryName) => _log;
+        public string Categories { get; private set; } = string.Empty;
+        public ILogger CreateLogger(string categoryName)
+        {
+            Categories += categoryName + "\n";
+            return _log;
+        }
+
         public void Dispose() { }
     }
 

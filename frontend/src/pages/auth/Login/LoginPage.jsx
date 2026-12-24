@@ -58,9 +58,10 @@ function LoadingOverlay() {
 export default function LoginPage() {
   const navigate = useNavigate();
   const { refreshUser } = useAuth();
-  // Set by MasterActivationPage when the activation ticket has expired.
+  // Set by MasterActivationPage when there is no activation ticket, or it has expired.
   const location = useLocation();
   const [notice] = useState(() => location.state?.notice ?? '');
+  const [noticeTitle] = useState(() => location.state?.noticeTitle ?? '');
   useEffect(() => {
     // Show the notice once; a refresh should not bring it back.
     if (location.state?.notice) navigate(location.pathname, { replace: true, state: null });
@@ -158,7 +159,8 @@ export default function LoginPage() {
       );
 
       if (data?.type === 'masterActivationRequired') {
-        navigate(`/master-activation?token=${data.activationToken}`);
+        // In page state, not the address: addresses end up in web server logs and browser history.
+        navigate('/master-activation', { state: { activationToken: data.activationToken } });
         return;
       }
 
@@ -349,7 +351,7 @@ export default function LoginPage() {
               <Banner
                 variant="warning"
                 icon={<Info size={20} color="#6B3D06" />}
-                title="Activation session expired"
+                title={noticeTitle}
                 body={notice}
               />
             </Rise>
