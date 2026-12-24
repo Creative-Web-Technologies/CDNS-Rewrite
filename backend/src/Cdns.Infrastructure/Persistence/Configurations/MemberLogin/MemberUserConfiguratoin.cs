@@ -34,6 +34,8 @@ public class MemberUserConfiguration : IEntityTypeConfiguration<MemberUser>
         builder.Property(x => x.RequiredEregVerification).HasDefaultValue(false);
         builder.Property(x => x.IsWrongAttempt).HasDefaultValue(false);
         builder.Property(x => x.LastLoginAttemptDateTime).HasDefaultValueSql("now()");
+        // Lockout counter; PasswordAttemptWindowStart is nullable and needs no configuration.
+        builder.Property(x => x.PasswordAttemptsUsed).HasDefaultValue(0);
 
         builder.HasOne(x => x.Member)
                .WithOne()

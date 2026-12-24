@@ -15,13 +15,13 @@ Branch: `feature/QA-Testing` · Commit: `4792955f96869d055a762e0fca204c08071e4d4
 **Callers:** `AuthEndpoints.cs:16` → `POST /api/auth/login`
 
 **Business rules:**
-- Failed-attempt lockout: 5 failures inside a sliding 20-minute window (since the latest reset marker) set `IsWrongAttempt = true` on `MemberUser`; subsequent requests return `AccountLocked` until 20 minutes elapse from `LastLoginAttemptDateTime`, after which the flag auto-clears on the next attempt.
-- The count is read from `member_activity_logs` (`ILoginLockoutStore` / `LoginLockoutStore`, rule in `LoginLockoutPolicy`): each failure inserts a `LoginFailed` (or `PasswordChangeFailed`) row, then counts that member's failure rows in the last 20 minutes newer than the latest `LoginSucceeded`, `PasswordReset`, `PasswordChanged` or `AccountUnlocked` row. It survives restarts and is shared by every instance. The lock is set by one conditional UPDATE, so only one racing request writes `AccountLocked`.
+- Attempt lockout: at most 5 password checks per 20-minute window, measured from the window's first attempt. The fifth failure sets `IsWrongAttempt = true` on `MemberUser`; requests return `AccountLocked` until more than 20 minutes have passed since `LastLoginAttemptDateTime`, when the next attempt clears the lock and opens a new window.
+- The counter is on `member_users` (`PasswordAttemptsUsed`, `PasswordAttemptWindowStart`; `ILoginLockoutStore` / `LoginLockoutStore`, limits in `LoginLockoutPolicy`). An attempt is reserved by one conditional UPDATE before the password check or eReg call; if that write fails, nothing is checked. Locking, giving an attempt back and completing a login are also single conditional UPDATEs, tied to the window the attempt was reserved in. The counter survives restarts and is shared by every instance. `member_activity_logs` rows are written afterwards, best effort, as history only.
 - Master activation path: if `MemberType == CompanyMasterMember && RequiredEregVerification`, credentials are validated against `IEregService.ValidateMasterActivation` (currently `FakeEregService` in Dev, `ClosedEregService` in production — always false). On success returns `MasterActivationRequired(GlobalIdentity)`. The failed-attempt lockout applies here too.
 - Status check (`UserStatusType != Active`) is deliberately placed *after* the eReg branch so pre-activated masters (legitimately `NotActive`) are not blocked.
 - On success: writes `LastLoginAttemptDateTime`, calls `IAuthResultIssuer.IssueAsync`, and logs `LoginSucceeded`, which restarts the failure count.
 
-**Queries:** `MemberUsers.Include(Member).FirstOrDefaultAsync` — no AsNoTracking (tracked unnecessarily for a read-only gate). One `SaveChangesAsync` on success or lockout.
+**Queries:** `MemberUsers.Include(Member).FirstOrDefaultAsync` with `AsNoTracking`. One UPDATE to reserve the attempt and one to settle it (lock on the fifth failure, clear on success), each in its own scope, so no connection is held while the password is checked.
 
 **Cancellation:** `CancellationToken` passed through all async calls.
 
@@ -53,8 +53,8 @@ Branch: `feature/QA-Testing` · Commit: `4792955f96869d055a762e0fca204c08071e4d4
 
 **Business rules:**
 - OTP: `RandomNumberGenerator.GetInt32(100_000, 1_000_000)` → 6-digit, stored as `ActivationCode` on `MemberUser`; `IsActiveOtp = true`.
-- `VerifyOtpAsync`: validates format, marks `IsWrongAttempt = false` (unlocks account) and logs `AccountUnlocked`, which restarts the failure count.
-- `ResetPasswordAsync`: validates OTP inline (no separate verify call needed); if valid, loads and deletes ALL existing sessions, hashes new password, clears `IsActiveOtp`, clears `IsWrongAttempt`, logs `PasswordReset` (which restarts the failure count).
+- `VerifyOtpAsync`: validates format, clears `IsWrongAttempt` (unlocks account) and the attempt counter in one save, then logs `AccountUnlocked`.
+- `ResetPasswordAsync`: validates OTP inline (no separate verify call needed); if valid, loads and deletes ALL existing sessions, hashes new password, clears `IsActiveOtp`, clears `IsWrongAttempt` and the attempt counter, all in one save, then logs `PasswordReset`.
 - `IEmailService` stub means OTP is only logged, not delivered. See SVC-4.
 
 ---
@@ -76,7 +76,7 @@ Branch: `feature/QA-Testing` · Commit: `4792955f96869d055a762e0fca204c08071e4d4
 
 ### A5. Auth — AuthCacheKeys (`Services/Auth/AuthCacheKeys.cs`, 7 lines)
 
-Static helper for OTP and send-limit cache keys. The former `WrongAttempts(userName)` key was removed: the lockout count now comes from `member_activity_logs` (see A1).
+Static helper for OTP and send-limit cache keys. The former `WrongAttempts(userName)` key was removed: the attempt counter is now on `member_users` (see A1).
 
 ---
 
@@ -386,7 +386,7 @@ Same calculation formulas as MemberDashboard with these scope differences:
 **Callers:** `MemberProfileController.cs`
 
 **Business rules:**
-- Password change: respects the same lockout as login (checks `IsWrongAttempt`; a wrong current password writes a `PasswordChangeFailed` row that counts with login failures). On success, invalidates OTHER sessions (keeps current session by `session_id` cookie). Three separate queries + saves.
+- Password change: respects the same lockout as login (same attempt counter on `member_users`, reserved before the current password is checked). The counter is cleared in the same save as the new password. On success, invalidates OTHER sessions (keeps current session by `session_id` cookie). Three separate queries + saves.
 - Notification email: `MailAddress` parsing for format validation; `null` clears (falls back to account email).
 - Upload photo: magic-number detection (`ImageSniffer.Detect`); 2 MB limit; write new file → update DB → delete old file (safe ordering).
 - `NotificationEmailResolver.Resolve`: notification email > account email > username.

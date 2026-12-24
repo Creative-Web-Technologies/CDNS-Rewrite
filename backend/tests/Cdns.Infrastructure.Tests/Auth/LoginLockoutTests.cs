@@ -1,4 +1,5 @@
 using Cdns.Application.Auth;
+using Cdns.Application.Feature.Profile;
 using Cdns.Application.Interfaces;
 using Cdns.Domain.Entities.MemberLoginTables;
 using Cdns.Domain.Entities.MemberSignupTables;
@@ -14,57 +15,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cdns.Infrastructure.Tests.Auth;
 
-/// <summary>The counting rule on its own: failures newer than the latest reset marker.</summary>
-public class LoginLockoutPolicyTests
-{
-    private static readonly DateTimeOffset T = new(2026, 12, 9, 8, 0, 0, TimeSpan.Zero);
-
-    private static LockoutActivityRow Row(long id, MemberActivityEvent e, int seconds = 0) =>
-        new(id, e.ToString(), T.AddSeconds(seconds));
-
-    [Fact]
-    public void NoMarker_CountsEveryFailure_OfBothKinds()
-    {
-        var rows = new[]
-        {
-            Row(1, MemberActivityEvent.LoginFailed),
-            Row(2, MemberActivityEvent.PasswordChangeFailed, 1),
-            Row(3, MemberActivityEvent.LoginFailed, 2),
-        };
-        Assert.Equal(3, LoginLockoutPolicy.CountFailures(rows));
-    }
-
-    [Fact]
-    public void OnlyFailuresAfterTheLatestMarkerCount_EqualTimesBreakOnRowId()
-    {
-        var rows = new[]
-        {
-            Row(1, MemberActivityEvent.LoginFailed),
-            Row(2, MemberActivityEvent.LoginSucceeded, 5),
-            Row(3, MemberActivityEvent.LoginFailed, 5),   // same time, later row: counts
-            Row(4, MemberActivityEvent.AccountUnlocked, 10),
-            Row(5, MemberActivityEvent.LoginFailed, 10),  // same time, later row: counts
-            Row(6, MemberActivityEvent.LoginFailed, 11),
-        };
-        Assert.Equal(2, LoginLockoutPolicy.CountFailures(rows));
-    }
-
-    [Fact]
-    public void OtherEventsAreIgnored_IncludingAccountLocked()
-    {
-        var rows = new[]
-        {
-            Row(1, MemberActivityEvent.LoginFailed),
-            Row(2, MemberActivityEvent.Logout, 1),
-            Row(3, MemberActivityEvent.PasswordResetRequested, 2),
-            Row(4, MemberActivityEvent.AccountLocked, 3),
-            Row(5, MemberActivityEvent.LoginFailed, 3),
-        };
-        Assert.Equal(2, LoginLockoutPolicy.CountFailures(rows));
-    }
-}
-
-/// <summary>The lockout end to end over an InMemory activity table and a hand-moved clock.</summary>
+/// <summary>
+/// How login, change-password and reset use the attempt counter, over an InMemory database and a
+/// hand-moved clock. The SQL behind the counter is covered by LoginLockoutPostgresTests.
+/// </summary>
 public class LoginLockoutTests
 {
     private const string Email = "lock@x.lk";
@@ -80,7 +34,8 @@ public class LoginLockoutTests
         public required InMemoryLockoutStore Store { get; init; }
         public required LoginService Login { get; init; }
 
-        public bool Locked => Db.MemberUsers.Single().IsWrongAttempt;
+        public MemberUser User => Db.MemberUsers.Single();
+        public bool Locked => User.IsWrongAttempt;
         public int Rows(string activity) => Db.MemberActivityLogs.Count(r => r.Activity == activity);
     }
 
@@ -107,6 +62,16 @@ public class LoginLockoutTests
             DbName = name, Db = db, Clock = clock, Logger = logger, Store = store,
             Login = LockoutTestKit.Login(db, logger, store, clock, eregOk),
         };
+    }
+
+    private static Kit NewEregKit() =>
+        NewKit(UserStatusType.NotActive, MemberType.CompanyMasterMember, requiredEreg: true);
+
+    private static void AssertCounterCleared(Kit k)
+    {
+        Assert.False(k.Locked);
+        Assert.Equal(0, k.User.PasswordAttemptsUsed);
+        Assert.Null(k.User.PasswordAttemptWindowStart);
     }
 
     private static async Task Fail(Kit k, int times)
@@ -150,14 +115,14 @@ public class LoginLockoutTests
     }
 
     [Fact]
-    public async Task FailureExactlyTwentyMinutesOld_DropsOut()
+    public async Task WindowRestarts_TwentyMinutesAfterItsFirstAttempt()
     {
         var k = NewKit();
         await using var _ = k.Db;
 
         await Fail(k, 4);
         k.Clock.Advance(TimeSpan.FromMinutes(20));
-        await Fail(k, 4); // the first four are out of the window: count is 4, not 8
+        await Fail(k, 4); // a new window: 4 used, not 8
 
         Assert.False(k.Locked);
         await Fail(k, 1);
@@ -165,24 +130,21 @@ public class LoginLockoutTests
     }
 
     [Fact]
-    public async Task WindowSlides_ItIsNotFixedFromTheFirstFailure()
+    public async Task WindowIsFixedFromItsFirstAttempt_ItDoesNotSlide()
     {
         var k = NewKit();
         await using var _ = k.Db;
 
-        await Fail(k, 1);                                 // minute 0
-        k.Clock.Advance(TimeSpan.FromMinutes(15));
-        await Fail(k, 1);                                 // 15
+        await Fail(k, 1);                                 // minute 0 opens the window
+        k.Clock.Advance(TimeSpan.FromMinutes(19));
+        await Fail(k, 3);                                 // 19: 4 used
         k.Clock.Advance(TimeSpan.FromMinutes(1));
-        await Fail(k, 1);                                 // 16
-        k.Clock.Advance(TimeSpan.FromMinutes(1));
-        await Fail(k, 1);                                 // 17
-        k.Clock.Advance(TimeSpan.FromMinutes(4));
-        await Fail(k, 1);                                 // 21: minute 0 has dropped out, 15–21 = 4
+        await Fail(k, 1);                                 // 20: a new window, 1 used
         Assert.False(k.Locked);
+        Assert.Equal(1, k.User.PasswordAttemptsUsed);
+        Assert.Equal(k.Clock.GetUtcNow(), k.User.PasswordAttemptWindowStart);
 
-        k.Clock.Advance(TimeSpan.FromMinutes(1));
-        await Fail(k, 1);                                 // 22: 5 inside the last 20 minutes
+        await Fail(k, 4);                                 // 5 used in the new window
         Assert.True(k.Locked);
     }
 
@@ -201,21 +163,55 @@ public class LoginLockoutTests
         Assert.True(k.Locked);
     }
 
-    [Theory]
-    [InlineData(MemberActivityEvent.PasswordReset)]
-    [InlineData(MemberActivityEvent.PasswordChanged)]
-    [InlineData(MemberActivityEvent.AccountUnlocked)]
-    [InlineData(MemberActivityEvent.LoginSucceeded)]
-    public async Task EachResetMarker_RestartsTheCount(MemberActivityEvent marker)
+    [Fact]
+    public async Task PasswordChange_RestartsTheCount_EvenThoughTheMemberWasLoadedBeforeTheReservation()
     {
         var k = NewKit();
         await using var _ = k.Db;
+        var store = LockoutTestKit.StoreForName(k.DbName, k.Clock);
 
-        await Fail(k, 4);
-        await k.Logger.LogAsync(MemberId, marker, "test"); // same clock time as the failures: row order decides
-        await Fail(k, 4);
-        Assert.False(k.Locked);
+        // Separate contexts, like production: the service's copy still says 0 attempts used.
+        await using (var db = LockoutTestKit.OpenSameDb(k.DbName))
+        {
+            var profile = LockoutTestKit.Profile(db, MemberId, k.Logger, store);
+            Assert.IsType<ChangePasswordResult.Success>(await profile.ChangePasswordAsync(Password, "NewPass#123"));
+        }
 
+        await using var check = LockoutTestKit.OpenSameDb(k.DbName);
+        Assert.Equal(0, check.MemberUsers.Single().PasswordAttemptsUsed);
+        Assert.Null(check.MemberUsers.Single().PasswordAttemptWindowStart);
+    }
+
+    [Fact]
+    public async Task ResetWithCode_ClearsTheLockAndTheCount_WithTheNewPassword()
+    {
+        var k = NewKit();
+        await using var _ = k.Db;
+        var otp = new OtpChallengeStore(TestCache.Create(), k.Clock);
+        var reset = new PasswordResetService(k.Db, new Pbkdf2PasswordHasher(), new FakeMailService(result: true),
+            otp, NullLogger<PasswordResetService>.Instance, k.Logger);
+        await Fail(k, 5);
+        Assert.True(k.Locked);
+
+        var code = otp.Issue(AuthCacheKeys.ResetOtp(Email));
+        Assert.IsType<ResetPasswordResult.Success>(await reset.ResetPasswordAsync(Email, code.ToString(), "NewPass#123"));
+
+        AssertCounterCleared(k);
+        Assert.IsType<LoginResult.Success>(await k.Login.LoginAsync(Email, "NewPass#123"));
+    }
+
+    [Fact]
+    public async Task CorrectPasswordThatChangesNothing_UsesNoAttempt()
+    {
+        var k = NewKit();
+        await using var _ = k.Db;
+        var profile = LockoutTestKit.Profile(k.Db, MemberId, k.Logger, k.Store);
+        await Fail(k, 4);
+
+        Assert.IsType<ChangePasswordResult.SameAsCurrent>(await profile.ChangePasswordAsync(Password, Password));
+        Assert.IsType<ChangePasswordResult.WeakPassword>(await profile.ChangePasswordAsync(Password, "weak"));
+
+        Assert.Equal(4, k.User.PasswordAttemptsUsed); // given back, and the earlier failures still count
         await Fail(k, 1);
         Assert.True(k.Locked);
     }
@@ -234,7 +230,7 @@ public class LoginLockoutTests
 
         var code = otp.Issue(AuthCacheKeys.ResetOtp(Email));
         Assert.IsType<VerifyOtpResult.Valid>(await reset.VerifyOtpAsync(Email, code.ToString()));
-        Assert.False(k.Locked);
+        AssertCounterCleared(k);
         var row = Assert.Single(k.Db.MemberActivityLogs, r => r.Activity == "AccountUnlocked");
         Assert.Contains("ResetOtpVerified", row.ActivityJson);
 
@@ -295,11 +291,12 @@ public class LoginLockoutTests
     }
 
     [Fact]
-    public async Task ParallelWrongPasswords_LoseNoCount_AndLockExactlyOnce()
+    public async Task ParallelWrongPasswords_CheckFive_AndLockExactlyOnce()
     {
         var k = NewKit();
         await using var _ = k.Db;
         const int requests = 8;
+        var hasher = new RecordingHasher();
 
         // One store shared like the database; each "request" has its own context and service.
         var store = LockoutTestKit.StoreForName(k.DbName, k.Clock);
@@ -307,17 +304,16 @@ public class LoginLockoutTests
         try
         {
             var results = await Task.WhenAll(contexts.Select(db => Task.Run(() =>
-                LockoutTestKit.Login(db, ActivityTestDoubles.RealLogger(db, clock: k.Clock), store, k.Clock)
+                LockoutTestKit.Login(db, ActivityTestDoubles.RealLogger(db, clock: k.Clock), store, k.Clock, hasher: hasher)
                     .LoginAsync(Email, "wrong"))));
 
             await using var check = LockoutTestKit.OpenSameDb(k.DbName);
             Assert.True(check.MemberUsers.Single().IsWrongAttempt);
-            Assert.Equal(requests, check.MemberActivityLogs.Count(r => r.Activity == "LoginFailed"));
+            Assert.Equal(5, hasher.Checked.Count);
+            Assert.Equal(5, check.MemberActivityLogs.Count(r => r.Activity == "LoginFailed"));
             Assert.Equal(1, check.MemberActivityLogs.Count(r => r.Activity == "AccountLocked"));
-
-            // Requests 5–8 by commit order all see 5 or more; one flips the lock, the rest answer "locked".
-            Assert.All(results, r => Assert.True(r is LoginResult.InvalidCredentials or LoginResult.AccountLocked));
-            Assert.True(results.Count(r => r is LoginResult.AccountLocked) >= 3);
+            Assert.Equal(5, results.Count(r => r is LoginResult.InvalidCredentials));
+            Assert.Equal(3, results.Count(r => r is LoginResult.AccountLocked));
         }
         finally
         {
@@ -326,18 +322,33 @@ public class LoginLockoutTests
     }
 
     [Fact]
-    public async Task LosingTheLockRace_AnswersAsLocked_AndWritesNoLockRow()
+    public async Task AllAttemptsReservedButUnresolved_RefusesWithoutLocking_UntilTheWindowEnds()
     {
         var k = NewKit();
         await using var _ = k.Db;
-        var login = LockoutTestKit.Login(k.Db, k.Logger, new LosesRaceLockoutStore(k.Store), k.Clock);
 
-        for (var i = 0; i < 4; i++)
-            Assert.IsType<LoginResult.InvalidCredentials>(await login.LoginAsync(Email, "wrong"));
+        // Five requests that never came back, for example because the process stopped.
+        for (var i = 0; i < 5; i++)
+            Assert.NotNull(await k.Store.TryReserveAsync(MemberId));
 
-        Assert.IsType<LoginResult.AccountLocked>(await login.LoginAsync(Email, "wrong"));
-        Assert.True(k.Locked);
-        Assert.Equal(0, k.Rows("AccountLocked")); // the simulated winner is the one that logs it
+        Assert.IsType<LoginResult.AccountLocked>(await k.Login.LoginAsync(Email, Password));
+        Assert.False(k.Locked);
+        Assert.Empty(k.Db.MemberActivityLogs);
+
+        k.Clock.Advance(TimeSpan.FromMinutes(20));
+        Assert.IsType<LoginResult.Success>(await k.Login.LoginAsync(Email, Password));
+    }
+
+    [Fact]
+    public async Task SuccessfulLogin_LeavesOneSucceededRow_AndNoFailure()
+    {
+        var k = NewKit();
+        await using var _ = k.Db;
+
+        Assert.IsType<LoginResult.Success>(await k.Login.LoginAsync(Email, Password));
+
+        Assert.Equal("LoginSucceeded", Assert.Single(k.Db.MemberActivityLogs).Activity);
+        AssertCounterCleared(k);
     }
 
     [Fact]
@@ -383,13 +394,176 @@ public class LoginLockoutTests
     }
 
     [Fact]
-    public async Task FailureRowWriteError_Surfaces_AndIsNotSwallowed()
+    public async Task ReservationWriteError_Surfaces_AndNothingIsChecked()
     {
         var k = NewKit();
         await using var _ = k.Db;
-        var broken = new LoginLockoutStore(new ThrowingScopeFactory(), new Microsoft.AspNetCore.Http.HttpContextAccessor(), k.Clock);
-        var login = LockoutTestKit.Login(k.Db, k.Logger, broken, k.Clock);
+        var broken = new LoginLockoutStore(new ThrowingScopeFactory(), k.Clock);
+        var hasher = new RecordingHasher();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => login.LoginAsync(Email, "wrong"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            LockoutTestKit.Login(k.Db, k.Logger, broken, k.Clock, hasher: hasher).LoginAsync(Email, Password));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            LockoutTestKit.Profile(k.Db, MemberId, k.Logger, broken, hasher).ChangePasswordAsync(Password, "NewPass#123"));
+
+        Assert.Empty(hasher.Checked);
+    }
+
+    [Fact]
+    public async Task ReservationWriteError_NeverCallsEreg()
+    {
+        var k = NewEregKit();
+        await using var _ = k.Db;
+        var ereg = new ScriptedEreg(() => true);
+        var login = LockoutTestKit.Login(
+            k.Db, k.Logger, new LoginLockoutStore(new ThrowingScopeFactory(), k.Clock), k.Clock, ereg: ereg);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => login.LoginAsync(Email, "x"));
+
+        Assert.Equal(0, ereg.Calls);
+    }
+
+    [Fact]
+    public async Task HistoryWriteError_ChangesNeitherTheLockNorTheLogin()
+    {
+        var k = NewKit();
+        await using var _ = k.Db;
+        var brokenHistory = new MemberActivityLogger(new ThrowingScopeFactory(),
+            new Microsoft.AspNetCore.Http.HttpContextAccessor(), NullLogger<MemberActivityLogger>.Instance, k.Clock);
+        var login = LockoutTestKit.Login(k.Db, brokenHistory, k.Store, k.Clock);
+
+        for (var i = 0; i < 5; i++)
+            Assert.IsType<LoginResult.InvalidCredentials>(await login.LoginAsync(Email, "wrong"));
+        Assert.True(k.Locked);
+        Assert.IsType<LoginResult.AccountLocked>(await login.LoginAsync(Email, Password));
+
+        k.Clock.Advance(TimeSpan.FromMinutes(20) + TimeSpan.FromSeconds(1));
+        Assert.IsType<LoginResult.Success>(await login.LoginAsync(Email, Password));
+        Assert.Empty(k.Db.MemberActivityLogs);
+    }
+
+    // ── Client disconnects and eReg ───────────────────────────────────────────
+
+    [Fact]
+    public async Task ClientDisconnectsDuringTheCheck_TheAttemptStillCounts()
+    {
+        var k = NewKit();
+        await using var _ = k.Db;
+
+        for (var i = 0; i < 5; i++)
+        {
+            using var cts = new CancellationTokenSource();
+            var hasher = new RecordingHasher(_ => cts.Cancel());
+            await LockoutTestKit.Login(k.Db, k.Logger, k.Store, k.Clock, hasher: hasher).LoginAsync(Email, "wrong", cts.Token);
+        }
+
+        Assert.True(k.Locked);
+        Assert.Equal(5, k.Rows("LoginFailed"));
+    }
+
+    [Fact]
+    public async Task EregUnavailable_GivesTheAttemptBack_AndSurfaces()
+    {
+        var k = NewEregKit();
+        await using var _ = k.Db;
+        var login = LockoutTestKit.Login(k.Db, k.Logger, k.Store, k.Clock,
+            ereg: new ScriptedEreg(() => throw new EregUnavailableException("timeout")));
+
+        for (var i = 0; i < 6; i++)
+            await Assert.ThrowsAsync<EregUnavailableException>(() => login.LoginAsync(Email, "x"));
+
+        Assert.Equal(0, k.User.PasswordAttemptsUsed);
+        Assert.False(k.Locked);
+        Assert.Empty(k.Db.MemberActivityLogs);
+    }
+
+    [Fact]
+    public async Task EregUnavailable_AfterTheClientDisconnected_KeepsTheAttempt()
+    {
+        var k = NewEregKit();
+        await using var _ = k.Db;
+        using var cts = new CancellationTokenSource();
+        var login = LockoutTestKit.Login(k.Db, k.Logger, k.Store, k.Clock, ereg: new ScriptedEreg(() =>
+        {
+            cts.Cancel();
+            throw new EregUnavailableException("aborted");
+        }));
+
+        await Assert.ThrowsAsync<EregUnavailableException>(() => login.LoginAsync(Email, "x", cts.Token));
+
+        Assert.Equal(1, k.User.PasswordAttemptsUsed);
+    }
+
+    [Fact]
+    public async Task AnyOtherEregError_KeepsTheAttempt()
+    {
+        var k = NewEregKit();
+        await using var _ = k.Db;
+        var login = LockoutTestKit.Login(k.Db, k.Logger, k.Store, k.Clock,
+            ereg: new ScriptedEreg(() => throw new HttpRequestException("401")));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => login.LoginAsync(Email, "x"));
+
+        Assert.Equal(1, k.User.PasswordAttemptsUsed);
+    }
+
+    [Fact]
+    public async Task EregAccepted_UsesNoAttempt_ButDoesNotRestartTheCount()
+    {
+        var k = NewEregKit();
+        await using var _ = k.Db;
+        var ok = false;
+        var login = LockoutTestKit.Login(k.Db, k.Logger, k.Store, k.Clock, ereg: new ScriptedEreg(() => ok));
+
+        for (var i = 0; i < 4; i++)
+            Assert.IsType<LoginResult.InvalidCredentials>(await login.LoginAsync(Email, "x"));
+        ok = true;
+        for (var i = 0; i < 3; i++)
+            Assert.IsType<LoginResult.MasterActivationRequired>(await login.LoginAsync(Email, "x"));
+        Assert.Equal(4, k.User.PasswordAttemptsUsed);
+
+        ok = false;
+        Assert.IsType<LoginResult.AccountLocked>(await login.LoginAsync(Email, "x"));
+        Assert.True(k.Locked);
+    }
+
+    // ── Account enumeration ───────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task BlankPassword_GetsTheGenericAnswer_ForEveryUserName_AndUsesNoAttempt(string? blank)
+    {
+        var k = NewKit();
+        await using var _ = k.Db;
+        var hasher = new RecordingHasher();
+        var login = LockoutTestKit.Login(k.Db, k.Logger, k.Store, k.Clock, hasher: hasher);
+
+        foreach (var user in new[] { Email, "nobody@x.lk" })
+            Assert.IsType<LoginResult.InvalidCredentials>(await login.LoginAsync(user, blank!));
+
+        Assert.Empty(hasher.Checked);
+        Assert.Equal(0, k.User.PasswordAttemptsUsed);
+        Assert.Empty(k.Db.MemberActivityLogs);
+    }
+
+    [Fact]
+    public async Task UnknownAndInactiveUsers_CostOneHash_LikeAWrongPassword()
+    {
+        var k = NewKit(status: UserStatusType.Suspended);
+        await using var _ = k.Db;
+        k.User.IsWrongAttempt = true; // locked before it was suspended: still the generic answer
+        k.User.LastLoginAttemptDateTime = k.Clock.GetUtcNow();
+        await k.Db.SaveChangesAsync();
+        var hasher = new RecordingHasher();
+        var login = LockoutTestKit.Login(k.Db, k.Logger, k.Store, k.Clock, hasher: hasher);
+
+        Assert.IsType<LoginResult.InvalidCredentials>(await login.LoginAsync("nobody@x.lk", Password));
+        Assert.Single(hasher.Checked);
+
+        Assert.IsType<LoginResult.InvalidCredentials>(await login.LoginAsync(Email, Password));
+        Assert.Equal(2, hasher.Checked.Count);
+        Assert.Equal(0, k.User.PasswordAttemptsUsed);
     }
 }

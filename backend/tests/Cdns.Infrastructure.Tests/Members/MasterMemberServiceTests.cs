@@ -1,6 +1,8 @@
 using Cdns.Application.Feature.Members;
+using Cdns.Application.Interfaces;
 using Cdns.Domain.Entities.CompanySubscriptionManagement;
 using Cdns.Domain.Entities.Company;
+using Cdns.Domain.Entities.MemberLoginTables;
 using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Services.Members;
 using Microsoft.EntityFrameworkCore;
@@ -241,6 +243,28 @@ public class MasterMemberServiceTests
         Assert.Equal("Master Alpha", activity.Items.First(i => i.Action == "Approved").Actor);
         Assert.Equal("Master Alpha", activity.Items.First(i => i.Action == "Deactivated").Actor);
         Assert.Equal("Reported", activity.Items.First(i => i.Action == "Deactivated").Detail);
+    }
+
+    [Fact]
+    public async Task Activity_ShowsFailedPasswordChangeAndAccountUnlocked()
+    {
+        await using var db = await MasterMemberSeed.SeedAsync();
+        foreach (var e in new[] { MemberActivityEvent.PasswordChangeFailed, MemberActivityEvent.AccountUnlocked })
+            db.MemberActivityLogs.Add(new MemberActivityLog
+            {
+                MemberId = MasterMemberSeed.Alice, Activity = e.ToString(), LogDateTime = MasterMemberSeed.Now,
+            });
+        await db.SaveChangesAsync();
+
+        var activity = await ServiceFor(db, MasterMemberSeed.MasterA)
+            .GetActivityAsync(MasterMemberSeed.Alice, 1, 50);
+
+        foreach (var label in new[] { "Failed password change", "Account unlocked" })
+        {
+            var item = Assert.Single(activity!.Items, i => i.Action == label);
+            Assert.Equal("Account", item.Category);
+            Assert.Equal("Member", item.Actor);
+        }
     }
 
     [Fact]

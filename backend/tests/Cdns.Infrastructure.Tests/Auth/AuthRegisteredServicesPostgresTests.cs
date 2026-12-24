@@ -1,0 +1,119 @@
+using Cdns.Application.Auth;
+using Cdns.Application.Email;
+using Cdns.Application.Interfaces;
+using Cdns.Domain.Entities.MemberLoginTables;
+using Cdns.Domain.Enums;
+using Cdns.Infrastructure.Persistence;
+using Cdns.Infrastructure.Security;
+using Cdns.Infrastructure.Tests.Email;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+namespace Cdns.Infrastructure.Tests.Auth;
+
+/// <summary>
+/// Login and password reset resolved from the registrations the API uses (AddInfrastructure), on
+/// PostgreSQL, with a new scope per request. Only the mail service is replaced. Runs under the same
+/// conditions as <see cref="LoginLockoutStorePostgresTests"/>.
+/// </summary>
+[Collection(ClaimPostgresCollection.Name)]
+public class AuthRegisteredServicesPostgresTests
+{
+    private const long MemberId = 1;
+    private const string Stored = "existing-member@test";
+    private const string Right = "Correct#Pass1";
+    private const string NewPassword = "NewPass#123";
+
+    [ClaimPostgresTheory]
+    [InlineData("existing-member@test")]
+    [InlineData("existing-member@test ")]
+    [InlineData("  existing-member@test")]
+    [InlineData("\texisting-member@test\u00A0")]
+    [InlineData("Existing-Member@TEST ")]
+    public async Task Login_WrongPasswords_AreCountedRecordedAndLocked_HoweverTheUserNameIsTyped(string typed)
+    {
+        await using var db = await SeedAsync();
+        await using var app = Services(new FakeMailService(result: true));
+
+        for (var i = 1; i <= LoginLockoutPolicy.MaxFailedAttempts; i++)
+        {
+            Assert.IsType<LoginResult.InvalidCredentials>(await LoginAsync(app, typed, "wrong"));
+            Assert.Equal(i, await db.MemberUsers.Select(u => u.PasswordAttemptsUsed).SingleAsync());
+            Assert.Equal(i, await db.MemberActivityLogs.CountAsync(r => r.Activity == "LoginFailed"));
+        }
+
+        Assert.IsType<LoginResult.AccountLocked>(await LoginAsync(app, typed, Right));
+        Assert.Equal(1, await db.MemberActivityLogs.CountAsync(r => r.Activity == "AccountLocked"));
+    }
+
+    [ClaimPostgresTheory]
+    [InlineData("existing-member@test")]
+    [InlineData(" existing-member@test ")]
+    [InlineData("\tExisting-Member@TEST\u00A0")]
+    public async Task PasswordReset_SendsTheCode_UnlocksAndChangesThePassword_HoweverTheUserNameIsTyped(string typed)
+    {
+        await using var db = await SeedAsync();
+        var mail = new FakeMailService(result: true);
+        await using var app = Services(mail);
+        for (var i = 0; i < LoginLockoutPolicy.MaxFailedAttempts; i++) await LoginAsync(app, Stored, "wrong");
+        Assert.True(await db.MemberUsers.Select(u => u.IsWrongAttempt).SingleAsync());
+
+        Assert.IsType<SendOtpResult.Sent>(await ResetAsync(app, s => s.SendOtpAsync(typed)));
+        Assert.Equal(Stored, Assert.Single(Assert.Single(mail.Sent).To));
+        var code = (await db.MemberUsers.Select(u => u.ActivationCode).SingleAsync()).ToString();
+
+        Assert.IsType<VerifyOtpResult.Valid>(await ResetAsync(app, s => s.VerifyOtpAsync(typed, code)));
+        Assert.False(await db.MemberUsers.Select(u => u.IsWrongAttempt).SingleAsync());
+        Assert.IsType<ResetPasswordResult.Success>(
+            await ResetAsync(app, s => s.ResetPasswordAsync(typed, code, NewPassword)));
+
+        Assert.IsType<LoginResult.Success>(await LoginAsync(app, typed, NewPassword));
+    }
+
+    private static async Task<CdnsDbContext> SeedAsync()
+    {
+        var db = ClaimPgDatabase.OpenFresh(ClaimPgDatabase.ConnectionString());
+        var (hash, salt) = new Pbkdf2PasswordHasher().HashNewPassword(Right);
+        ClaimSeed.Member(db, MemberId, "Reg", "Istered", Stored, MemberType.Member);
+        db.MemberUsers.Add(new MemberUser
+        {
+            MemberId = MemberId, UserName = Stored, Password = hash, PasswordSalt = salt,
+            CreatedDateTime = DateTimeOffset.UtcNow, LastOtpGeneratedDateTime = DateTimeOffset.UtcNow,
+            UserStatusType = UserStatusType.Active, MemberType = MemberType.Member,
+        });
+        await db.SaveChangesAsync();
+        return db;
+    }
+
+    private static ServiceProvider Services(IMailService mail)
+    {
+        var environment = new TestEnvironment("Testing");
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Default"] = ClaimPgDatabase.ConnectionString(),
+        }).Build();
+
+        return new ServiceCollection()
+            .AddLogging()
+            .AddHttpContextAccessor()
+            .AddSingleton<IConfiguration>(configuration)
+            .AddSingleton<IHostEnvironment>(environment)
+            .AddInfrastructure(configuration, environment)
+            .AddSingleton(mail) // registered last, so it replaces the SMTP one
+            .BuildServiceProvider(validateScopes: true);
+    }
+
+    private static async Task<LoginResult> LoginAsync(ServiceProvider app, string userName, string password)
+    {
+        await using var request = app.CreateAsyncScope();
+        return await request.ServiceProvider.GetRequiredService<ILoginService>().LoginAsync(userName, password);
+    }
+
+    private static async Task<T> ResetAsync<T>(ServiceProvider app, Func<IPasswordResetService, Task<T>> call)
+    {
+        await using var request = app.CreateAsyncScope();
+        return await call(request.ServiceProvider.GetRequiredService<IPasswordResetService>());
+    }
+}

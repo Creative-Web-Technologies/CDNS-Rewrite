@@ -295,15 +295,27 @@ A failing database will not be detected by the health endpoint.
 
 ### D7 — Rate Limiting
 
-**Status: Missing — CONFIRMED**
+**Status: Implemented, per process — CONFIRMED**
 
-No rate limiting is registered anywhere in `Program.cs` or `DependencyInjection.cs`. Searched for `AddRateLimiter`, `UseRateLimiting`, `FixedWindowRateLimiter` — zero results.
+`AddCdnsRateLimiting` (`Program.cs:30`) and `UseRateLimiter` (`Program.cs:186`), in `Cdns.Api/Security/RateLimitingExtensions.cs`. Default limits from `appsettings.json`; environment overrides were not checked:
 
-The following auth endpoints are exposed without rate limiting:
-- `POST /api/auth/login` — brute force partially mitigated in `LoginService` by in-memory cache lockout (5 attempts, 20 minutes, `LoginService.cs:19-20`), but this is per-process and not shared across instances
-- `POST /api/signup/verify-otp` — OTP guessing unlimited
-- `POST /api/auth/password-reset/verify-otp` — same
-- All other unauthenticated endpoints
+| Endpoints | Limit |
+|---|---|
+| Every request except `/health` | 100 per 10 seconds, per account or, when signed out, per IP |
+| `POST /api/auth/login` | 30 per minute per IP |
+| Signup verify-tin, register, verify-otp, set-password | 30 per minute per IP, shared |
+| Password reset forgot-password | 10 per 15 minutes per IP |
+| Password reset verify-otp, reset-password | 30 per minute per IP, shared |
+| Master activation | 20 per minute per IP, shared |
+| Admin login | 5 failures per 15 minutes per IP (`FailedLoginRateLimitMiddleware`) |
+
+Other protection for guessing:
+- Member login and change-password: at most 5 password checks per account per 20 minutes, counted on `member_users` and shared by every instance (`LoginLockoutStore`).
+- One-time codes: a code stops working after 5 wrong tries or 10 minutes (`OtpChallengeStore`).
+
+Remaining gaps:
+- The rate-limit and one-time-code counters are in process memory. They restart with the process, and each instance counts separately.
+- Change-password has no policy of its own, only the general limit and the account lockout.
 
 ### D8 — Migrations and Deployment Process
 

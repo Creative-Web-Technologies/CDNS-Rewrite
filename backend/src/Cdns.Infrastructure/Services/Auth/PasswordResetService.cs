@@ -40,6 +40,9 @@ public class PasswordResetService : IPasswordResetService
 
     public async Task<SendOtpResult> SendOtpAsync(string userName, CancellationToken ct = default)
     {
+        // Trimmed first, so the limit, the code and the lookup all use the same name.
+        userName = (userName ?? string.Empty).Trim();
+
         // Limits are applied before the account lookup, and the endpoint always answers 200,
         // so neither the cooldown nor the hourly cap reveals whether the account exists.
         var permit = _otp.TryRecordSend(AuthCacheKeys.ResetSends(userName));
@@ -83,6 +86,8 @@ public class PasswordResetService : IPasswordResetService
 
     public async Task<VerifyOtpResult> VerifyOtpAsync(string userName, string otp, CancellationToken ct = default)
     {
+        userName = (userName ?? string.Empty).Trim();
+
         // Counts against the same attempt limit as reset-password; a correct code is not used up here.
         if (_otp.Check(AuthCacheKeys.ResetOtp(userName), otp, consume: false) != OtpCheckResult.Valid)
             return new VerifyOtpResult.Invalid();
@@ -93,9 +98,9 @@ public class PasswordResetService : IPasswordResetService
         if (memberUser is null)
             return new VerifyOtpResult.Invalid();
 
-        memberUser.IsWrongAttempt = false; // unlock account on valid OTP
+        // Unlock the account and restart its attempts on a valid code.
+        LoginLockoutStore.MarkReset(_db, memberUser);
         await _db.SaveChangesAsync(ct);
-        // Reset marker: failures before a verified code no longer count toward the lockout.
         await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.AccountUnlocked, VerifyOtpOperation, "ResetOtpVerified");
 
         return new VerifyOtpResult.Valid();
@@ -104,6 +109,8 @@ public class PasswordResetService : IPasswordResetService
     public async Task<ResetPasswordResult> ResetPasswordAsync(
         string userName, string otp, string newPassword, CancellationToken ct = default)
     {
+        userName = (userName ?? string.Empty).Trim();
+
         // Checked before the code so a weak password does not burn a correct code.
         if (!PasswordPolicy.IsValid(newPassword))
             return new ResetPasswordResult.WeakPassword();
@@ -127,10 +134,10 @@ public class PasswordResetService : IPasswordResetService
         memberUser.PasswordSalt = salt;
         memberUser.IsActiveOtp = false;
         memberUser.ActivationCode = 0;
-        memberUser.IsWrongAttempt = false;
+        LoginLockoutStore.MarkReset(_db, memberUser);
 
+        // One save: the new password, the ended sessions and the cleared lock and counter.
         await _db.SaveChangesAsync(ct);
-        // PasswordReset is also a reset marker that restarts the failed-attempt count.
         await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.PasswordReset, ResetOperation);
 
         return new ResetPasswordResult.Success();

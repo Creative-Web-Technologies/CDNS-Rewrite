@@ -46,6 +46,12 @@ public sealed class ClaimPostgresFactAttribute : FactAttribute
     }
 }
 
+/// <summary><see cref="ClaimPostgresFactAttribute"/> for tests with data rows.</summary>
+public sealed class ClaimPostgresTheoryAttribute : TheoryAttribute
+{
+    public ClaimPostgresTheoryAttribute() => Skip = new ClaimPostgresFactAttribute().Skip;
+}
+
 /// <summary>Connection, schema and cleanup for the claim tests on the throwaway database.</summary>
 internal static class ClaimPgDatabase
 {

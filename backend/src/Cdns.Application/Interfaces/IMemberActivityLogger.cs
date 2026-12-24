@@ -1,6 +1,9 @@
 namespace Cdns.Application.Interfaces;
 
-/// <summary>Member account events recorded in member_activity_logs.</summary>
+/// <summary>
+/// Member account events recorded in member_activity_logs. History only: the login lockout is
+/// decided by the counter on member_users, never by these rows.
+/// </summary>
 public enum MemberActivityEvent
 {
     LoginSucceeded,
@@ -11,9 +14,9 @@ public enum MemberActivityEvent
     PasswordResetRequested,
     PasswordReset,
     NotificationEmailChanged,
-    /// <summary>A wrong current password on change-password; counts toward the login lockout.</summary>
+    /// <summary>A wrong current password on change-password.</summary>
     PasswordChangeFailed,
-    /// <summary>A valid password-reset code cleared the lock; restarts the failed-attempt count.</summary>
+    /// <summary>A valid password-reset code cleared the lock and the attempt counter.</summary>
     AccountUnlocked,
 }
 

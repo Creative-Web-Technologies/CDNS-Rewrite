@@ -1,8 +1,11 @@
+using System.Collections.Concurrent;
 using Cdns.Application.Auth;
 using Cdns.Application.Interfaces;
+using Cdns.Domain.Entities.MemberLoginTables;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
 using Cdns.Infrastructure.Services.Auth;
+using Cdns.Infrastructure.Services.Profile;
 using Cdns.Infrastructure.Tests.AuthLimits;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -12,33 +15,90 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Cdns.Infrastructure.Tests.Activity;
 
 /// <summary>
-/// The real <see cref="LoginLockoutStore"/> for inserting and counting failure rows, with
-/// <see cref="TryLockAsync"/> replaced: EF Core's InMemory provider has no ExecuteUpdate. The
-/// replacement does the same conditional flip under a lock, so only one caller wins.
+/// Stands in for <see cref="LoginLockoutStore"/>: EF Core's InMemory provider runs neither raw SQL
+/// nor ExecuteUpdate. It applies the same conditions to the row under a gate, so it can show how the
+/// services use the store. It does not prove the SQL; LoginLockoutPostgresTests does that.
 /// </summary>
 internal sealed class InMemoryLockoutStore(IServiceScopeFactory scopes, TimeProvider clock) : ILoginLockoutStore
 {
-    private readonly LoginLockoutStore _real = new(scopes, new HttpContextAccessor(), clock);
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public Task<int> RecordFailureAndCountAsync(
-        long memberId, MemberActivityEvent failure, string operation, string reason, CancellationToken ct = default) =>
-        _real.RecordFailureAndCountAsync(memberId, failure, operation, reason, ct);
-
-    public async Task<bool> TryLockAsync(long memberId, CancellationToken ct = default)
+    public async Task<PasswordAttempt?> TryReserveAsync(long memberId)
     {
-        await _gate.WaitAsync(ct);
+        PasswordAttempt? attempt = null;
+        await UpdateAsync(memberId, u =>
+        {
+            var now = clock.GetUtcNow();
+            var cutoff = now - LoginLockoutPolicy.Window;
+            if (u.IsWrongAttempt && u.LastLoginAttemptDateTime >= cutoff)
+                return false;
+
+            if (u.IsWrongAttempt || u.PasswordAttemptWindowStart is null || u.PasswordAttemptWindowStart <= cutoff)
+            {
+                u.PasswordAttemptsUsed = 0;
+                u.PasswordAttemptWindowStart = now;
+            }
+            else if (u.PasswordAttemptsUsed >= LoginLockoutPolicy.MaxFailedAttempts)
+            {
+                return false;
+            }
+
+            u.IsWrongAttempt = false;
+            u.PasswordAttemptsUsed++;
+            attempt = new PasswordAttempt(u.PasswordAttemptsUsed, u.PasswordAttemptWindowStart!.Value);
+            return true;
+        });
+        return attempt;
+    }
+
+    public Task<bool> TryLockAsync(long memberId, PasswordAttempt attempt) =>
+        UpdateAsync(memberId, u =>
+        {
+            if (attempt.Number < LoginLockoutPolicy.MaxFailedAttempts || u.IsWrongAttempt
+                || u.PasswordAttemptWindowStart != attempt.WindowStart
+                || u.PasswordAttemptsUsed < LoginLockoutPolicy.MaxFailedAttempts)
+                return false;
+
+            u.IsWrongAttempt = true;
+            u.LastLoginAttemptDateTime = clock.GetUtcNow();
+            return true;
+        });
+
+    public Task<bool> TryReleaseAsync(long memberId, PasswordAttempt attempt) =>
+        UpdateAsync(memberId, u =>
+        {
+            if (u.IsWrongAttempt || u.PasswordAttemptWindowStart != attempt.WindowStart || u.PasswordAttemptsUsed <= 0)
+                return false;
+
+            u.PasswordAttemptsUsed--;
+            return true;
+        });
+
+    public Task<bool> TryCompleteLoginAsync(long memberId, PasswordAttempt attempt) =>
+        UpdateAsync(memberId, u =>
+        {
+            if (u.IsWrongAttempt && u.PasswordAttemptWindowStart != attempt.WindowStart)
+                return false;
+
+            u.IsWrongAttempt = false;
+            u.PasswordAttemptsUsed = 0;
+            u.PasswordAttemptWindowStart = null;
+            u.LastLoginAttemptDateTime = clock.GetUtcNow();
+            return true;
+        });
+
+    private async Task<bool> UpdateAsync(long memberId, Func<MemberUser, bool> change)
+    {
+        await _gate.WaitAsync();
         try
         {
             using var scope = scopes.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<CdnsDbContext>();
-            var user = await db.MemberUsers.SingleOrDefaultAsync(u => u.MemberId == memberId, ct);
-            if (user is null || user.IsWrongAttempt)
+            var user = await db.MemberUsers.SingleOrDefaultAsync(u => u.MemberId == memberId);
+            if (user is null || !change(user))
                 return false;
 
-            user.IsWrongAttempt = true;
-            user.LastLoginAttemptDateTime = clock.GetUtcNow();
-            await db.SaveChangesAsync(ct);
+            await db.SaveChangesAsync();
             return true;
         }
         finally
@@ -48,19 +108,38 @@ internal sealed class InMemoryLockoutStore(IServiceScopeFactory scopes, TimeProv
     }
 }
 
-/// <summary>Simulates losing the race: another request flips the lock between our count and our TryLock.</summary>
-internal sealed class LosesRaceLockoutStore(ILoginLockoutStore inner) : ILoginLockoutStore
+/// <summary>
+/// The real hasher, recording every password it is asked to check. <paramref name="onVerify"/>
+/// runs inside the check, to hold it open or to act while it is running.
+/// </summary>
+internal sealed class RecordingHasher(Action<string>? onVerify = null) : IPasswordHasher
 {
-    public async Task<int> RecordFailureAndCountAsync(
-        long memberId, MemberActivityEvent failure, string operation, string reason, CancellationToken ct = default)
-    {
-        var count = await inner.RecordFailureAndCountAsync(memberId, failure, operation, reason, ct);
-        if (count >= LoginLockoutPolicy.MaxFailedAttempts)
-            await inner.TryLockAsync(memberId, ct); // the other request wins
-        return count;
-    }
+    private readonly Pbkdf2PasswordHasher _real = new();
+    private readonly ConcurrentQueue<string> _checked = new();
 
-    public Task<bool> TryLockAsync(long memberId, CancellationToken ct = default) => inner.TryLockAsync(memberId, ct);
+    public IReadOnlyCollection<string> Checked => _checked;
+
+    public (string Hash, string Salt) HashNewPassword(string plainPassword) => _real.HashNewPassword(plainPassword);
+
+    public bool Verify(string plainPassword, string storedHash, string storedSalt)
+    {
+        _checked.Enqueue(plainPassword);
+        onVerify?.Invoke(plainPassword);
+        return _real.Verify(plainPassword, storedHash, storedSalt);
+    }
+}
+
+/// <summary>An eReg whose answer, or failure, the test decides per call. Counts its calls.</summary>
+internal sealed class ScriptedEreg(Func<bool> answer) : IEregService
+{
+    private int _calls;
+    public int Calls => _calls;
+
+    public Task<bool> ValidateMasterActivation(string username, string password)
+    {
+        Interlocked.Increment(ref _calls);
+        return Task.FromResult(answer());
+    }
 }
 
 internal static class LockoutTestKit
@@ -100,10 +179,15 @@ internal static class LockoutTestKit
 
     public static LoginService Login(
         CdnsDbContext db, IMemberActivityLogger logger, ILoginLockoutStore store,
-        TimeProvider? clock = null, bool eregOk = false)
-    {
-        var time = clock ?? TimeProvider.System;
-        return new LoginService(db, new Pbkdf2PasswordHasher(), new StubEreg(eregOk), new StubIssuer(),
-            new AuthTicketStore(TestCache.Create(), time), logger, store, time);
-    }
+        TimeProvider? clock = null, bool eregOk = false,
+        IPasswordHasher? hasher = null, IEregService? ereg = null) =>
+        new(db, hasher ?? new Pbkdf2PasswordHasher(), ereg ?? new StubEreg(eregOk), new StubIssuer(),
+            new AuthTicketStore(TestCache.Create(), clock ?? TimeProvider.System), logger, store);
+
+    /// <summary>A profile service for change-password only: it never touches photo storage.</summary>
+    public static ProfileService Profile(
+        CdnsDbContext db, long memberId, IMemberActivityLogger logger, ILoginLockoutStore store,
+        IPasswordHasher? hasher = null) =>
+        new(db, new FakeCurrentUser(memberId), hasher ?? new Pbkdf2PasswordHasher(), storage: null!,
+            new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, logger, store);
 }

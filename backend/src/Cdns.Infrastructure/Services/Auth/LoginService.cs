@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Cdns.Application.Auth;
 using Cdns.Application.Interfaces;
 using Cdns.Domain.Enums;
@@ -16,9 +17,12 @@ public class LoginService : ILoginService
     private readonly AuthTicketStore _tickets;
     private readonly IMemberActivityLogger _activity;
     private readonly ILoginLockoutStore _lockout;
-    private readonly TimeProvider _clock;
 
     private const string LoginOperation = "LoginService.LoginAsync";
+
+    // Random bytes in the stored format (64-byte hash, 34-byte salt): no password matches them.
+    private static readonly string DummyHash = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
+    private static readonly string DummySalt = Convert.ToBase64String(RandomNumberGenerator.GetBytes(34));
 
     /// <summary>How long the master activation ticket issued at login stays valid.</summary>
     public static readonly TimeSpan ActivationTicketLifetime = TimeSpan.FromMinutes(15);
@@ -30,8 +34,7 @@ public class LoginService : ILoginService
         IAuthResultIssuer issuer,
         AuthTicketStore tickets,
         IMemberActivityLogger activity,
-        ILoginLockoutStore lockout,
-        TimeProvider clock)
+        ILoginLockoutStore lockout)
     {
         _db = db;
         _hasher = hasher;
@@ -40,52 +43,69 @@ public class LoginService : ILoginService
         _tickets = tickets;
         _activity = activity;
         _lockout = lockout;
-        _clock = clock;
     }
 
 
     public async Task<LoginResult> LoginAsync(string userName, string password, CancellationToken ct = default)
     {
-        var memberUser = await _db.MemberUsers
+        // No stored password is blank. Rejected before the lookup, so the answer and its timing are
+        // the same for every user name, and no attempt is used.
+        if (string.IsNullOrWhiteSpace(password))
+            return new LoginResult.InvalidCredentials();
+
+        // Stored user names have no surrounding spaces (signup trims them too); citext ignores case.
+        userName = (userName ?? string.Empty).Trim();
+
+        // Not tracked: the lockout store updates this row while the request runs.
+        var memberUser = await _db.MemberUsers.AsNoTracking()
             .Include(u => u.Member)
             .FirstOrDefaultAsync(u => u.UserName == userName, ct);
 
-        if (memberUser is null)
-            return new LoginResult.InvalidCredentials();
+        // A master pending activation is checked by eReg and is legitimately NotActive until then,
+        // so the status check does not apply to it.
+        var needsEreg = memberUser is
+            { MemberType: MemberType.CompanyMasterMember, RequiredEregVerification: true };
 
-        if (memberUser.IsWrongAttempt)
+        // Generic response: callers must not be able to distinguish an unknown or disabled account
+        // from a wrong password (enumeration / insider-knowledge risk). The dummy check costs the
+        // same as a real one, so the response time does not give it away either.
+        if (memberUser is null || (!needsEreg && memberUser.UserStatusType != UserStatusType.Active))
         {
-            if ((memberUser.LastLoginAttemptDateTime ?? DateTimeOffset.MinValue) + LoginLockoutPolicy.Window < _clock.GetUtcNow())
-            {
-                // The lock has expired: auto-unlock and treat this as a fresh attempt. The failures
-                // that tripped it are older than the window, so the count starts again from 0.
-                memberUser.IsWrongAttempt = false;
-                await _db.SaveChangesAsync(ct);
-            }
-            else
-            {
-                return new LoginResult.AccountLocked();
-            }
+            _hasher.Verify(password, DummyHash, DummySalt);
+            return new LoginResult.InvalidCredentials();
         }
 
+        // Reserved and committed before the password is checked. If this throws, nothing is checked.
+        // Null: the account is locked, or every attempt in the window is used or still being checked.
+        var attempt = await _lockout.TryReserveAsync(memberUser.MemberId);
+        if (attempt is null)
+            return new LoginResult.AccountLocked();
+
         // Master activation: eReg validates credentials instead of a local password check
-        if (memberUser.MemberType == MemberType.CompanyMasterMember && memberUser.RequiredEregVerification)
+        if (needsEreg)
         {
-            var eregOk = await _ereg.ValidateMasterActivation(userName, password);
+            bool eregOk;
+            try
+            {
+                eregOk = await _ereg.ValidateMasterActivation(userName, password);
+            }
+            catch (EregUnavailableException) when (!ct.IsCancellationRequested)
+            {
+                // eReg gave no answer, so the attempt is given back. Any other error, or a client
+                // that has gone away, keeps it.
+                await _lockout.TryReleaseAsync(memberUser.MemberId, attempt);
+                throw;
+            }
+
             if (!eregOk)
             {
-                var count = await _lockout.RecordFailureAndCountAsync(
-                    memberUser.MemberId, MemberActivityEvent.LoginFailed, LoginOperation, "EregRejected", ct);
-
-                if (count >= LoginLockoutPolicy.MaxFailedAttempts)
-                {
-                    if (await _lockout.TryLockAsync(memberUser.MemberId, ct))
-                        await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.AccountLocked, LoginOperation, "TooManyFailures");
-                    return new LoginResult.AccountLocked();
-                }
-
-                return new LoginResult.InvalidCredentials();
+                return await RecordFailureAsync(memberUser.MemberId, attempt, "EregRejected")
+                    ? new LoginResult.AccountLocked()
+                    : new LoginResult.InvalidCredentials();
             }
+
+            // Accepted: this attempt does not count, but earlier failures still do.
+            await _lockout.TryReleaseAsync(memberUser.MemberId, attempt);
 
             // A fresh random ticket, valid 15 minutes, carries the client through the activation flow.
             var ticket = _tickets.Issue(
@@ -95,39 +115,33 @@ public class LoginService : ILoginService
             return new LoginResult.MasterActivationRequired(ticket);
         }
 
-        // Status check lives here — AFTER the eReg branch — so CompanyMasterMembers with
-        // RequiredEregVerification (legitimately NotActive until activation completes) are
-        // not blocked. Generic response: callers must not be able to distinguish a disabled
-        // account from a wrong password (enumeration / insider-knowledge risk).
-        if (memberUser.UserStatusType != UserStatusType.Active)
-            return new LoginResult.InvalidCredentials();
-
         if (!_hasher.Verify(password, memberUser.Password, memberUser.PasswordSalt))
         {
-            var count = await _lockout.RecordFailureAndCountAsync(
-                memberUser.MemberId, MemberActivityEvent.LoginFailed, LoginOperation, "WrongPassword", ct);
-
-            if (count >= LoginLockoutPolicy.MaxFailedAttempts)
-            {
-                // Only the request that flipped the lock logs it, and it keeps today's generic
-                // answer. A racing request that found the lock already set answers as a locked account.
-                if (!await _lockout.TryLockAsync(memberUser.MemberId, ct))
-                    return new LoginResult.AccountLocked();
-
-                await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.AccountLocked, LoginOperation, "TooManyFailures");
-            }
-
+            // The attempt that sets the lock keeps the generic answer; the next one is told.
+            await RecordFailureAsync(memberUser.MemberId, attempt, "WrongPassword");
             return new LoginResult.InvalidCredentials();
         }
 
-        memberUser.IsWrongAttempt = false;
-        memberUser.LastLoginAttemptDateTime = _clock.GetUtcNow();
-        await _db.SaveChangesAsync(ct);
+        // Clears the counter. False only when the account was locked in a later window meanwhile.
+        if (!await _lockout.TryCompleteLoginAsync(memberUser.MemberId, attempt))
+            return new LoginResult.AccountLocked();
 
         var sessionToken = await _issuer.IssueAsync(memberUser.MemberId, memberUser.UserName, ct);
-        // LoginSucceeded is also the reset marker that restarts the failed-attempt count.
         await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.LoginSucceeded, LoginOperation);
         var portal = memberUser.MemberType == MemberType.CompanyMasterMember ? "Company" : "Member";
         return new LoginResult.Success(sessionToken, portal);
+    }
+
+    /// <summary>
+    /// Keeps the reserved attempt, locks the account if it was the last one, then writes the
+    /// history rows (best effort). True when this call set the lock.
+    /// </summary>
+    private async Task<bool> RecordFailureAsync(long memberId, PasswordAttempt attempt, string reason)
+    {
+        var locked = await _lockout.TryLockAsync(memberId, attempt);
+        await _activity.LogAsync(memberId, MemberActivityEvent.LoginFailed, LoginOperation, reason);
+        if (locked)
+            await _activity.LogAsync(memberId, MemberActivityEvent.AccountLocked, LoginOperation, "TooManyFailures");
+        return locked;
     }
 }

@@ -2402,6 +2402,16 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("password");
 
+                    b.Property<DateTimeOffset?>("PasswordAttemptWindowStart")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("password_attempt_window_start");
+
+                    b.Property<int>("PasswordAttemptsUsed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("password_attempts_used");
+
                     b.Property<string>("PasswordSalt")
                         .IsRequired()
                         .HasColumnType("text")

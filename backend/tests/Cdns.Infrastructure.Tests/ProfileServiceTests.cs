@@ -46,7 +46,7 @@ public class ProfileServiceTests
             http.HttpContext!.Request.Headers.Cookie = $"session_id={sid}";
 
         var svc = new ProfileService(db, new FakeCurrentUser(memberId), Hasher, storage,
-            http, ActivityTestDoubles.RealLogger(db), LockoutTestKit.Store(db), TimeProvider.System);
+            http, ActivityTestDoubles.RealLogger(db), LockoutTestKit.Store(db));
         return (svc, db, storage, http);
     }
 
@@ -101,7 +101,8 @@ public class ProfileServiceTests
 
         await svc.ChangePasswordAsync("wrong", "NewPass#123");
 
-        // The failure row is what the shared lockout counts; it never holds the password.
+        // One history row, which never holds the password; the attempt itself is on member_users.
+        Assert.Equal(1, db.MemberUsers.Single().PasswordAttemptsUsed);
         var row = Assert.Single(db.MemberActivityLogs);
         Assert.Equal("PasswordChangeFailed", row.Activity);
         Assert.Contains("WrongCurrentPassword", row.ActivityJson);
@@ -184,31 +185,6 @@ public class ProfileServiceTests
         Assert.Equal(3, failed.Count);
         Assert.All(failed, r => Assert.Contains("WrongCurrentPassword", r.ActivityJson));
         Assert.Equal(1, db.MemberActivityLogs.Count(r => r.Activity == "AccountLocked"));
-    }
-
-    [Fact]
-    public async Task ChangePassword_LosingTheLockRace_ReportsLocked_AndWritesNoLockRow()
-    {
-        var name = nameof(ChangePassword_LosingTheLockRace_ReportsLocked_AndWritesNoLockRow);
-        var db = TestHelpers.CreateDb(name);
-        await using var _db = db;
-        SeedMemberUser(db, 1, "Current#123");
-        var storage = new FileSystemProfileImageStorage(
-            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Cdns:Storage:ProfileImagesPath"] = Path.Combine(Path.GetTempPath(), "cdns-tests", Guid.NewGuid().ToString("N")),
-            }).Build(),
-            new FakeHostEnvironment());
-        var svc = new ProfileService(db, new FakeCurrentUser(1), Hasher, storage,
-            new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, ActivityTestDoubles.RealLogger(db),
-            new LosesRaceLockoutStore(LockoutTestKit.Store(db)), TimeProvider.System);
-
-        for (var i = 0; i < 4; i++)
-            Assert.IsType<ChangePasswordResult.IncorrectCurrentPassword>(await svc.ChangePasswordAsync("wrong", "NewPass#123"));
-
-        Assert.IsType<ChangePasswordResult.AccountLocked>(await svc.ChangePasswordAsync("wrong", "NewPass#123"));
-        Assert.True(db.MemberUsers.Single().IsWrongAttempt);
-        Assert.Equal(0, db.MemberActivityLogs.Count(r => r.Activity == "AccountLocked"));
     }
 
     [Fact]

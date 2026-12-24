@@ -26,7 +26,16 @@ public sealed class MemberActivityLogger(
     {
         try
         {
-            var row = CreateRow(httpContextAccessor, memberId, activityEvent, operation, reason, clock.GetUtcNow());
+            var row = new MemberActivityLog
+            {
+                MemberId = memberId,
+                Activity = activityEvent.ToString(),
+                ActivityJson = JsonSerializer.Serialize(BuildDetails(reason)),
+                StoredProcedureName = operation.Length > MaxOperationLength
+                    ? operation[..MaxOperationLength]
+                    : operation,
+                LogDateTime = clock.GetUtcNow(),
+            };
 
             using var scope = scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<CdnsDbContext>();
@@ -42,21 +51,7 @@ public sealed class MemberActivityLogger(
         }
     }
 
-    /// <summary>One row in the shape every writer uses (also the lockout store).</summary>
-    internal static MemberActivityLog CreateRow(
-        IHttpContextAccessor http, long memberId, MemberActivityEvent activityEvent,
-        string operation, string? reason, DateTimeOffset at) => new()
-    {
-        MemberId = memberId,
-        Activity = activityEvent.ToString(),
-        ActivityJson = JsonSerializer.Serialize(BuildDetails(http, reason)),
-        StoredProcedureName = operation.Length > MaxOperationLength
-            ? operation[..MaxOperationLength]
-            : operation,
-        LogDateTime = at,
-    };
-
-    private static Dictionary<string, string> BuildDetails(IHttpContextAccessor httpContextAccessor, string? reason)
+    private Dictionary<string, string> BuildDetails(string? reason)
     {
         var details = new Dictionary<string, string>();
         var context = httpContextAccessor.HttpContext;

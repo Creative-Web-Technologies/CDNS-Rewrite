@@ -27,7 +27,6 @@ public sealed class ProfileService : IProfileService
     private readonly IHttpContextAccessor _http;
     private readonly IMemberActivityLogger _activity;
     private readonly ILoginLockoutStore _lockout;
-    private readonly TimeProvider _clock;
 
     private const string ChangePasswordOperation = "ProfileService.ChangePasswordAsync";
     private const string ChangeEmailOperation = "ProfileService.ChangeNotificationEmailAsync";
@@ -42,8 +41,7 @@ public sealed class ProfileService : IProfileService
         IProfileImageStorage storage,
         IHttpContextAccessor http,
         IMemberActivityLogger activity,
-        ILoginLockoutStore lockout,
-        TimeProvider clock)
+        ILoginLockoutStore lockout)
     {
         _db = db;
         _currentUser = currentUser;
@@ -52,7 +50,6 @@ public sealed class ProfileService : IProfileService
         _http = http;
         _activity = activity;
         _lockout = lockout;
-        _clock = clock;
     }
 
     private async Task<MemberUser> LoadMemberUserAsync(CancellationToken ct)
@@ -90,50 +87,41 @@ public sealed class ProfileService : IProfileService
     {
         var mu = await LoadMemberUserAsync(ct);
 
-        // Respect the login lockout: an active lock (within the window) rejects
-        // generically; an expired one auto-clears, exactly like LoginService.
-        if (mu.IsWrongAttempt)
-        {
-            if ((mu.LastLoginAttemptDateTime ?? DateTimeOffset.MinValue) + LoginLockoutPolicy.Window < _clock.GetUtcNow())
-            {
-                mu.IsWrongAttempt = false;
-                await _db.SaveChangesAsync(ct);
-            }
-            else
-            {
-                // Lock still holds → reject distinctly (the current session is unaffected).
-                return new ChangePasswordResult.AccountLocked();
-            }
-        }
+        // Uses the SAME attempts as login, reserved before the password is checked. Null: the
+        // account is locked, or every attempt in the window is used or still being checked.
+        // Rejected distinctly; the current session is unaffected.
+        var attempt = await _lockout.TryReserveAsync(mu.MemberId);
+        if (attempt is null)
+            return new ChangePasswordResult.AccountLocked();
 
         if (!_hasher.Verify(currentPassword, mu.Password, mu.PasswordSalt))
         {
-            // Counts toward the SAME failed-attempt lockout as login (shared activity rows).
-            var count = await _lockout.RecordFailureAndCountAsync(
-                mu.MemberId, MemberActivityEvent.PasswordChangeFailed, ChangePasswordOperation, "WrongCurrentPassword", ct);
+            var locked = await _lockout.TryLockAsync(mu.MemberId, attempt);
+            await _activity.LogAsync(mu.MemberId, MemberActivityEvent.PasswordChangeFailed, ChangePasswordOperation, "WrongCurrentPassword");
+            if (!locked)
+                return new ChangePasswordResult.IncorrectCurrentPassword();
 
-            if (count >= LoginLockoutPolicy.MaxFailedAttempts)
-            {
-                // Only the request that flipped the lock logs it; every request at the limit,
-                // the racing ones included, reports the lock distinctly.
-                if (await _lockout.TryLockAsync(mu.MemberId, ct))
-                    await _activity.LogAsync(mu.MemberId, MemberActivityEvent.AccountLocked, ChangePasswordOperation, "TooManyFailures");
-                return new ChangePasswordResult.AccountLocked();
-            }
-
-            return new ChangePasswordResult.IncorrectCurrentPassword();
+            await _activity.LogAsync(mu.MemberId, MemberActivityEvent.AccountLocked, ChangePasswordOperation, "TooManyFailures");
+            return new ChangePasswordResult.AccountLocked();
         }
 
+        // The current password was right but nothing changes: the attempt does not count.
         if (currentPassword == newPassword)
+        {
+            await _lockout.TryReleaseAsync(mu.MemberId, attempt);
             return new ChangePasswordResult.SameAsCurrent();
+        }
 
         if (!PasswordPolicy.IsValid(newPassword))
+        {
+            await _lockout.TryReleaseAsync(mu.MemberId, attempt);
             return new ChangePasswordResult.WeakPassword();
+        }
 
         var (hash, salt) = _hasher.HashNewPassword(newPassword);
         mu.Password = hash;
         mu.PasswordSalt = salt;
-        mu.IsWrongAttempt = false;
+        LoginLockoutStore.MarkReset(_db, mu); // saved together with the new password below
 
         // Invalidate the member's OTHER sessions; keep the current one so the
         // user stays signed in on this device.
@@ -149,7 +137,6 @@ public sealed class ProfileService : IProfileService
             _db.MemberLoginSessions.RemoveRange(others);
 
         await _db.SaveChangesAsync(ct);
-        // PasswordChanged is also a reset marker that restarts the failed-attempt count.
         await _activity.LogAsync(mu.MemberId, MemberActivityEvent.PasswordChanged, ChangePasswordOperation);
         return new ChangePasswordResult.Success();
     }

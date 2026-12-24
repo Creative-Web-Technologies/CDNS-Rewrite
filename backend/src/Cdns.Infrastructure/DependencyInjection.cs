@@ -75,7 +75,7 @@ public static class DependencyInjection
         services.AddEmail(configuration);
         services.AddScoped<IAuthResultIssuer, MemberLoginSessionIssuer>();
         services.AddScoped<IMemberActivityLogger, MemberActivityLogger>();
-        // Failed-attempt lockout counted from member_activity_logs (survives restarts, shared by instances).
+        // Attempt counter and lock on member_users (survives restarts, shared by instances).
         services.AddScoped<ILoginLockoutStore, LoginLockoutStore>();
         services.AddScoped<ILoginService, LoginService>();
         services.AddScoped<IMasterActivationService, MasterActivationService>();

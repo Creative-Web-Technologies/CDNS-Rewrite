@@ -27,7 +27,7 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **Transaction / concurrency:** No explicit transaction. Two saves for session + login detail are independent. A partial failure on the login-detail write is logged and swallowed (`MemberLoginSessionIssuer.cs:76`).
 
-**Lockout:** Failures are counted from `member_activity_logs` rows (`LoginLockoutStore`). After 5 failures inside a sliding 20-minute window (since the latest reset marker), `IsWrongAttempt` is set in the DB by one conditional UPDATE. Auto-unlock after 20 minutes.
+**Lockout:** Each attempt is reserved on `member_users` (`password_attempts_used`, `password_attempt_window_start`) by one conditional UPDATE in `LoginLockoutStore`, before the password is checked or eReg is called. At most 5 attempts are allowed per 20-minute window, counted from the window's first attempt. When the fifth fails, `IsWrongAttempt` is set. Further attempts are refused without a password check, also while the five are still being checked. The lock expires after 20 minutes. `member_activity_logs` is history only.
 
 **Status / error codes:** 200 `{type:"success"}`, 200 `{type:"masterActivationRequired"}`, 401 `{code:"AccountLocked"}`, 401 `{code:"InvalidCredentials"}`, 500 on unexpected path.
 
@@ -397,7 +397,7 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **User scoping:** `LoadMemberUserAsync` scoped to current user. CONFIRMED.
 
-**Lockout:** Shares the same failed-attempt counter as `LoginService` (`AuthCacheKeys.WrongAttempts`). After 5 wrong `CurrentPassword` attempts, the account is locked. CONFIRMED.
+**Lockout:** Uses the same attempt counter on `member_users` as `LoginService` (`ILoginLockoutStore`), reserved before `CurrentPassword` is checked. The fifth failure locks the account and returns 423. A correct current password with a weak or unchanged new one gives the attempt back. CONFIRMED.
 
 **Other-session invalidation:** `ProfileService.cs:148-153` — removes all sessions except the current one. CONFIRMED.
 
@@ -668,9 +668,9 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **Multi-session:** No limit on concurrent sessions. A user can log in from multiple devices simultaneously.
 
-**Restart behaviour:** Both the lock (`IsWrongAttempt`, `LastLoginAttemptDateTime`) and the partial failure count (rows in `member_activity_logs`) are in the database, so a restart keeps both and every instance sees the same count. Auto-unlock still re-checks `LastLoginAttemptDateTime`. (Previously the partial count was in `IMemoryCache` and was lost on restart.)
+**Restart behaviour:** The lock (`IsWrongAttempt`, `LastLoginAttemptDateTime`) and the attempt counter (`PasswordAttemptsUsed`, `PasswordAttemptWindowStart`) are both on `member_users`, so a restart keeps them. An attempt that was being checked when the process stopped stays used until its window ends.
 
-**Multi-instance behaviour:** `IMemoryCache` is per-process. Across two instances, failed-attempt counts are not shared. An attacker hitting alternating instances can exceed 5 attempts before triggering the DB-persisted lock. After the DB lock is set by one instance, the other instance will also read and enforce it (DB check happens before cache). The effective attempt limit is `(5 × number_of_instances) - (instances - 1)` before the DB lock triggers. This is a medium reliability concern for multi-instance deployments.
+**Multi-instance behaviour:** Every instance uses the same counter on `member_users`. Reserving an attempt is one conditional UPDATE and PostgreSQL re-checks its conditions against the latest row, so parallel requests on any number of instances get at most 5 password checks per window. Covered by `LoginLockoutPostgresTests` (30 parallel requests, exactly 5 checks). The rate-limit counters are still per process; see D7 in `04-quality-production.md`.
 
 ---
 
@@ -696,7 +696,7 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 ### C.4 — Lockout (Login)
 
-**Mechanism:** Failure rows in `member_activity_logs` counted per member + DB-persisted `IsWrongAttempt` flag. 5 failures inside a sliding 20-minute window triggers lockout. Auto-unlock after 20 minutes.
+**Mechanism:** Attempt counter and `IsWrongAttempt` flag on `member_users`. 5 attempts per 20-minute window, measured from the first attempt; the window does not slide. The fifth failure sets the lock, which expires after 20 minutes. A successful login, a password change, a verified reset code and a password reset clear the counter and the lock. If eReg is unavailable the attempt is given back; if the client disconnects it is not.
 
 **Password change shares the lockout:** `ProfileService.ChangePasswordAsync` increments the same counter as `LoginService`. CONFIRMED.
 
@@ -741,7 +741,7 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **`POST /api/auth/password-reset/forgot-password`:** Always returns `{sent:true}` (200). Enumeration prevented. CONFIRMED.
 
-**`POST /api/auth/login`:** Invalid credentials and inactive accounts return the same `{code:"InvalidCredentials"}` 401. Enumeration prevented. CONFIRMED.
+**`POST /api/auth/login`:** Unknown users, inactive accounts, wrong passwords and blank passwords all return the same `{code:"InvalidCredentials"}` 401. Unknown and inactive accounts run one dummy password hash, so the hashing time no longer gives them away. Remaining signals: a real account also does the attempt-counter and history writes, and a locked account returns `AccountLocked`, which shows that it exists (accepted). CONFIRMED.
 
 ---
 
