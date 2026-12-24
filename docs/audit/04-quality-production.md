@@ -229,11 +229,11 @@ Searched: `find ./frontend -name "*.test.*" -o -name "*.spec.*"` — zero result
 | Oracle ASYCUDA connection | `ConnectionStrings:AsycudaDb` | Yes (Worker) | Throws at first Worker use, not startup (`AsycudaSyncService.cs:14-17`) | |
 | Profile images path | `Cdns:Storage:ProfileImagesPath` | No (defaults to `uploads/profile-images`) | Writability probe at startup (`Program.cs:62-88`) | Relative paths resolve against content root |
 | Reverse proxy IPs | `Proxy:KnownProxies`, `Proxy:KnownNetworks` | No | No validation | Required for correct RemoteIp in production behind a proxy |
-| eReg fake flag | `Ereg:UseFake` | No (defaults to false) | No validation | If `true` in production, `FakeEregService` is used instead of `ClosedEregService` |
-| eReg fake password | `Ereg:FakeValidPassword` | No | No validation | Fallback: `"Ereg@12345"` hardcoded in `FakeEregService.cs:16` |
+| eReg address and signing secret | `Ereg:ApiUrl`, `Ereg:Secret` | Outside Development, for Master activation | Startup warning, not a failure | Missing, placeholder or non-https: `ClosedEregService` answers "unavailable" |
+| eReg fake password | `Ereg:FakeValidPassword` | Development only | Startup warning | No fallback; a missing or placeholder value is never accepted |
 | Support phone | `Cdns:Support:Phone` | No | No validation | Static display value |
 
-**Status: Partial** — required secrets are validated at startup. `AsycudaDb` is not validated until first Worker tick. The `Ereg:UseFake` escape hatch has no production guard.
+**Status: Partial** — required secrets are validated at startup. `AsycudaDb` is not validated until first Worker tick. The `Ereg:UseFake` flag was removed on 24 Dec 2026.
 
 ### D2 — Startup Validation of Secrets and Paths
 
@@ -401,7 +401,7 @@ The vulnerable package was `Microsoft.OpenApi` 2.0.0, a transitive dependency of
 | `AuthSeedData` + `MemberPortalSeedData` (seed accounts `Test@12345`) | Dev accounts in DB | Gated by `app.Environment.IsDevelopment()` at `Program.cs:124-131`. Safe. |
 | Swagger (`app.MapOpenApi()`) | API schema exposure | Gated by `IsDevelopment()` at `Program.cs:191` (mapping at `Program.cs:199`). Safe. |
 | `/api/dev/subscriptions/rekey` endpoint | Maintenance endpoint bypassing normal flow | Gated by `IsDevelopment()` at `Program.cs:136`. Safe. |
-| `FakeEregService` | Fake eReg credential validation | **Partially gated.** Registered when `environment.IsDevelopment() || configuration.GetValue<bool>("Ereg:UseFake")` (`DependencyInjection.cs:53-55`). The `Ereg:UseFake=true` flag can enable the fake in any environment including production. Fake password falls back to `"Ereg@12345"` if `Ereg:FakeValidPassword` is not set. |
+| `FakeEregService` | Fake eReg credential validation | Registered in Development only (`EregSetup.cs`); no setting enables it elsewhere, and it has no default password. Safe. |
 | `LoggingEmailService` | OTP emails only logged, never sent | **Not gated — registered in all environments.** `DependencyInjection.cs:58`. No SMTP/SendGrid implementation exists. |
 | `ContainerStatusMapping` / `AsycudaStatusResolver` dev data | Status display depends on `container_status_mappings` and `cus_dec_status_mappings` being populated | These tables are populated only by the seed SQL files (`docs/dev-sql/`). Production tables will be empty unless seeded separately. If empty, all ASYCUDA statuses show as-is (the fallback behavior). No crash, but status names will be raw ASYCUDA codes. |
 
@@ -433,7 +433,7 @@ Both core user flows are broken in production. This is a known stub (`// Stub un
 
 ---
 
-### QA-2 — High — `ClosedEregService` always returns `false`: Master Activation is blocked in production — CONFIRMED
+### QA-2 — High — `ClosedEregService` always returns `false`: Master Activation is blocked in production — CONFIRMED — RESOLVED 24 Dec 2026
 
 **File:** `backend/src/Cdns.Infrastructure/ExternalServices/FakeEregService.cs:22-36`
 
@@ -451,6 +451,8 @@ internal sealed class ClosedEregService : IEregService
 
 In non-Development environments where `Ereg:UseFake` is not set, `ClosedEregService` is registered (`DependencyInjection.cs:56-57`). It always returns `false`, meaning `MasterActivationService` will reject every activation attempt. No real eReg service implementation exists (it is `// explicitly deferred`). The Master Activation flow is completely non-functional in production unless `Ereg:UseFake=true` is configured — which then uses a fake password check.
 
+**Resolved 24 Dec 2026:** `Ereg:UseFake` and the hard-coded password were removed. Development runs `FakeEregService`; elsewhere the real `EregService` runs when `Ereg:ApiUrl` (https) and `Ereg:Secret` are set and are not placeholders, otherwise `ClosedEregService`, which answers "unavailable" (no login attempt used) with a startup warning. The rule is in `EregSetup.cs`.
+
 ---
 
 ### QA-3 — High — No global exception handler: unhandled infrastructure exceptions return raw 500s — CONFIRMED
@@ -461,7 +463,7 @@ No `app.UseExceptionHandler(...)`, `app.UseDeveloperExceptionPage()`, or `builde
 
 ---
 
-### QA-4 — Medium — `Ereg:UseFake=true` enables fake eReg with default password `"Ereg@12345"` in any environment — CONFIRMED
+### QA-4 — Medium — `Ereg:UseFake=true` enables fake eReg with default password `"[removed]"` in any environment — CONFIRMED — RESOLVED 24 Dec 2026
 
 **File:** `backend/src/Cdns.Infrastructure/DependencyInjection.cs:53-55` and `FakeEregService.cs:16`
 
@@ -474,10 +476,12 @@ if (useFake)
 
 ```csharp
 // FakeEregService.cs:16
-var validPassword = _config["Ereg:FakeValidPassword"] ?? "Ereg@12345";
+var validPassword = _config["Ereg:FakeValidPassword"] ?? "[removed]";
 ```
 
-If a production environment accidentally sets `Ereg:UseFake=true` (or if a staging environment uses it without setting `Ereg:FakeValidPassword`), Master Activation will accept the hardcoded default password `"Ereg@12345"`. This is a configuration-time security risk. There is no production guard on this flag.
+If a production environment accidentally sets `Ereg:UseFake=true` (or if a staging environment uses it without setting `Ereg:FakeValidPassword`), Master Activation will accept the hardcoded default password `"[removed]"`. This is a configuration-time security risk. There is no production guard on this flag.
+
+**Resolved 24 Dec 2026:** see QA-2. The old password is still in the git history, so it must not be used anywhere.
 
 ---
 

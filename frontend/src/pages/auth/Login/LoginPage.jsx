@@ -73,7 +73,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
-  // 'invalid' | 'locked' | 'network' | 'captcha' | 'empty-username' | 'empty-password' | null
+  // 'invalid' | 'locked' | 'ereg-unavailable' | 'network' | 'captcha' | 'empty-username' | 'empty-password' | null
   const [loginError, setLoginError] = useState(null);
   // Turnstile tokens are single-use: cleared after every attempt and whenever the form is hidden.
   const [turnstileToken, setTurnstileToken] = useState('');
@@ -174,6 +174,9 @@ export default function LoginPage() {
     } catch (err) {
       if (err.code === 'CaptchaFailed') {
         setLoginError('captcha');
+      } else if (err.code === 'EregUnavailable') {
+        // A 503, so this must come before the generic server error below.
+        setLoginError('ereg-unavailable');
       } else if (!err.status || err.status >= 500) {
         setLoginError('network');
       } else if (err.code === 'AccountLocked') {
@@ -369,6 +372,16 @@ export default function LoginPage() {
                 icon={<Lock size={20} color="#6B3D06" />}
                 title="Account locked"
                 body="Too many failed attempts. Try again in 20 minutes, or reset your password."
+              />
+            </Rise>
+          )}
+          {loginError === 'ereg-unavailable' && (
+            <Rise delay={0}>
+              <Banner
+                variant="warning"
+                icon={<Info size={20} color="#6B3D06" />}
+                title="eReg is not available right now"
+                body="We couldn't check your eReg password, so your account is not activated yet. Please try again later."
               />
             </Rise>
           )}

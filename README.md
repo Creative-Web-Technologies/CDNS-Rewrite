@@ -184,6 +184,21 @@ In staging and production, supply it as an environment variable instead — neve
 Cdns__MemberSubscriptionSecret=<staging-or-prod-value>
 ```
 
+**eReg (a Master's first login): `Ereg:ApiUrl` and `Ereg:Secret`**
+
+Outside Development, supply both as environment variables. The address must be `https://`:
+
+```
+Ereg__ApiUrl=<ereg-https-url>
+Ereg__Secret=<ereg-signing-secret>
+```
+
+If either is missing or still a placeholder, the API starts and logs a warning, and Masters who
+have not activated their account yet are told to try again later. Everyone else signs in as usual.
+
+Development never calls the real eReg. It uses a fake that accepts one password for every Master:
+set `Ereg:FakeValidPassword` in your `appsettings.Development.json`. There is no default.
+
 **Profile image storage: `Cdns:Storage:ProfileImagesPath`**
 
 Profile photos are stored on a server folder (never under a web root). A non-secret

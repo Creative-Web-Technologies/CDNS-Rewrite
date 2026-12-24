@@ -747,9 +747,9 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 ### C.8 — Activation and the Fake eReg Guard Outside Development
 
-**`FakeEregService`:** Registered in Development (always) OR when `Ereg:UseFake=true` in any environment (`DependencyInjection.cs:53-55`). The default fake password is `"Ereg@12345"` (hardcoded in source code, `FakeEregService.cs:14`). See **API-4**.
+**`FakeEregService`:** Runs in Development only (`EregSetup.cs`). It accepts only `Ereg:FakeValidPassword`; a missing or placeholder value is never accepted. Updated 24 Dec 2026, see **API-4**.
 
-**`ClosedEregService`:** Fail-closed (`return false`) in non-Development without `Ereg:UseFake`. eReg validation fails but logs an error, so a misconfiguration is visible. CONFIRMED.
+**`ClosedEregService`:** Runs outside Development when eReg is not configured. It throws `EregUnavailableException` (no login attempt used) and a warning is logged at startup. Updated 24 Dec 2026.
 
 ---
 
@@ -930,7 +930,7 @@ A holder of an AcknowledgementOnly subscription can directly call `/api/cusdec/{
 
 ---
 
-### API-4 — High — `Ereg:UseFake=true` can be set in production, exposing a hardcoded bypass password — CONFIRMED
+### API-4 — High — `Ereg:UseFake=true` can be set in production, exposing a hardcoded bypass password — CONFIRMED — RESOLVED 24 Dec 2026
 
 **Files:** `DependencyInjection.cs:53-55`, `FakeEregService.cs:14`
 
@@ -943,12 +943,14 @@ if (useFake)
 
 ```csharp
 // FakeEregService.cs:14
-var validPassword = _config["Ereg:FakeValidPassword"] ?? "Ereg@12345";
+var validPassword = _config["Ereg:FakeValidPassword"] ?? "[removed]";
 ```
 
-If `Ereg:UseFake=true` is set in a production environment, the eReg master activation check is bypassed. Any user who guesses or knows the fake password (`"Ereg@12345"` from the source code, or whatever value is in `Ereg:FakeValidPassword`) can activate a master account. The default value is public (source code is in this repo).
+If `Ereg:UseFake=true` is set in a production environment, the eReg master activation check is bypassed. Any user who guesses or knows the fake password (`"[removed]"` from the source code, or whatever value is in `Ereg:FakeValidPassword`) can activate a master account. The default value is public (source code is in this repo).
 
 **Recommendation:** Remove the `Ereg:UseFake` escape hatch from non-Development code, or add an explicit guard: `if (!environment.IsProduction()) { ... }`. The existing `ClosedEregService` (fail-closed) is the correct production default.
+
+**Resolved 24 Dec 2026:** `Ereg:UseFake` and the hard-coded password were removed. Development runs `FakeEregService`; elsewhere the real `EregService` runs when `Ereg:ApiUrl` (https) and `Ereg:Secret` are set and are not placeholders, otherwise `ClosedEregService`, which answers "unavailable" (no login attempt used) with a startup warning. The rule is in `EregSetup.cs`. The old password is still in the git history, so it must not be used anywhere.
 
 ---
 

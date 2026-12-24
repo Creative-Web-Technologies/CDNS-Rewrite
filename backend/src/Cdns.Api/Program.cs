@@ -7,6 +7,7 @@ using Cdns.Api.Middleware;
 using Cdns.Api.Security;
 using Cdns.Application.Interfaces;
 using Cdns.Infrastructure;
+using Cdns.Infrastructure.ExternalServices;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Persistence.Seed;
 using Cdns.Infrastructure.Security;
@@ -103,6 +104,10 @@ if (string.IsNullOrWhiteSpace(builder.Configuration["Cdns:MemberSubscriptionSecr
         "or supply it as the 'Cdns__MemberSubscriptionSecret' environment variable in staging/production.");
 
 var app = builder.Build();
+
+// Says so when eReg (or, in Development, the fake eReg) is not configured. The API still starts:
+// only a Master's first login needs eReg, and it answers "try again later" until this is fixed.
+app.Services.GetRequiredService<EregSetup>().LogStartupWarning(app.Logger);
 
 // Fail fast if profile image storage can't be used — a bad path means every
 // photo upload fails at runtime. Resolve a relative path against the content

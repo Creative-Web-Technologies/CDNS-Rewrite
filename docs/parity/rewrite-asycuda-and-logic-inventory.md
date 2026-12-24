@@ -151,7 +151,7 @@ payment-summary source queries exist, so there is no Oracle→Postgres mapping t
 | X-R02 | `Program.cs:43-47` | Fail-fast at startup if `Cdns:MemberSubscriptionSecret` is missing (prevents silent 500s on subscription endpoints). | NEW (rewrite-only) |
 | X-R03 | `Program.cs:56-75` | ForwardedHeaders with environment-specific known-proxy / known-network allowlist (`Proxy:KnownProxies`, `Proxy:KnownNetworks`) so client IP logging is correct behind a proxy. | NEW (rewrite-only) |
 | X-R04 | `Program.cs:85-94` | Dev-only automatic seeding (`AuthSeedData`, `MemberPortalSeedData`) on API startup. | NEW (rewrite-only) |
-| X-R05 | `FakeEregService.cs:23-45` | `ClosedEregService` fail-closed eReg stub registered in non-Dev when `Ereg:UseFake` is unset — always returns false and logs an error so a missing real eReg integration is loud, not silent. | NEW (rewrite-only) |
+| X-R05 | `EregSetup.cs`, `EregService.cs`, `FakeEregService.cs` | Real eReg check, same request and signature as legacy except that quotes, backslashes and control characters are JSON-escaped. When eReg is not configured outside Development, `ClosedEregService` answers "unavailable" and startup logs a warning. | `EregService`: legacy parity; `ClosedEregService`: NEW (rewrite-only) |
 | X-R06 | `SessionCookieAuthHandler.cs:44-49` | Every authenticated request re-loads the `MemberUser` and re-checks `UserStatusType == Active` — a disabled account loses access immediately, not only at next login. | NEW (rewrite-only) |
 
 ---

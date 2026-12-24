@@ -67,11 +67,7 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(8));
         services.AddScoped<ISignupService, SignupService>();
 
-        var useFake = environment.IsDevelopment() || configuration.GetValue<bool>("Ereg:UseFake");
-        if (useFake)
-            services.AddScoped<IEregService, FakeEregService>();
-        else
-            services.AddScoped<IEregService, ClosedEregService>();
+        services.AddEreg(configuration, environment);
         services.AddEmail(configuration);
         services.AddScoped<IAuthResultIssuer, MemberLoginSessionIssuer>();
         services.AddScoped<IMemberActivityLogger, MemberActivityLogger>();
@@ -105,6 +101,31 @@ public static class DependencyInjection
         services.AddScoped<IProfileService, ProfileService>();
 
         return services;
+    }
+
+    /// <summary>Registers the one eReg service <see cref="EregSetup"/> chose for this environment.</summary>
+    private static void AddEreg(
+        this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
+    {
+        var setup = EregSetup.From(configuration, environment);
+        services.AddSingleton(setup);
+
+        switch (setup.Mode)
+        {
+            case EregMode.Fake:
+                services.AddScoped<IEregService, FakeEregService>();
+                break;
+            case EregMode.Real:
+                services.AddHttpClient<IEregService, EregService>(client => client.Timeout = EregSetup.Timeout)
+                    // A redirect must not carry the credentials to another address; it counts as unavailable.
+                    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })
+                    // No client logging (address, headers, exceptions): EregService logs the status code only.
+                    .RemoveAllLoggers();
+                break;
+            default:
+                services.AddScoped<IEregService, ClosedEregService>();
+                break;
+        }
     }
 
     /// <summary>

@@ -467,6 +467,7 @@ public sealed class MasterMemberService(
         nameof(MemberActivityEvent.NotificationEmailChanged) => "Notification email changed",
         nameof(MemberActivityEvent.PasswordChangeFailed) => "Failed password change",
         nameof(MemberActivityEvent.AccountUnlocked) => "Account unlocked",
+        nameof(MemberActivityEvent.MasterActivated) => "Master account activated",
         _ => activity ?? "Unknown",
     };
 

@@ -1,36 +1,32 @@
 using Cdns.Application.Interfaces;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace Cdns.Infrastructure.ExternalServices;
 
-// Real implementation (HMAC-signed HTTP to eReg) is explicitly deferred.
-public class FakeEregService : IEregService
+/// <summary>
+/// Development only (see <see cref="EregSetup"/>). Accepts one shared password, from
+/// Ereg:FakeValidPassword. There is no default: when it is missing or a placeholder, the check is
+/// unavailable and nothing is accepted.
+/// </summary>
+internal sealed class FakeEregService(EregSetup setup) : IEregService
 {
-    private readonly IConfiguration _config;
-
-    public FakeEregService(IConfiguration config) => _config = config;
-
-    public Task<bool> ValidateMasterActivation(string username, string password)
-    {
-        var validPassword = _config["Ereg:FakeValidPassword"] ?? "Ereg@12345";
-        return Task.FromResult(password == validPassword);
-    }
+    public Task<bool> ValidateMasterActivation(string username, string password) =>
+        setup.FakePassword is null
+            ? throw new EregUnavailableException($"{EregSetup.FakePasswordKey} is not set.")
+            : Task.FromResult(password == setup.FakePassword);
 }
 
-// Registered in non-Development environments when Ereg:UseFake is not set.
-// Fail-closed: always returns false and logs an error so misconfiguration is visible.
-internal sealed class ClosedEregService : IEregService
+/// <summary>
+/// Runs outside Development while eReg is not configured. It cannot judge a password, so it answers
+/// "unavailable" and not "wrong": no login attempt is used, and nobody is locked out by it.
+/// </summary>
+internal sealed class ClosedEregService(ILogger<ClosedEregService> logger) : IEregService
 {
-    private readonly ILogger<ClosedEregService> _logger;
-
-    public ClosedEregService(ILogger<ClosedEregService> logger) => _logger = logger;
-
     public Task<bool> ValidateMasterActivation(string username, string password)
     {
-        _logger.LogError(
-            "eReg validation attempted but no real IEregService is registered. " +
-            "Configure Ereg settings or set Ereg:UseFake=true.");
-        return Task.FromResult(false);
+        logger.LogError(
+            "A Master tried to complete a first login, but eReg is not configured. Set {ApiUrlKey} and {SecretKey}.",
+            EregSetup.ApiUrlKey, EregSetup.SecretKey);
+        throw new EregUnavailableException("eReg is not configured.");
     }
 }

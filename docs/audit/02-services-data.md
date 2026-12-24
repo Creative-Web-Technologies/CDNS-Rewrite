@@ -17,15 +17,15 @@ Branch: `feature/QA-Testing` · Commit: `4792955f96869d055a762e0fca204c08071e4d4
 **Business rules:**
 - Attempt lockout: at most 5 password checks per 20-minute window, measured from the window's first attempt. The fifth failure sets `IsWrongAttempt = true` on `MemberUser`; requests return `AccountLocked` until more than 20 minutes have passed since `LastLoginAttemptDateTime`, when the next attempt clears the lock and opens a new window.
 - The counter is on `member_users` (`PasswordAttemptsUsed`, `PasswordAttemptWindowStart`; `ILoginLockoutStore` / `LoginLockoutStore`, limits in `LoginLockoutPolicy`). An attempt is reserved by one conditional UPDATE before the password check or eReg call; if that write fails, nothing is checked. Locking, giving an attempt back and completing a login are also single conditional UPDATEs, tied to the window the attempt was reserved in. The counter survives restarts and is shared by every instance. `member_activity_logs` rows are written afterwards, best effort, as history only.
-- Master activation path: if `MemberType == CompanyMasterMember && RequiredEregVerification`, credentials are validated against `IEregService.ValidateMasterActivation` (currently `FakeEregService` in Dev, `ClosedEregService` in production — always false). On success returns `MasterActivationRequired(GlobalIdentity)`. The failed-attempt lockout applies here too.
-- Status check (`UserStatusType != Active`) is deliberately placed *after* the eReg branch so pre-activated masters (legitimately `NotActive`) are not blocked.
+- Master activation path: if `MemberType == CompanyMasterMember && RequiredEregVerification`, credentials are validated against `IEregService.ValidateMasterActivation` (`FakeEregService` in Development, otherwise the real `EregService`, or `ClosedEregService` when eReg is not configured). No answer from eReg is `EregUnavailableException`: the attempt is given back and login returns 503 `EregUnavailable`. On success returns `MasterActivationRequired(GlobalIdentity)`. The failed-attempt lockout applies here too.
+- Status check: a Master waiting for activation may be `NotActive` or `Active` (`PendingMaster.cs`); `Suspended` and `Deactivated` ones are refused before eReg is called, and again when activation completes. Every other account must be `Active`.
 - On success: writes `LastLoginAttemptDateTime`, calls `IAuthResultIssuer.IssueAsync`, and logs `LoginSucceeded`, which restarts the failure count.
 
 **Queries:** `MemberUsers.Include(Member).FirstOrDefaultAsync` with `AsNoTracking`. One UPDATE to reserve the attempt and one to settle it (lock on the fifth failure, clear on success), each in its own scope, so no connection is held while the password is checked.
 
 **Cancellation:** `CancellationToken` passed through all async calls.
 
-**Problems:** See SVC-17 (ClosedEregService always fails production master login).
+**Problems:** None open. SVC-6 (ClosedEregService always fails production master login) was resolved on 24 Dec 2026.
 
 ---
 
@@ -427,10 +427,11 @@ Same calculation formulas as MemberDashboard with these scope differences:
 
 ---
 
-### A29. FakeEregService + ClosedEregService (`ExternalServices/FakeEregService.cs`, 36 lines)
+### A29. EregService, FakeEregService + ClosedEregService (`ExternalServices/`)
 
-- **FakeEregService** (Dev / `Ereg:UseFake=true`): validates against `Ereg:FakeValidPassword` (default `"Ereg@12345"`).
-- **ClosedEregService** (Production default): always returns `false`, logs `LogError`. See **SVC-17**.
+- **EregService** (outside Development, when configured): one signed POST, 10-second timeout, no retries. Only `true` and `false` judge the password.
+- **FakeEregService** (Development only): accepts only `Ereg:FakeValidPassword`; there is no default.
+- **ClosedEregService** (outside Development, when not configured): throws `EregUnavailableException`, logs `LogError`. See **SVC-6** (resolved).
 
 ---
 
@@ -868,7 +869,7 @@ The UI pages for status timeline, containers, items, taxes, inspections, and pay
 
 | Component | State | File:line |
 |-----------|-------|-----------|
-| `IEregService` (production) | `ClosedEregService` — always returns false, logs error. No real eReg HTTP client exists. | `FakeEregService.cs:23-36` |
+| `IEregService` (production) | `EregService` when `Ereg:ApiUrl` and `Ereg:Secret` are set, otherwise `ClosedEregService` (unavailable). | `EregSetup.cs` |
 | `IEmailService` | `LoggingEmailService` — OTP logged only, not sent. No SMTP/SendGrid integration. | `LoggingEmailService.cs` |
 | `MasterActivationService.SetupDefaultSubscription` | Explicit stub — logs warning, does nothing. | `MasterActivationService.cs:123-133` |
 | All child-table syncs (status, items, containers, taxes, inspections, payments) | No code exists for any of these. | — |
@@ -935,11 +936,13 @@ No sync code writes to `cus_dec_status`, `cus_dec_inspect_status`, `cus_dec_cont
 
 ---
 
-### SVC-6 — High — `ClosedEregService` permanently blocks production master login — CONFIRMED
+### SVC-6 — High — `ClosedEregService` permanently blocks production master login — CONFIRMED — RESOLVED 24 Dec 2026
 
 **File:** `FakeEregService.cs:23-36`
 
 In non-Development environments without `Ereg:UseFake=true`, `ClosedEregService` is used. It always returns `false` and logs `LogError`. Any master with `RequiredEregVerification = true` (pre-activated masters) cannot log in because their credentials can never pass eReg validation. No real eReg HTTP client exists. CONFIRMED.
+
+**Resolved 24 Dec 2026:** `Ereg:UseFake` and the hard-coded password were removed. Development runs `FakeEregService`; elsewhere the real `EregService` runs when `Ereg:ApiUrl` (https) and `Ereg:Secret` are set and are not placeholders, otherwise `ClosedEregService`, which answers "unavailable" (no login attempt used) with a startup warning. The rule is in `EregSetup.cs`.
 
 ---
 

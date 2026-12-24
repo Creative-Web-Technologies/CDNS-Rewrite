@@ -62,14 +62,15 @@ public class LoginService : ILoginService
             .FirstOrDefaultAsync(u => u.UserName == userName, ct);
 
         // A master pending activation is checked by eReg and is legitimately NotActive until then,
-        // so the status check does not apply to it.
+        // so it has its own status rule. A suspended or deactivated one never reaches eReg.
         var needsEreg = memberUser is
             { MemberType: MemberType.CompanyMasterMember, RequiredEregVerification: true };
 
         // Generic response: callers must not be able to distinguish an unknown or disabled account
         // from a wrong password (enumeration / insider-knowledge risk). The dummy check costs the
         // same as a real one, so the response time does not give it away either.
-        if (memberUser is null || (!needsEreg && memberUser.UserStatusType != UserStatusType.Active))
+        if (memberUser is null
+            || !(needsEreg ? PendingMaster.MayActivate(memberUser) : memberUser.UserStatusType == UserStatusType.Active))
         {
             _hasher.Verify(password, DummyHash, DummySalt);
             return new LoginResult.InvalidCredentials();

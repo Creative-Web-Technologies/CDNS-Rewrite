@@ -36,26 +36,41 @@ public static class AuthEndpoints
         return Results.Ok();
     }
 
+    /// <summary>
+    /// Signs in, or starts a Master's activation. 503 EregUnavailable means eReg gave no answer: the
+    /// password was not judged and no attempt was used, so the page asks the user to try again later.
+    /// </summary>
+    public static async Task<IResult> LoginAsync(LoginRequest req, ILoginService loginService, CancellationToken ct)
+    {
+        LoginResult result;
+        try
+        {
+            result = await loginService.LoginAsync(req.UserName, req.Password, ct);
+        }
+        catch (EregUnavailableException)
+        {
+            return Results.Json(new { code = "EregUnavailable" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        return result switch
+        {
+            LoginResult.Success s =>
+                Results.Ok(new { type = "success", portal = s.Portal }),
+            LoginResult.MasterActivationRequired m =>
+                Results.Ok(new { type = "masterActivationRequired", activationToken = m.ActivationToken }),
+            LoginResult.AccountLocked =>
+                Results.Json(new { code = "AccountLocked" }, statusCode: 401),
+            LoginResult.InvalidCredentials =>
+                Results.Json(new { code = "InvalidCredentials" }, statusCode: 401),
+            _ => Results.StatusCode(500)
+        };
+    }
+
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
         var auth = app.MapGroup("/api/auth");
 
-        auth.MapPost("/login", async (LoginRequest req, ILoginService loginService, CancellationToken ct) =>
-        {
-            var result = await loginService.LoginAsync(req.UserName, req.Password, ct);
-            return result switch
-            {
-                LoginResult.Success s =>
-                    Results.Ok(new { type = "success", portal = s.Portal }),
-                LoginResult.MasterActivationRequired m =>
-                    Results.Ok(new { type = "masterActivationRequired", activationToken = m.ActivationToken }),
-                LoginResult.AccountLocked =>
-                    Results.Json(new { code = "AccountLocked" }, statusCode: 401),
-                LoginResult.InvalidCredentials =>
-                    Results.Json(new { code = "InvalidCredentials" }, statusCode: 401),
-                _ => Results.StatusCode(500)
-            };
-        })
+        auth.MapPost("/login", LoginAsync)
         .AddEndpointFilter<TurnstileEndpointFilter>()
         .RequireRateLimiting(RateLimitPolicies.Login);
 

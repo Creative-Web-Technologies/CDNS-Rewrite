@@ -58,7 +58,7 @@ code or comments in the codebase assert them. No legacy behaviour is claimed bey
 | Password setup (signup) | `SignupPage.jsx:411` | `POST /api/signup/set-password` | `SignupService.SetPasswordAsync` | `Member`, `MemberUser` | **Working in code** | Gates on `OneTimePassword == 0` sentinel |
 | Forgot/reset password | `LoginPage.jsx:167,207` | `POST /api/auth/password-reset/forgot-password`, `reset-password` | `PasswordResetService.cs` | `MemberUser` | **Partial** | OTP not emailed; no time-based expiry (API-1); no brute-force protection (API-2) |
 | Lockout | `LoginService.cs:80` | Returns `{code:"AccountLocked"}` 401 | `LoginLockoutStore.cs` | `MemberUser.IsWrongAttempt` | **Working in code** | Attempt counter and flag on `member_users` (survive restart, shared by instances); 5 attempts per 20 min window, reserved before the password check |
-| Master activation | `MasterActivationPage.jsx` | `POST /api/auth/master-activation/profile`, `/password` | `MasterActivationService.cs` | `Member`, `MemberUser`, `MemberLoginSession` | **Partial** | eReg validation is `ClosedEregService` (always false) — activation permanently blocked in production (QA-2) |
+| Master activation | `MasterActivationPage.jsx` | `POST /api/auth/master-activation/profile`, `/password` | `MasterActivationService.cs` | `Member`, `MemberUser`, `MemberLoginSession` | **Partial** | Real eReg check added 24 Dec 2026 (QA-2 resolved); needs `Ereg:ApiUrl` and `Ereg:Secret` in production, and has not been tried against the real eReg yet |
 | Logout and session expiry | `AuthContext.jsx:33` | `POST /api/auth/logout` | `AuthEndpoints.cs:63` | `MemberLoginSession` | **Working in code** | 8-h server expiry; explicit delete on logout |
 | Turnstile | Not present in any UI file | Not present | Not present | — | **Missing** | No Cloudflare Turnstile or any CAPTCHA code exists anywhere in the repo |
 | Login OTP (2FA) | Not present | Not present | Not present | — | **Missing** | No second-factor login OTP flow exists; only password-reset OTP is implemented |
@@ -215,7 +215,7 @@ Each tile is listed separately.
 
 | Feature | UI | API | Service | Status | Notes |
 |---------|-----|-----|---------|--------|-------|
-| eReg master activation validation | `MasterActivationPage.jsx` | `POST /api/auth/master-activation/*` | `ClosedEregService` (production) / `FakeEregService` (Dev) | **Missing** in production | `ClosedEregService` always returns `false`. No real eReg HTTP client exists. Explicitly marked "deferred" in `FakeEregService.cs`. Master Activation flow is permanently broken in production |
+| eReg master activation validation | `MasterActivationPage.jsx` | `POST /api/auth/login`, then `/api/auth/master-activation/*` | `EregService` (production) / `FakeEregService` (Dev) | **Built 24 Dec 2026** | Not tried against the real eReg yet. Without `Ereg:ApiUrl` and `Ereg:Secret`, `ClosedEregService` answers "unavailable" |
 
 ---
 
@@ -488,7 +488,7 @@ The table below is de-duplicated across all six audit parts. Where the same unde
 | ID | Sev | Conf | Area | Problem | File:line | Suggested fix | Effort |
 |----|-----|------|------|---------|-----------|---------------|--------|
 | SVC-4 / QA-1 | H | CON | Email | `LoggingEmailService` is a stub; OTPs are only logged, never emailed — signup and password-reset both broken in any shared environment | `LoggingEmailService.cs:14` | Implement SMTP or SendGrid `IEmailService`; remove OTP from log message | M |
-| SVC-6 / QA-2 | H | CON | eReg | `ClosedEregService` always returns `false`; Master Activation permanently blocked in production | `FakeEregService.cs:23-36` | Implement real `IEregService` HTTP client, OR document that fake flag (`Ereg:UseFake`) must be set for QA and ensure `Ereg:FakeValidPassword` is set to a non-public value | M |
+| SVC-6 / QA-2 | H | CON | eReg | **RESOLVED 24 Dec 2026.** `ClosedEregService` always returns `false`; Master Activation permanently blocked in production | `FakeEregService.cs:23-36` | Implement real `IEregService` HTTP client, OR document that fake flag (`Ereg:UseFake`) must be set for QA and ensure `Ereg:FakeValidPassword` is set to a non-public value | M |
 | API-3 | H | CON | CusDec | AcknowledgementOnly plan holders can call disclaim / complete / reopen via API, bypassing UI restriction | `CusDecService.cs:258-260`, `293`, `327` | Add `IsAcknowledgementOnly` check to `DisclaimAsync`, `CompleteAsync`, `ReopenAsync`, matching the check already in `ContainerService.ResolveGatedAsync` | S |
 | FT-6 | H | CON | CusDec | Complete API does not server-check for ASYCUDA exit status; any in-progress CusDec can be completed | `CusDecService.cs:289-317` | Add server-side check: if `LoadExitedIdsAsync` does not include this CusDec, return `NotExited` error | S |
 | UI-1 | H | CON | UI | Search button in portal header (desktop and mobile) has no `onClick` — clicks do nothing | `PortalLayout.jsx:238`, `PortalLayout.jsx:364` | Implement search or remove the button; a dead interactive element is a confusing UX and accessibility failure | S |
@@ -504,7 +504,7 @@ The table below is de-duplicated across all six audit parts. Where the same unde
 
 | ID | Sev | Conf | Area | Problem | File:line | Suggested fix | Effort |
 |----|-----|------|------|---------|-----------|---------------|--------|
-| API-4 / QA-4 | H | CON | Security | `Ereg:UseFake=true` can be set in production, activating fake eReg with default password `"Ereg@12345"` from public source | `DependencyInjection.cs:53-55`, `FakeEregService.cs:14` | Add explicit guard: refuse `UseFake` in Production environment | S |
+| API-4 / QA-4 | H | CON | Security | **RESOLVED 24 Dec 2026.** `Ereg:UseFake=true` can be set in production, activating fake eReg with default password `"[removed]"` from public source | `DependencyInjection.cs:53-55`, `FakeEregService.cs:14` | Add explicit guard: refuse `UseFake` in Production environment | S |
 | API-5 | H | CON | Security | OTP value logged in plaintext at `LogLevel.Information`; anyone with log access can read all issued OTPs | `LoggingEmailService.cs:14` | Remove OTP from the log message; log only `"OTP issued → {Email}"` without the value | S |
 | SVC-2 | H | CON | Performance | Dashboard loads full status history for ALL visible CusDecs per request with no limit; a company with thousands of declarations will cause severe latency | `DashboardSupport.cs:51-70` | Replace inline correlated subquery with a bounded join (e.g., last N status rows per CusDec, using ROW_NUMBER or LATERAL with `LIMIT`) | M |
 | SVC-3 | H | CON | Functionality | `SetupDefaultSubscription` is an explicit stub; master gets no subscription on activation | `MasterActivationService.cs:123-133` | Implement default subscription creation on activation or document the manual step | M |

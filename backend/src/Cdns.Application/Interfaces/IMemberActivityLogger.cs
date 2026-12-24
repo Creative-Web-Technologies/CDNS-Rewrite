@@ -18,6 +18,8 @@ public enum MemberActivityEvent
     PasswordChangeFailed,
     /// <summary>A valid password-reset code cleared the lock and the attempt counter.</summary>
     AccountUnlocked,
+    /// <summary>A Master passed eReg and set a CDNS password: the account is now active.</summary>
+    MasterActivated,
 }
 
 /// <summary>

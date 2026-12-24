@@ -268,6 +268,26 @@ public class MasterMemberServiceTests
     }
 
     [Fact]
+    public async Task Activity_EveryAccountEvent_HasAReadableLabel()
+    {
+        await using var db = await MasterMemberSeed.SeedAsync();
+        db.MemberActivityLogs.RemoveRange(db.MemberActivityLogs);
+        foreach (var e in Enum.GetValues<MemberActivityEvent>())
+            db.MemberActivityLogs.Add(new MemberActivityLog
+            {
+                MemberId = MasterMemberSeed.Alice, Activity = e.ToString(), LogDateTime = MasterMemberSeed.Now,
+            });
+        await db.SaveChangesAsync();
+
+        var labels = (await ServiceFor(db, MasterMemberSeed.MasterA).GetActivityAsync(MasterMemberSeed.Alice, 1, 100))!
+            .Items.Where(i => i.Category == "Account").Select(i => i.Action).ToList();
+
+        Assert.Equal(Enum.GetValues<MemberActivityEvent>().Length, labels.Count);
+        Assert.Contains("Master account activated", labels);
+        Assert.Empty(labels.Intersect(Enum.GetNames<MemberActivityEvent>())); // no raw event name is shown
+    }
+
+    [Fact]
     public async Task Activity_Paging_SlicesOneConsistentFeed()
     {
         await using var db = await MasterMemberSeed.SeedAsync();

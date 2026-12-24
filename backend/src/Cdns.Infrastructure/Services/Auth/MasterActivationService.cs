@@ -17,19 +17,24 @@ public class MasterActivationService : IMasterActivationService
     private readonly IPasswordHasher _hasher;
     private readonly IAuthResultIssuer _issuer;
     private readonly AuthTicketStore _tickets;
+    private readonly IMemberActivityLogger _activity;
     private readonly ILogger<MasterActivationService> _logger;
+
+    private const string SetPasswordOperation = "MasterActivationService.SetPasswordAsync";
 
     public MasterActivationService(
         CdnsDbContext db,
         IPasswordHasher hasher,
         IAuthResultIssuer issuer,
         AuthTicketStore tickets,
+        IMemberActivityLogger activity,
         ILogger<MasterActivationService> logger)
     {
         _db = db;
         _hasher = hasher;
         _issuer = issuer;
         _tickets = tickets;
+        _activity = activity;
         _logger = logger;
     }
 
@@ -39,9 +44,8 @@ public class MasterActivationService : IMasterActivationService
     private Task<MemberUser?> FindPendingMasterAsync(long memberId, CancellationToken ct) =>
         _db.MemberUsers
             .Include(u => u.Member)
-            .FirstOrDefaultAsync(u => u.MemberId == memberId
-                                   && u.MemberType == MemberType.CompanyMasterMember
-                                   && u.RequiredEregVerification, ct);
+            .Where(PendingMaster.CanActivate)
+            .FirstOrDefaultAsync(u => u.MemberId == memberId, ct);
 
     public async Task<CompleteProfileResult> CompleteProfileAsync(
         string activationToken,
@@ -113,12 +117,24 @@ public class MasterActivationService : IMasterActivationService
             try
             {
                 var (hash, salt) = _hasher.HashNewPassword(newPassword);
-                memberUser.Password = hash;
-                memberUser.PasswordSalt = salt;
-                memberUser.RequiredEregVerification = false;
-                memberUser.UserStatusType = UserStatusType.Active;
 
-                await _db.SaveChangesAsync(ct);
+                // Checked again in the UPDATE itself: a master suspended after the lookup above
+                // matches no row, so activation can never overwrite the suspension. The filters
+                // are ignored because the lookup already applied them.
+                var activated = await _db.MemberUsers.IgnoreQueryFilters()
+                    .Where(PendingMaster.CanActivate)
+                    .Where(u => u.MemberId == memberUser.MemberId)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(u => u.Password, hash)
+                        .SetProperty(u => u.PasswordSalt, salt)
+                        .SetProperty(u => u.RequiredEregVerification, false)
+                        .SetProperty(u => u.UserStatusType, UserStatusType.Active), ct);
+                if (activated == 0)
+                {
+                    await tx.RollbackAsync(ct);
+                    _tickets.Complete(AuthTicketStore.MasterActivation, activationToken);
+                    return new SetActivationPasswordResult.InvalidToken();
+                }
 
                 var mapping = await _db.CompanyMemberMappings
                     .FirstOrDefaultAsync(m => m.MemberId == memberUser.MemberId && !m.IsDeleted, ct);
@@ -145,6 +161,7 @@ public class MasterActivationService : IMasterActivationService
         }
 
         _tickets.Complete(AuthTicketStore.MasterActivation, activationToken);
+        await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.MasterActivated, SetPasswordOperation);
 
         // Session issued AFTER commit: cookie writes are not transactional.
         // If IssueAsync fails, the master is fully activated and can log in normally.

@@ -501,7 +501,7 @@ Searched all `apiGet`, `apiPost`, `apiPut`, `apiDelete`, `apiUpload` calls. All 
 | `CdnsDbContext` | EF Core | Scoped |
 | `IPasswordHasher` | `Pbkdf2PasswordHasher` | Singleton |
 | `ISignupService` | `SignupService` | Scoped |
-| `IEregService` | `FakeEregService` (Dev) / `ClosedEregService` | Scoped |
+| `IEregService` | `FakeEregService` (Development) / `EregService` (configured) / `ClosedEregService` | Scoped; `EregService` is a typed HTTP client (transient) |
 | `IEmailService` | `LoggingEmailService` | Scoped |
 | `IAuthResultIssuer` | `MemberLoginSessionIssuer` | Scoped |
 | `ILoginService` | `LoginService` | Scoped |
@@ -541,7 +541,7 @@ Searched all `apiGet`, `apiPost`, `apiPut`, `apiDelete`, `apiUpload` calls. All 
 | Seeding (`AuthSeedData`, `MemberPortalSeedData`) | `Program.cs:126-131` — runs at startup in Development |
 | `app.MapOpenApi()` (Swagger) | `Program.cs:199` |
 | `MapDevSubscriptionEndpoints()` | `Program.cs:136` — registers `/api/dev/subscriptions/rekey` |
-| `IEregService` = `FakeEregService` | `DependencyInjection.cs:53-55` — fake Ereg used in Development (also if `Ereg:UseFake=true`) |
+| `IEregService` = `FakeEregService` | `EregSetup.cs` — Development only; no setting enables it elsewhere |
 
 ---
 
