@@ -5,7 +5,6 @@ using Cdns.Application.Security;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 
 namespace Cdns.Infrastructure.Services.Auth;
@@ -15,19 +14,18 @@ public class PasswordResetService : IPasswordResetService
     private readonly CdnsDbContext _db;
     private readonly IPasswordHasher _hasher;
     private readonly IMailService _mail;
-    private readonly IMemoryCache _cache;
     private readonly OtpChallengeStore _otp;
     private readonly ILogger<PasswordResetService> _logger;
     private readonly IMemberActivityLogger _activity;
 
     private const string SendOtpOperation = "PasswordResetService.SendOtpAsync";
+    private const string VerifyOtpOperation = "PasswordResetService.VerifyOtpAsync";
     private const string ResetOperation = "PasswordResetService.ResetPasswordAsync";
 
     public PasswordResetService(
         CdnsDbContext db,
         IPasswordHasher hasher,
         IMailService mail,
-        IMemoryCache cache,
         OtpChallengeStore otp,
         ILogger<PasswordResetService> logger,
         IMemberActivityLogger activity)
@@ -35,7 +33,6 @@ public class PasswordResetService : IPasswordResetService
         _db = db;
         _hasher = hasher;
         _mail = mail;
-        _cache = cache;
         _otp = otp;
         _logger = logger;
         _activity = activity;
@@ -98,6 +95,8 @@ public class PasswordResetService : IPasswordResetService
 
         memberUser.IsWrongAttempt = false; // unlock account on valid OTP
         await _db.SaveChangesAsync(ct);
+        // Reset marker: failures before a verified code no longer count toward the lockout.
+        await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.AccountUnlocked, VerifyOtpOperation, "ResetOtpVerified");
 
         return new VerifyOtpResult.Valid();
     }
@@ -131,9 +130,8 @@ public class PasswordResetService : IPasswordResetService
         memberUser.IsWrongAttempt = false;
 
         await _db.SaveChangesAsync(ct);
+        // PasswordReset is also a reset marker that restarts the failed-attempt count.
         await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.PasswordReset, ResetOperation);
-
-        _cache.Remove(AuthCacheKeys.WrongAttempts(memberUser.UserName));
 
         return new ResetPasswordResult.Success();
     }

@@ -4,7 +4,6 @@ using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace Cdns.Infrastructure.Services.Auth;
 
@@ -14,12 +13,11 @@ public class LoginService : ILoginService
     private readonly IPasswordHasher _hasher;
     private readonly IEregService _ereg;
     private readonly IAuthResultIssuer _issuer;
-    private readonly IMemoryCache _cache;
     private readonly AuthTicketStore _tickets;
     private readonly IMemberActivityLogger _activity;
+    private readonly ILoginLockoutStore _lockout;
+    private readonly TimeProvider _clock;
 
-    private const int MaxFailedAttempts = 5;
-    private const int LockoutMinutes = 20;
     private const string LoginOperation = "LoginService.LoginAsync";
 
     /// <summary>How long the master activation ticket issued at login stays valid.</summary>
@@ -30,17 +28,19 @@ public class LoginService : ILoginService
         IPasswordHasher hasher,
         IEregService ereg,
         IAuthResultIssuer issuer,
-        IMemoryCache cache,
         AuthTicketStore tickets,
-        IMemberActivityLogger activity)
+        IMemberActivityLogger activity,
+        ILoginLockoutStore lockout,
+        TimeProvider clock)
     {
         _db = db;
         _hasher = hasher;
         _ereg = ereg;
         _issuer = issuer;
-        _cache = cache;
         _tickets = tickets;
         _activity = activity;
+        _lockout = lockout;
+        _clock = clock;
     }
 
 
@@ -53,16 +53,14 @@ public class LoginService : ILoginService
         if (memberUser is null)
             return new LoginResult.InvalidCredentials();
 
-        var cacheKey = AuthCacheKeys.WrongAttempts(memberUser.UserName);
-
         if (memberUser.IsWrongAttempt)
         {
-            if ((memberUser.LastLoginAttemptDateTime ?? DateTimeOffset.MinValue).AddMinutes(LockoutMinutes) < DateTimeOffset.UtcNow)
+            if ((memberUser.LastLoginAttemptDateTime ?? DateTimeOffset.MinValue) + LoginLockoutPolicy.Window < _clock.GetUtcNow())
             {
-                // 20-minute window has passed — auto-unlock and treat this as a fresh attempt
+                // The lock has expired: auto-unlock and treat this as a fresh attempt. The failures
+                // that tripped it are older than the window, so the count starts again from 0.
                 memberUser.IsWrongAttempt = false;
                 await _db.SaveChangesAsync(ct);
-                _cache.Remove(cacheKey);
             }
             else
             {
@@ -76,30 +74,19 @@ public class LoginService : ILoginService
             var eregOk = await _ereg.ValidateMasterActivation(userName, password);
             if (!eregOk)
             {
-                if (!_cache.TryGetValue<(int Count, DateTimeOffset ExpiresAt)>(cacheKey, out var entry))
-                    entry = (0, DateTimeOffset.UtcNow.AddMinutes(LockoutMinutes));
+                var count = await _lockout.RecordFailureAndCountAsync(
+                    memberUser.MemberId, MemberActivityEvent.LoginFailed, LoginOperation, "EregRejected", ct);
 
-                var newCount = entry.Count + 1;
-                _cache.Set(cacheKey, (newCount, entry.ExpiresAt), new MemoryCacheEntryOptions
+                if (count >= LoginLockoutPolicy.MaxFailedAttempts)
                 {
-                    AbsoluteExpiration = entry.ExpiresAt
-                });
-
-                if (newCount >= MaxFailedAttempts)
-                {
-                    memberUser.IsWrongAttempt = true;
-                    memberUser.LastLoginAttemptDateTime = DateTimeOffset.UtcNow;
-                    await _db.SaveChangesAsync(ct);
-                    await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.LoginFailed, LoginOperation, "EregRejected");
-                    await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.AccountLocked, LoginOperation, "TooManyFailures");
+                    if (await _lockout.TryLockAsync(memberUser.MemberId, ct))
+                        await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.AccountLocked, LoginOperation, "TooManyFailures");
                     return new LoginResult.AccountLocked();
                 }
 
-                await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.LoginFailed, LoginOperation, "EregRejected");
                 return new LoginResult.InvalidCredentials();
             }
 
-            _cache.Remove(cacheKey);
             // A fresh random ticket, valid 15 minutes, carries the client through the activation flow.
             var ticket = _tickets.Issue(
                 AuthTicketStore.MasterActivation,
@@ -117,35 +104,28 @@ public class LoginService : ILoginService
 
         if (!_hasher.Verify(password, memberUser.Password, memberUser.PasswordSalt))
         {
-            if (!_cache.TryGetValue<(int Count, DateTimeOffset ExpiresAt)>(cacheKey, out var entry))
-                entry = (0, DateTimeOffset.UtcNow.AddMinutes(LockoutMinutes));
+            var count = await _lockout.RecordFailureAndCountAsync(
+                memberUser.MemberId, MemberActivityEvent.LoginFailed, LoginOperation, "WrongPassword", ct);
 
-            var newCount = entry.Count + 1;
-            _cache.Set(cacheKey, (newCount, entry.ExpiresAt), new MemoryCacheEntryOptions
+            if (count >= LoginLockoutPolicy.MaxFailedAttempts)
             {
-                AbsoluteExpiration = entry.ExpiresAt
-            });
+                // Only the request that flipped the lock logs it, and it keeps today's generic
+                // answer. A racing request that found the lock already set answers as a locked account.
+                if (!await _lockout.TryLockAsync(memberUser.MemberId, ct))
+                    return new LoginResult.AccountLocked();
 
-            if (newCount >= MaxFailedAttempts)
-            {
-                memberUser.IsWrongAttempt = true;
-                memberUser.LastLoginAttemptDateTime = DateTimeOffset.UtcNow;
-                await _db.SaveChangesAsync(ct);
-                await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.LoginFailed, LoginOperation, "WrongPassword");
                 await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.AccountLocked, LoginOperation, "TooManyFailures");
-                return new LoginResult.InvalidCredentials();
             }
 
-            await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.LoginFailed, LoginOperation, "WrongPassword");
             return new LoginResult.InvalidCredentials();
         }
 
-        _cache.Remove(cacheKey);
         memberUser.IsWrongAttempt = false;
-        memberUser.LastLoginAttemptDateTime = DateTimeOffset.UtcNow;
+        memberUser.LastLoginAttemptDateTime = _clock.GetUtcNow();
         await _db.SaveChangesAsync(ct);
 
         var sessionToken = await _issuer.IssueAsync(memberUser.MemberId, memberUser.UserName, ct);
+        // LoginSucceeded is also the reset marker that restarts the failed-attempt count.
         await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.LoginSucceeded, LoginOperation);
         var portal = memberUser.MemberType == MemberType.CompanyMasterMember ? "Company" : "Member";
         return new LoginResult.Success(sessionToken, portal);

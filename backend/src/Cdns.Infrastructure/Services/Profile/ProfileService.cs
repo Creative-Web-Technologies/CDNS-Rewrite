@@ -1,4 +1,5 @@
 using System.Net.Mail;
+using Cdns.Application.Auth;
 using Cdns.Application.Feature.Profile;
 using Cdns.Application.Interfaces;
 using Cdns.Application.Notifications;
@@ -9,7 +10,6 @@ using Cdns.Infrastructure.Security;
 using Cdns.Infrastructure.Services.Auth;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace Cdns.Infrastructure.Services.Profile;
 
@@ -24,16 +24,13 @@ public sealed class ProfileService : IProfileService
     private readonly ICurrentUser _currentUser;
     private readonly IPasswordHasher _hasher;
     private readonly IProfileImageStorage _storage;
-    private readonly IMemoryCache _cache;
     private readonly IHttpContextAccessor _http;
     private readonly IMemberActivityLogger _activity;
+    private readonly ILoginLockoutStore _lockout;
+    private readonly TimeProvider _clock;
 
     private const string ChangePasswordOperation = "ProfileService.ChangePasswordAsync";
     private const string ChangeEmailOperation = "ProfileService.ChangeNotificationEmailAsync";
-
-    // Mirror LoginService so a wrong current password counts toward the same lockout.
-    private const int MaxFailedAttempts = 5;
-    private const int LockoutMinutes = 20;
 
     private const int MaxImageBytes = 2 * 1024 * 1024; // 2 MB
     private const int MaxEmailLength = 254;
@@ -43,17 +40,19 @@ public sealed class ProfileService : IProfileService
         ICurrentUser currentUser,
         IPasswordHasher hasher,
         IProfileImageStorage storage,
-        IMemoryCache cache,
         IHttpContextAccessor http,
-        IMemberActivityLogger activity)
+        IMemberActivityLogger activity,
+        ILoginLockoutStore lockout,
+        TimeProvider clock)
     {
         _db = db;
         _currentUser = currentUser;
         _hasher = hasher;
         _storage = storage;
-        _cache = cache;
         _http = http;
         _activity = activity;
+        _lockout = lockout;
+        _clock = clock;
     }
 
     private async Task<MemberUser> LoadMemberUserAsync(CancellationToken ct)
@@ -90,17 +89,15 @@ public sealed class ProfileService : IProfileService
     public async Task<ChangePasswordResult> ChangePasswordAsync(string currentPassword, string newPassword, CancellationToken ct = default)
     {
         var mu = await LoadMemberUserAsync(ct);
-        var cacheKey = AuthCacheKeys.WrongAttempts(mu.UserName);
 
         // Respect the login lockout: an active lock (within the window) rejects
         // generically; an expired one auto-clears, exactly like LoginService.
         if (mu.IsWrongAttempt)
         {
-            if ((mu.LastLoginAttemptDateTime ?? DateTimeOffset.MinValue).AddMinutes(LockoutMinutes) < DateTimeOffset.UtcNow)
+            if ((mu.LastLoginAttemptDateTime ?? DateTimeOffset.MinValue) + LoginLockoutPolicy.Window < _clock.GetUtcNow())
             {
                 mu.IsWrongAttempt = false;
                 await _db.SaveChangesAsync(ct);
-                _cache.Remove(cacheKey);
             }
             else
             {
@@ -111,22 +108,16 @@ public sealed class ProfileService : IProfileService
 
         if (!_hasher.Verify(currentPassword, mu.Password, mu.PasswordSalt))
         {
-            // Count toward the SAME failed-attempt lockout as login.
-            if (!_cache.TryGetValue<(int Count, DateTimeOffset ExpiresAt)>(cacheKey, out var entry))
-                entry = (0, DateTimeOffset.UtcNow.AddMinutes(LockoutMinutes));
+            // Counts toward the SAME failed-attempt lockout as login (shared activity rows).
+            var count = await _lockout.RecordFailureAndCountAsync(
+                mu.MemberId, MemberActivityEvent.PasswordChangeFailed, ChangePasswordOperation, "WrongCurrentPassword", ct);
 
-            var newCount = entry.Count + 1;
-            _cache.Set(cacheKey, (newCount, entry.ExpiresAt), new MemoryCacheEntryOptions
+            if (count >= LoginLockoutPolicy.MaxFailedAttempts)
             {
-                AbsoluteExpiration = entry.ExpiresAt,
-            });
-
-            if (newCount >= MaxFailedAttempts)
-            {
-                mu.IsWrongAttempt = true;
-                mu.LastLoginAttemptDateTime = DateTimeOffset.UtcNow;
-                await _db.SaveChangesAsync(ct);
-                // The attempt that trips the lock reports it distinctly.
+                // Only the request that flipped the lock logs it; every request at the limit,
+                // the racing ones included, reports the lock distinctly.
+                if (await _lockout.TryLockAsync(mu.MemberId, ct))
+                    await _activity.LogAsync(mu.MemberId, MemberActivityEvent.AccountLocked, ChangePasswordOperation, "TooManyFailures");
                 return new ChangePasswordResult.AccountLocked();
             }
 
@@ -143,7 +134,6 @@ public sealed class ProfileService : IProfileService
         mu.Password = hash;
         mu.PasswordSalt = salt;
         mu.IsWrongAttempt = false;
-        _cache.Remove(cacheKey);
 
         // Invalidate the member's OTHER sessions; keep the current one so the
         // user stays signed in on this device.
@@ -159,6 +149,7 @@ public sealed class ProfileService : IProfileService
             _db.MemberLoginSessions.RemoveRange(others);
 
         await _db.SaveChangesAsync(ct);
+        // PasswordChanged is also a reset marker that restarts the failed-attempt count.
         await _activity.LogAsync(mu.MemberId, MemberActivityEvent.PasswordChanged, ChangePasswordOperation);
         return new ChangePasswordResult.Success();
     }

@@ -27,7 +27,7 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **Transaction / concurrency:** No explicit transaction. Two saves for session + login detail are independent. A partial failure on the login-detail write is logged and swallowed (`MemberLoginSessionIssuer.cs:76`).
 
-**Lockout:** In-memory counter per username key (`AuthCacheKeys.WrongAttempts`). After 5 wrong attempts within a 20-minute window, `IsWrongAttempt` is persisted to the DB (`LoginService.cs:107-114`). Auto-unlock after 20 minutes.
+**Lockout:** Failures are counted from `member_activity_logs` rows (`LoginLockoutStore`). After 5 failures inside a sliding 20-minute window (since the latest reset marker), `IsWrongAttempt` is set in the DB by one conditional UPDATE. Auto-unlock after 20 minutes.
 
 **Status / error codes:** 200 `{type:"success"}`, 200 `{type:"masterActivationRequired"}`, 401 `{code:"AccountLocked"}`, 401 `{code:"InvalidCredentials"}`, 500 on unexpected path.
 
@@ -668,7 +668,7 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **Multi-session:** No limit on concurrent sessions. A user can log in from multiple devices simultaneously.
 
-**Restart behaviour:** Lockout state is split: `IsWrongAttempt` persists to DB (survives restart), in-memory counter (`IMemoryCache`) is lost on restart. After a restart, the DB flag prevents login even though the cache is gone — the auto-unlock logic (`LoginService.cs:44-56`) re-checks `LastLoginAttemptDateTime`, so the lockout persists for the remaining 20-minute window. CONFIRMED.
+**Restart behaviour:** Both the lock (`IsWrongAttempt`, `LastLoginAttemptDateTime`) and the partial failure count (rows in `member_activity_logs`) are in the database, so a restart keeps both and every instance sees the same count. Auto-unlock still re-checks `LastLoginAttemptDateTime`. (Previously the partial count was in `IMemoryCache` and was lost on restart.)
 
 **Multi-instance behaviour:** `IMemoryCache` is per-process. Across two instances, failed-attempt counts are not shared. An attacker hitting alternating instances can exceed 5 attempts before triggering the DB-persisted lock. After the DB lock is set by one instance, the other instance will also read and enforce it (DB check happens before cache). The effective attempt limit is `(5 × number_of_instances) - (instances - 1)` before the DB lock triggers. This is a medium reliability concern for multi-instance deployments.
 
@@ -696,7 +696,7 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 ### C.4 — Lockout (Login)
 
-**Mechanism:** In-memory attempt counter per username + DB-persisted `IsWrongAttempt` flag. 5 attempts within a 20-minute window triggers lockout. Auto-unlock after 20 minutes.
+**Mechanism:** Failure rows in `member_activity_logs` counted per member + DB-persisted `IsWrongAttempt` flag. 5 failures inside a sliding 20-minute window triggers lockout. Auto-unlock after 20 minutes.
 
 **Password change shares the lockout:** `ProfileService.ChangePasswordAsync` increments the same counter as `LoginService`. CONFIRMED.
 

@@ -16,7 +16,8 @@ namespace Cdns.Infrastructure.Services.Activity;
 public sealed class MemberActivityLogger(
     IServiceScopeFactory scopeFactory,
     IHttpContextAccessor httpContextAccessor,
-    ILogger<MemberActivityLogger> logger) : IMemberActivityLogger
+    ILogger<MemberActivityLogger> logger,
+    TimeProvider clock) : IMemberActivityLogger
 {
     private const int MaxUserAgentLength = 256;
     private const int MaxOperationLength = 300;
@@ -25,17 +26,7 @@ public sealed class MemberActivityLogger(
     {
         try
         {
-            var details = BuildDetails(reason);
-            var row = new MemberActivityLog
-            {
-                MemberId = memberId,
-                Activity = activityEvent.ToString(),
-                ActivityJson = JsonSerializer.Serialize(details),
-                StoredProcedureName = operation.Length > MaxOperationLength
-                    ? operation[..MaxOperationLength]
-                    : operation,
-                LogDateTime = DateTimeOffset.UtcNow,
-            };
+            var row = CreateRow(httpContextAccessor, memberId, activityEvent, operation, reason, clock.GetUtcNow());
 
             using var scope = scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<CdnsDbContext>();
@@ -51,7 +42,21 @@ public sealed class MemberActivityLogger(
         }
     }
 
-    private Dictionary<string, string> BuildDetails(string? reason)
+    /// <summary>One row in the shape every writer uses (also the lockout store).</summary>
+    internal static MemberActivityLog CreateRow(
+        IHttpContextAccessor http, long memberId, MemberActivityEvent activityEvent,
+        string operation, string? reason, DateTimeOffset at) => new()
+    {
+        MemberId = memberId,
+        Activity = activityEvent.ToString(),
+        ActivityJson = JsonSerializer.Serialize(BuildDetails(http, reason)),
+        StoredProcedureName = operation.Length > MaxOperationLength
+            ? operation[..MaxOperationLength]
+            : operation,
+        LogDateTime = at,
+    };
+
+    private static Dictionary<string, string> BuildDetails(IHttpContextAccessor httpContextAccessor, string? reason)
     {
         var details = new Dictionary<string, string>();
         var context = httpContextAccessor.HttpContext;

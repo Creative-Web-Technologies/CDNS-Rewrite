@@ -11,6 +11,10 @@ public enum MemberActivityEvent
     PasswordResetRequested,
     PasswordReset,
     NotificationEmailChanged,
+    /// <summary>A wrong current password on change-password; counts toward the login lockout.</summary>
+    PasswordChangeFailed,
+    /// <summary>A valid password-reset code cleared the lock; restarts the failed-attempt count.</summary>
+    AccountUnlocked,
 }
 
 /// <summary>

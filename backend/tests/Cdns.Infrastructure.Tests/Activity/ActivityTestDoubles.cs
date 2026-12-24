@@ -13,8 +13,10 @@ internal static class ActivityTestDoubles
     /// The real logger. Its scope resolves the given in-memory context, so rows written by the
     /// logger are visible to the test through the same context.
     /// </summary>
-    public static MemberActivityLogger RealLogger(CdnsDbContext db, HttpContextAccessor? http = null) =>
-        new(ScopeFactoryFor(db), http ?? new HttpContextAccessor(), NullLogger<MemberActivityLogger>.Instance);
+    public static MemberActivityLogger RealLogger(
+        CdnsDbContext db, HttpContextAccessor? http = null, TimeProvider? clock = null) =>
+        new(ScopeFactoryFor(db), http ?? new HttpContextAccessor(), NullLogger<MemberActivityLogger>.Instance,
+            clock ?? TimeProvider.System);
 
     public static IServiceScopeFactory ScopeFactoryFor(CdnsDbContext db) =>
         new ServiceCollection()

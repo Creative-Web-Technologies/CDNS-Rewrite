@@ -78,7 +78,8 @@ public class MemberActivityLoggerTests
     public async Task WhenStoreFails_DoesNotThrow()
     {
         var logger = new MemberActivityLogger(
-            new ThrowingScopeFactory(), new HttpContextAccessor(), NullLogger<MemberActivityLogger>.Instance);
+            new ThrowingScopeFactory(), new HttpContextAccessor(), NullLogger<MemberActivityLogger>.Instance,
+            TimeProvider.System);
 
         var ex = await Record.ExceptionAsync(() =>
             logger.LogAsync(1, MemberActivityEvent.LoginSucceeded, "LoginService.LoginAsync"));
@@ -113,30 +114,15 @@ public class MemberActivityEventTests
         return db;
     }
 
-    private sealed class StubEreg(bool ok) : IEregService
-    {
-        public Task<bool> ValidateMasterActivation(string username, string password) => Task.FromResult(ok);
-    }
-
-    private sealed class StubIssuer : IAuthResultIssuer
-    {
-        public Task<string> IssueAsync(long memberId, string userName, CancellationToken ct = default) =>
-            Task.FromResult(Guid.NewGuid().ToString());
-    }
-
-    private static LoginService Login(CdnsDbContext db, IMemberActivityLogger logger, bool eregOk = false)
-    {
-        var cache = TestCache.Create();
-        return new LoginService(db, new Pbkdf2PasswordHasher(), new StubEreg(eregOk), new StubIssuer(),
-            cache, new AuthTicketStore(cache, TimeProvider.System), logger);
-    }
+    private static LoginService Login(CdnsDbContext db, IMemberActivityLogger logger, bool eregOk = false) =>
+        LockoutTestKit.Login(db, logger, LockoutTestKit.Store(db), eregOk: eregOk);
 
     private static PasswordResetService Reset(CdnsDbContext db, IMemberActivityLogger logger, out OtpChallengeStore otp)
     {
         var cache = TestCache.Create();
         otp = new OtpChallengeStore(cache, TimeProvider.System);
         return new PasswordResetService(db, new Pbkdf2PasswordHasher(), new FakeMailService(result: true),
-            cache, otp, NullLogger<PasswordResetService>.Instance, logger);
+            otp, NullLogger<PasswordResetService>.Instance, logger);
     }
 
     [Fact]
@@ -219,7 +205,8 @@ public class MemberActivityEventTests
         var db = SeedMember();
         await using var _db = db;
         var broken = new MemberActivityLogger(
-            new ThrowingScopeFactory(), new HttpContextAccessor(), NullLogger<MemberActivityLogger>.Instance);
+            new ThrowingScopeFactory(), new HttpContextAccessor(), NullLogger<MemberActivityLogger>.Instance,
+            TimeProvider.System);
 
         var result = await Login(db, broken).LoginAsync(Email, Password);
 
