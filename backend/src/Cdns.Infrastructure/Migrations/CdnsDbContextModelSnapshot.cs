@@ -1118,6 +1118,12 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("channel");
 
+                    b.Property<bool>("ConsigneeAutoCompleteBlocked")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("consignee_auto_complete_blocked");
+
                     b.Property<long?>("ConsigneeClaimedById")
                         .HasColumnType("bigint")
                         .HasColumnName("consignee_claimed_by_id");
@@ -1173,6 +1179,12 @@ namespace Cdns.Infrastructure.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("cus_dec_type");
+
+                    b.Property<bool>("DeclarantAutoCompleteBlocked")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("declarant_auto_complete_blocked");
 
                     b.Property<long?>("DeclarantClaimedById")
                         .HasColumnType("bigint")
@@ -2493,6 +2505,10 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnName("member_id");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("MemberId"));
+
+                    b.Property<DateTimeOffset?>("AutoCompleteEnabledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("auto_complete_enabled_at");
 
                     b.Property<int?>("DefaultSubscriptionType")
                         .HasColumnType("integer")
