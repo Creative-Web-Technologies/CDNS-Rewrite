@@ -75,6 +75,8 @@ public static class DependencyInjection
         services.AddSingleton<RefusedLoginLog>();
         // Attempt counter and lock on member_users (survives restarts, shared by instances).
         services.AddScoped<ILoginLockoutStore, LoginLockoutStore>();
+        services.AddSingleton<EmailedCodeSender>();
+        services.AddScoped<ILoginOtpService, LoginOtpService>();
         services.AddScoped<ILoginService, LoginService>();
         services.AddScoped<IMasterActivationService, MasterActivationService>();
         services.AddScoped<IPasswordResetService, PasswordResetService>();

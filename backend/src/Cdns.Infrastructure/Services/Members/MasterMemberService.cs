@@ -469,6 +469,9 @@ public sealed class MasterMemberService(
         nameof(MemberActivityEvent.AccountUnlocked) => "Account unlocked",
         nameof(MemberActivityEvent.MasterActivated) => "Master account activated",
         nameof(MemberActivityEvent.SignupCompleted) => "Signed up",
+        nameof(MemberActivityEvent.LoginOtpEnabled) => "Sign-in code turned on",
+        nameof(MemberActivityEvent.LoginOtpDisabled) => "Sign-in code turned off",
+        nameof(MemberActivityEvent.LoginOtpChangeFailed) => "Failed sign-in code change",
         _ => activity ?? "Unknown",
     };
 

@@ -1,6 +1,7 @@
 using System.Net.Mail;
 using Cdns.Application.Auth;
 using Cdns.Application.Email;
+using Cdns.Application.Feature.Profile;
 using Cdns.Application.Features.Signup;
 using Cdns.Application.Interfaces;
 using Cdns.Domain.Entities.MemberLoginTables;
@@ -21,7 +22,7 @@ using Microsoft.Extensions.Logging;
 namespace Cdns.Infrastructure.Tests.Auth;
 
 /// <summary>
-/// Signup, password reset and Master activation through the registered services on PostgreSQL, with
+/// Signup, password reset, sign-in codes and Master activation through the registered services on PostgreSQL, with
 /// every log line of every category captured at the lowest level, the database's own included.
 /// Runs under the same conditions as <see cref="LoginLockoutStorePostgresTests"/>.
 /// </summary>
@@ -87,6 +88,18 @@ public class AuthLogSecrecyPostgresTests
         Assert.IsType<ResetPasswordResult.Success>(await CallAsync(app, (IPasswordResetService s) =>
             s.ResetPasswordAsync(SignupEmail, mailbox.Codes[^1], NewPassword)));
 
+        // Sign-in code: turned on in Settings with a first code, then used to sign in with a second
+        _currentMember = await db.MemberUsers.Where(u => u.UserName == SignupEmail).Select(u => u.MemberId).SingleAsync();
+        Assert.IsType<SendLoginOtpSetupCodeResult.Sent>(await CallAsync(app,
+            (IProfileService s) => s.SendLoginOtpSetupCodeAsync(NewPassword)));
+        Assert.IsType<EnableLoginOtpResult.Success>(await CallAsync(app,
+            (IProfileService s) => s.EnableLoginOtpAsync(mailbox.Codes[^1])));
+        var codeStep = Assert.IsType<LoginResult.OtpRequired>(
+            await CallAsync(app, (ILoginService s) => s.LoginAsync(SignupEmail, NewPassword)));
+        var signedIn = Assert.IsType<LoginOtpResult.Success>(
+            await CallAsync(app, (ILoginOtpService s) => s.VerifyAsync(codeStep.Ticket, mailbox.Codes[^1])));
+        Assert.All(await db.MemberUsers.Select(u => u.ActivationCode).ToListAsync(), code => Assert.Equal(0, code));
+
         // Master activation: a ticket, and no code or email
         var login = Assert.IsType<LoginResult.MasterActivationRequired>(
             await CallAsync(app, (ILoginService s) => s.LoginAsync(MasterEmail, EregPassword)));
@@ -104,19 +117,22 @@ public class AuthLogSecrecyPostgresTests
         var newMemberId = await db.MemberUsers.Where(u => u.UserName == SignupEmail).Select(u => u.MemberId).SingleAsync();
         Assert.Equal(newMemberId, Assert.Single(history, r => r.Activity == "SignupCompleted").MemberId);
         Assert.DoesNotContain(history, r => r.MemberId is null || r.Activity == "LoginFailed");
-        foreach (var hidden in secrets.Append(SignupEmail).Append(Tin))
+        foreach (var hidden in secrets.Append(SignupEmail).Append(Tin).Append(codeStep.Ticket).Concat(mailbox.Codes))
             Assert.All(history, r => Assert.DoesNotContain(hidden, $"{r.Activity} {r.StoredProcedureName} {r.ActivityJson}"));
 
-        secrets.AddRange([pass, token, login.ActivationToken, signedUp.SessionToken, activated.SessionToken]);
+        secrets.AddRange([pass, token, login.ActivationToken, signedUp.SessionToken, activated.SessionToken,
+            codeStep.Ticket, signedIn.SessionToken]);
         Assert.Contains("Microsoft.EntityFrameworkCore", logs.Categories); // the database's own lines are included
         Assert.Contains("INSERT INTO temporary_members", logs.All);
         foreach (var secret in secrets.Append(SignupEmail).Append(MasterEmail))
             Assert.DoesNotContain(secret, logs.All);
 
-        Assert.Equal(2, mailbox.Codes.Count);
+        Assert.Equal(4, mailbox.Codes.Count);
         foreach (var code in mailbox.Codes)
             Assert.Equal(codesShown ? 1 : 0, logs.All.Split('\n').Count(line => line.Contains(code)));
     }
+
+    private long _currentMember;
 
     private static async Task<CdnsDbContext> SeedAsync()
     {
@@ -133,12 +149,13 @@ public class AuthLogSecrecyPostgresTests
         return db;
     }
 
-    private static ServiceProvider Services(string environmentName, ISmtpTransport mailServer, ILoggerProvider logs)
+    private ServiceProvider Services(string environmentName, ISmtpTransport mailServer, ILoggerProvider logs)
     {
         var environment = new TestEnvironment(environmentName);
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:Default"] = ClaimPgDatabase.ConnectionString(),
+            ["Cdns:Storage:ProfileImagesPath"] = Path.Combine(Path.GetTempPath(), "cdns-tests"),
             ["Smtp:Enabled"] = "true",
             ["Smtp:Host"] = "smtp.example.test",
             ["Smtp:FromAddress"] = "noreply@example.test",
@@ -154,6 +171,7 @@ public class AuthLogSecrecyPostgresTests
             .AddSingleton(mailServer)
             .AddScoped<IEregService>(_ => new ScriptedEreg(() => true))
             .AddScoped<ISignupService, TinOkSignupService>()
+            .AddScoped<ICurrentUser>(_ => new FakeCurrentUser(_currentMember))
             .BuildServiceProvider(validateScopes: true);
     }
 

@@ -10,6 +10,7 @@ namespace Cdns.Api.Security;
 public static class RateLimitPolicies
 {
     public const string Login = "auth-login";
+    public const string LoginCode = "auth-login-code";
     public const string SignupSteps = "signup-steps";
     public const string ForgotPassword = "password-forgot";
     public const string PasswordResetCode = "password-reset-code";
@@ -43,6 +44,7 @@ public static class RateLimitingExtensions
             });
 
             options.AddPolicy<string>(RateLimitPolicies.Login, context => PerIp(context, l => l.Login));
+            options.AddPolicy<string>(RateLimitPolicies.LoginCode, context => PerIp(context, l => l.LoginCode));
             options.AddPolicy<string>(RateLimitPolicies.SignupSteps, context => PerIp(context, l => l.SignupSteps));
             options.AddPolicy<string>(RateLimitPolicies.ForgotPassword, context => PerIp(context, l => l.ForgotPassword));
             options.AddPolicy<string>(RateLimitPolicies.PasswordResetCode, context => PerIp(context, l => l.PasswordResetCode));

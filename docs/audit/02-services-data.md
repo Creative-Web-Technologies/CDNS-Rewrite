@@ -19,6 +19,7 @@ Branch: `feature/QA-Testing` · Commit: `4792955f96869d055a762e0fca204c08071e4d4
 - The counter is on `member_users` (`PasswordAttemptsUsed`, `PasswordAttemptWindowStart`; `ILoginLockoutStore` / `LoginLockoutStore`, limits in `LoginLockoutPolicy`). An attempt is reserved by one conditional UPDATE before the password check or eReg call; if that write fails, nothing is checked. Locking, giving an attempt back and completing a login are also single conditional UPDATEs, tied to the window the attempt was reserved in. The counter survives restarts and is shared by every instance. `member_activity_logs` rows are written afterwards, best effort, as history only.
 - Master activation path: if `MemberType == CompanyMasterMember && RequiredEregVerification`, credentials are validated against `IEregService.ValidateMasterActivation` (`FakeEregService` in Development, otherwise the real `EregService`, or `ClosedEregService` when eReg is not configured). No answer from eReg is `EregUnavailableException`: the attempt is given back and login returns 503 `EregUnavailable`. On success returns `MasterActivationRequired(GlobalIdentity)`. The failed-attempt lockout applies here too.
 - Status check: a Master waiting for activation may be `NotActive` or `Active` (`PendingMaster.cs`); `Suspended` and `Deactivated` ones are refused before eReg is called, and again when activation completes. Every other account must be `Active`.
+- Sign-in code: when `IsActiveOtp` is on, a correct password gives back its own attempt only (earlier failures still count) and `LoginOtpService` emails a code to the account email. Its `VerifyAsync` reserves an attempt per code, and on the right one does the success step below. Signing in again while the send limit applies reuses the live code. Added 27 Dec 2026.
 - On success: writes `LastLoginAttemptDateTime`, calls `IAuthResultIssuer.IssueAsync`, and logs `LoginSucceeded`, which restarts the failure count.
 
 **Queries:** `MemberUsers.Include(Member).FirstOrDefaultAsync` with `AsNoTracking`. One UPDATE to reserve the attempt and one to settle it (lock on the fifth failure, clear on success), each in its own scope, so no connection is held while the password is checked.
@@ -52,9 +53,9 @@ Branch: `feature/QA-Testing` · Commit: `4792955f96869d055a762e0fca204c08071e4d4
 **Callers:** `AuthEndpoints.cs:124` (send), `:132` (verify — dead from frontend), `:146` (reset)
 
 **Business rules:**
-- OTP: 6 digits, held only in memory: valid for 10 minutes, 5 wrong tries, single use (`OtpChallengeStore`). `ActivationCode` is set to 0 (empty); `IsActiveOtp = true`.
+- OTP: 6 digits, held only in memory: valid for 10 minutes, 5 wrong tries, single use (`OtpChallengeStore`). `ActivationCode` is set to 0 (empty). `IsActiveOtp` is not touched.
 - `VerifyOtpAsync`: validates format, clears `IsWrongAttempt` (unlocks account) and the attempt counter in one save, then logs `AccountUnlocked`.
-- `ResetPasswordAsync`: validates OTP inline (no separate verify call needed); if valid, loads and deletes ALL existing sessions, hashes new password, sets `IsActiveOtp = false`, clears `IsWrongAttempt` and the attempt counter, all in one save, then logs `PasswordReset`.
+- `ResetPasswordAsync`: validates OTP inline (no separate verify call needed); if valid, loads and deletes ALL existing sessions, hashes new password, clears `IsWrongAttempt` and the attempt counter, all in one save, then logs `PasswordReset`.
 - The code is emailed by `MailService`. In Development it is also printed to the terminal. See SVC-4 (resolved).
 
 ---
@@ -387,6 +388,7 @@ Same calculation formulas as MemberDashboard with these scope differences:
 
 **Business rules:**
 - Password change: respects the same lockout as login (same attempt counter on `member_users`, reserved before the current password is checked). The counter is cleared in the same save as the new password. On success, invalidates OTHER sessions (keeps current session by `session_id` cookie). Three separate queries + saves.
+- Sign-in code: turning it on needs the current password and an emailed code (own key, same rules as the other codes); turning it off needs the current password. Password checks use the login attempts. Logs `LoginOtpEnabled`, `LoginOtpDisabled` or `LoginOtpChangeFailed`.
 - Notification email: `MailAddress` parsing for format validation; `null` clears (falls back to account email).
 - Upload photo: magic-number detection (`ImageSniffer.Detect`); 2 MB limit; write new file → update DB → delete old file (safe ordering).
 - `NotificationEmailResolver.Resolve`: notification email > account email > username.

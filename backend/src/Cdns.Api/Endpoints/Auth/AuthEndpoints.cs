@@ -62,9 +62,53 @@ public static class AuthEndpoints
                 Results.Json(new { code = "AccountLocked" }, statusCode: 401),
             LoginResult.InvalidCredentials =>
                 Results.Json(new { code = "InvalidCredentials" }, statusCode: 401),
+            // No session or cookie yet. The ticket is only ever sent in a body, never in an address.
+            LoginResult.OtpRequired o =>
+                Results.Ok(new
+                {
+                    type = "otpRequired",
+                    ticket = o.Ticket,
+                    maskedEmail = o.MaskedEmail,
+                    sentRecently = o.SentRecently,
+                    resendAfterSeconds = o.ResendAfterSeconds
+                }),
+            LoginResult.OtpNotSent => EmailSendFailed(),
+            LoginResult.OtpWait w => TooManyCodes(w.RetryAfterSeconds),
             _ => Results.StatusCode(500)
         };
     }
+
+    /// <summary>Second sign-in step: the emailed code. The session cookie is set only on success.</summary>
+    public static async Task<IResult> VerifyLoginOtpAsync(
+        VerifyLoginOtpHttpRequest req, ILoginOtpService svc, CancellationToken ct) =>
+        await svc.VerifyAsync(req.Ticket, req.Otp, ct) switch
+        {
+            LoginOtpResult.Success s => Results.Ok(new { type = "success", portal = s.Portal }),
+            LoginOtpResult.InvalidCode => Results.BadRequest(new { code = "InvalidOtp" }),
+            LoginOtpResult.CodeExpired => Results.BadRequest(new { code = "OtpExpired" }),
+            LoginOtpResult.InvalidTicket => Results.BadRequest(new { code = "InvalidLoginTicket" }),
+            LoginOtpResult.AccountLocked => Results.Json(new { code = "AccountLocked" }, statusCode: 401),
+            _ => Results.StatusCode(500)
+        };
+
+    public static async Task<IResult> ResendLoginOtpAsync(
+        ResendLoginOtpHttpRequest req, ILoginOtpService svc, CancellationToken ct) =>
+        await svc.ResendAsync(req.Ticket, ct) switch
+        {
+            ResendLoginOtpResult.Sent s => Results.Ok(new { resendAfterSeconds = s.ResendAfterSeconds }),
+            ResendLoginOtpResult.TooSoon t => TooManyCodes(t.RetryAfterSeconds),
+            ResendLoginOtpResult.EmailNotSent => EmailSendFailed(),
+            ResendLoginOtpResult.InvalidTicket => Results.BadRequest(new { code = "InvalidLoginTicket" }),
+            ResendLoginOtpResult.AccountLocked => Results.Json(new { code = "AccountLocked" }, statusCode: 401),
+            _ => Results.StatusCode(500)
+        };
+
+    // Same codes as signup.
+    private static IResult EmailSendFailed() =>
+        Results.Json(new { code = "EmailSendFailed" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+
+    private static IResult TooManyCodes(int retryAfterSeconds) =>
+        Results.Json(new { code = "TooManyRequests", retryAfterSeconds }, statusCode: StatusCodes.Status429TooManyRequests);
 
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
@@ -73,6 +117,11 @@ public static class AuthEndpoints
         auth.MapPost("/login", LoginAsync)
         .AddEndpointFilter<TurnstileEndpointFilter>()
         .RequireRateLimiting(RateLimitPolicies.Login);
+
+        // Bot check happens once, at login. These steps need its 20-minute ticket, and wrong codes
+        // use the same attempts as wrong passwords.
+        auth.MapPost("/login/verify-otp", VerifyLoginOtpAsync).RequireRateLimiting(RateLimitPolicies.LoginCode);
+        auth.MapPost("/login/resend-otp", ResendLoginOtpAsync).RequireRateLimiting(RateLimitPolicies.LoginCode);
 
         // Returns the current user's profile; 401 if no valid session
         auth.MapGet("/me", async (ClaimsPrincipal principal, CdnsDbContext db, IProfileImageStorage photos, CancellationToken ct) =>

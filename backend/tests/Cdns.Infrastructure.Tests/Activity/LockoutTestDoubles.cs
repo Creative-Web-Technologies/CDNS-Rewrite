@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Cdns.Application.Auth;
+using Cdns.Application.Email;
 using Cdns.Application.Interfaces;
 using Cdns.Domain.Entities.MemberLoginTables;
 using Cdns.Infrastructure.Persistence;
@@ -8,6 +9,7 @@ using Cdns.Infrastructure.Services.Activity;
 using Cdns.Infrastructure.Services.Auth;
 using Cdns.Infrastructure.Services.Profile;
 using Cdns.Infrastructure.Tests.AuthLimits;
+using Cdns.Infrastructure.Tests.Email;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -183,16 +185,22 @@ internal static class LockoutTestKit
     public static LoginService Login(
         CdnsDbContext db, IMemberActivityLogger logger, ILoginLockoutStore store,
         TimeProvider? clock = null, bool eregOk = false,
-        IPasswordHasher? hasher = null, IEregService? ereg = null, ILogger<RefusedLoginLog>? refusedLog = null) =>
+        IPasswordHasher? hasher = null, IEregService? ereg = null, ILogger<RefusedLoginLog>? refusedLog = null,
+        ILoginOtpService? loginOtp = null) =>
         new(db, hasher ?? new Pbkdf2PasswordHasher(), ereg ?? new StubEreg(eregOk), new StubIssuer(),
             new AuthTicketStore(TestCache.Create(), clock ?? TimeProvider.System), logger, store,
             new RefusedLoginLog(new HttpContextAccessor(), refusedLog ?? NullLogger<RefusedLoginLog>.Instance,
-                clock ?? TimeProvider.System));
+                clock ?? TimeProvider.System),
+            loginOtp!); // only used when the member's sign-in code is on
 
-    /// <summary>A profile service for change-password only: it never touches photo storage.</summary>
+    /// <summary>A profile service for the password and sign-in code settings: it never touches photo storage.</summary>
     public static ProfileService Profile(
         CdnsDbContext db, long memberId, IMemberActivityLogger logger, ILoginLockoutStore store,
-        IPasswordHasher? hasher = null) =>
-        new(db, new FakeCurrentUser(memberId), hasher ?? new Pbkdf2PasswordHasher(), storage: null!,
-            new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, logger, store);
+        IPasswordHasher? hasher = null, OtpChallengeStore? otp = null, IMailService? mail = null)
+    {
+        otp ??= new OtpChallengeStore(TestCache.Create(), TimeProvider.System);
+        return new(db, new FakeCurrentUser(memberId), hasher ?? new Pbkdf2PasswordHasher(), storage: null!,
+            new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, logger, store,
+            otp, new EmailedCodeSender(otp, mail ?? new FakeMailService(result: true)));
+    }
 }

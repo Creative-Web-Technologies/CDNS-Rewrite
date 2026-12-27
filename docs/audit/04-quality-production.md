@@ -303,6 +303,7 @@ A failing database will not be detected by the health endpoint.
 |---|---|
 | Every request except `/health` | 100 per 10 seconds, per account or, when signed out, per IP |
 | `POST /api/auth/login` | 30 per minute per IP |
+| Login verify-otp, resend-otp | 30 per minute per IP, shared |
 | Signup verify-tin, register, verify-otp, set-password | 30 per minute per IP, shared |
 | Password reset forgot-password | 10 per 15 minutes per IP |
 | Password reset verify-otp, reset-password | 30 per minute per IP, shared |

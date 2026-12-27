@@ -371,7 +371,7 @@ public class SignupService : ISignupService
                 CreatedDateTime = DateTimeOffset.UtcNow,
                 GlobalIdentity = Guid.NewGuid(),
                 LastOtpGeneratedDateTime = DateTimeOffset.UtcNow,
-                IsActiveOtp = true,
+                IsActiveOtp = false, // the member turns the sign-in code on in Settings
                 MemberType = MemberType.Member,
                 UserStatusType = UserStatusType.Active
             };

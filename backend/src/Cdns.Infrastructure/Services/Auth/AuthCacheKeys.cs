@@ -13,4 +13,10 @@ public static class AuthCacheKeys
     public static string SignupOtp(string tempSignupToken) => $"signup:{tempSignupToken}";
 
     public static string SignupSends(string email) => $"signup:{NormalizeEmail(email)}";
+
+    /// <summary>Sign-in code and its send limit, per member: every sign-in of that member shares them.</summary>
+    public static string LoginOtp(long memberId) => $"login:{memberId}";
+
+    /// <summary>The code that turns the sign-in code on in Settings, and its send limit.</summary>
+    public static string LoginOtpSetup(long memberId) => $"login-otp-setup:{memberId}";
 }

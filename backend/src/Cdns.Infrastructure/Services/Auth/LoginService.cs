@@ -19,6 +19,7 @@ public class LoginService : ILoginService
     private readonly IMemberActivityLogger _activity;
     private readonly ILoginLockoutStore _lockout;
     private readonly RefusedLoginLog _refused;
+    private readonly ILoginOtpService _loginOtp;
 
     private const string LoginOperation = "LoginService.LoginAsync";
 
@@ -37,7 +38,8 @@ public class LoginService : ILoginService
         AuthTicketStore tickets,
         IMemberActivityLogger activity,
         ILoginLockoutStore lockout,
-        RefusedLoginLog refused)
+        RefusedLoginLog refused,
+        ILoginOtpService loginOtp)
     {
         _db = db;
         _hasher = hasher;
@@ -47,6 +49,7 @@ public class LoginService : ILoginService
         _activity = activity;
         _lockout = lockout;
         _refused = refused;
+        _loginOtp = loginOtp;
     }
 
 
@@ -129,15 +132,25 @@ public class LoginService : ILoginService
             return new LoginResult.InvalidCredentials();
         }
 
+        if (memberUser.IsActiveOtp)
+        {
+            // Gives back this request's attempt only. Earlier failures still count until the code is
+            // right, or a known password could be used to reset the count and guess codes for ever.
+            await _lockout.TryReleaseAsync(memberUser.MemberId, attempt);
+            return await _loginOtp.StartAsync(memberUser.MemberId, memberUser.Member.Email, memberUser.UserName, ct);
+        }
+
         // Clears the counter. False only when the account was locked in a later window meanwhile.
         if (!await _lockout.TryCompleteLoginAsync(memberUser.MemberId, attempt))
             return new LoginResult.AccountLocked();
 
         var sessionToken = await _issuer.IssueAsync(memberUser.MemberId, memberUser.UserName, ct);
         await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.LoginSucceeded, LoginOperation);
-        var portal = memberUser.MemberType == MemberType.CompanyMasterMember ? "Company" : "Member";
-        return new LoginResult.Success(sessionToken, portal);
+        return new LoginResult.Success(sessionToken, PortalOf(memberUser.MemberType));
     }
+
+    internal static string PortalOf(MemberType type) =>
+        type == MemberType.CompanyMasterMember ? "Company" : "Member";
 
     /// <summary>
     /// Keeps the reserved attempt, locks the account if it was the last one, then writes the

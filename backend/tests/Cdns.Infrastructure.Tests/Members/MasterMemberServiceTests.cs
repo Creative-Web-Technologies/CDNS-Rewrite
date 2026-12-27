@@ -285,6 +285,7 @@ public class MasterMemberServiceTests
         Assert.Equal(Enum.GetValues<MemberActivityEvent>().Length, labels.Count);
         Assert.Contains("Master account activated", labels);
         Assert.Contains("Signed up", labels);
+        Assert.Contains("Sign-in code turned on", labels);
         Assert.Empty(labels.Intersect(Enum.GetNames<MemberActivityEvent>())); // no raw event name is shown
     }
 

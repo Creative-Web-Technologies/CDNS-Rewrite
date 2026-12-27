@@ -43,6 +43,55 @@ public sealed class MemberProfileController : ControllerBase
         };
     }
 
+    // POST /api/member/profile/login-otp/send-code  (first step of turning it on)
+    [HttpPost("login-otp/send-code")]
+    public async Task<IActionResult> SendLoginOtpSetupCode([FromBody] CurrentPasswordBody body, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(body?.CurrentPassword))
+            return BadRequest(new { code = "IncorrectCurrentPassword" });
+
+        return await _profile.SendLoginOtpSetupCodeAsync(body.CurrentPassword, ct) switch
+        {
+            SendLoginOtpSetupCodeResult.Sent s =>
+                Ok(new { sentRecently = s.SentRecently, resendAfterSeconds = s.ResendAfterSeconds }),
+            SendLoginOtpSetupCodeResult.AlreadyOn => Conflict(new { code = "LoginOtpAlreadyOn" }),
+            SendLoginOtpSetupCodeResult.IncorrectCurrentPassword => BadRequest(new { code = "IncorrectCurrentPassword" }),
+            SendLoginOtpSetupCodeResult.AccountLocked => StatusCode(StatusCodes.Status423Locked, new { code = "AccountLocked" }),
+            SendLoginOtpSetupCodeResult.TooSoon t =>
+                StatusCode(StatusCodes.Status429TooManyRequests, new { code = "TooManyRequests", retryAfterSeconds = t.RetryAfterSeconds }),
+            SendLoginOtpSetupCodeResult.EmailNotSent =>
+                StatusCode(StatusCodes.Status503ServiceUnavailable, new { code = "EmailSendFailed" }),
+            _ => StatusCode(500),
+        };
+    }
+
+    // POST /api/member/profile/login-otp/enable  (second step: the emailed code)
+    [HttpPost("login-otp/enable")]
+    public async Task<IActionResult> EnableLoginOtp([FromBody] LoginOtpCodeBody body, CancellationToken ct)
+        => await _profile.EnableLoginOtpAsync(body?.Otp, ct) switch
+        {
+            EnableLoginOtpResult.Success => Ok(),
+            EnableLoginOtpResult.InvalidCode => BadRequest(new { code = "InvalidOtp" }),
+            EnableLoginOtpResult.CodeExpired => BadRequest(new { code = "OtpExpired" }),
+            _ => StatusCode(500),
+        };
+
+    // POST /api/member/profile/login-otp/disable
+    [HttpPost("login-otp/disable")]
+    public async Task<IActionResult> DisableLoginOtp([FromBody] CurrentPasswordBody body, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(body?.CurrentPassword))
+            return BadRequest(new { code = "IncorrectCurrentPassword" });
+
+        return await _profile.DisableLoginOtpAsync(body.CurrentPassword, ct) switch
+        {
+            DisableLoginOtpResult.Success => Ok(),
+            DisableLoginOtpResult.IncorrectCurrentPassword => BadRequest(new { code = "IncorrectCurrentPassword" }),
+            DisableLoginOtpResult.AccountLocked => StatusCode(StatusCodes.Status423Locked, new { code = "AccountLocked" }),
+            _ => StatusCode(500),
+        };
+    }
+
     // PUT /api/member/profile/notification-email
     [HttpPut("notification-email")]
     public async Task<IActionResult> ChangeNotificationEmail([FromBody] NotificationEmailBody body, CancellationToken ct)
@@ -103,3 +152,5 @@ public sealed class MemberProfileController : ControllerBase
 
 public sealed record ChangePasswordBody(string CurrentPassword, string NewPassword);
 public sealed record NotificationEmailBody(string? Email);
+public sealed record CurrentPasswordBody(string? CurrentPassword);
+public sealed record LoginOtpCodeBody(string? Otp);

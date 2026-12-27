@@ -37,6 +37,16 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 ---
 
+#### `POST /api/auth/login/verify-otp` and `POST /api/auth/login/resend-otp`
+
+**Purpose:** Second sign-in step, when `IsActiveOtp` is on. Login then answers `otpRequired` with a ticket, and no session or cookie exists until the emailed code is right. Added 27 Dec 2026.
+
+**Authorization:** Anonymous, with the random, single-use ticket from login (20 minutes, sent in the body only).
+
+**Brute-force:** A wrong code uses one attempt of the counter shared with passwords, so signing in again gives no extra tries. Account status and lock are checked again before the session is created.
+
+---
+
 #### `GET /api/auth/me`
 
 **Purpose:** Returns the signed-in user's profile summary and `hasProfileImage` flag.
@@ -105,7 +115,7 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **OTP generation:** `RandomNumberGenerator.GetInt32(100_000, 1_000_000)` — cryptographically random, range [100000, 999999]. CONFIRMED.
 
-**OTP delivery:** Emailed by `MailService`. The code is held only in memory, as a salted hash; `ActivationCode` is set to 0 (empty). `IsActiveOtp` and `LastOtpGeneratedDateTime` are still written, and neither decides whether a code is valid. Updated 24 Dec 2026.
+**OTP delivery:** Emailed by `MailService`. The code is held only in memory, as a salted hash; `ActivationCode` is set to 0 (empty). `LastOtpGeneratedDateTime` is still written and does not decide whether a code is valid. `IsActiveOtp` is not touched. Updated 27 Dec 2026.
 
 **OTP expiry:** 10 minutes. See **API-1** (resolved).
 
@@ -135,7 +145,7 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **Session invalidation:** Removes all `MemberLoginSession` rows for the user before saving the new password (`PasswordResetService.cs:84-87`). CONFIRMED.
 
-**OTP consumption:** A correct code is removed from memory when it is used. `IsActiveOtp` is set to false.
+**OTP consumption:** A correct code is removed from memory when it is used. `IsActiveOtp` is not touched.
 
 **Error collapsing:** Both `InvalidOtp` and `UserNotFound` return `400 {code:"InvalidOtp"}` — prevents username enumeration. CONFIRMED.
 
@@ -211,7 +221,7 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **Password policy:** `PasswordPolicy.IsValid` enforced.
 
-**Initial user state:** New `MemberUser` created with `IsActiveOtp = true`. This is a **Low** cosmetic issue — the new user has `IsActiveOtp=true` with no actual OTP in `ActivationCode`. Because `PasswordResetService.VerifyOtpAsync` requires a 6-digit OTP (via `OtpPolicy.IsValidFormat`) and the default `ActivationCode` value is 0, this initial state cannot be exploited.
+**Initial user state:** New `MemberUser` created with `IsActiveOtp = false`: sign-in codes are off until the member turns them on in Settings. Updated 27 Dec 2026.
 
 ---
 

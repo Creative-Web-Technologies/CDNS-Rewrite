@@ -10,7 +10,10 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Cdns.Infrastructure.Services.Auth;
 using Cdns.Infrastructure.Tests.Activity;
+using Cdns.Infrastructure.Tests.AuthLimits;
+using Cdns.Infrastructure.Tests.Email;
 
 namespace Cdns.Infrastructure.Tests;
 
@@ -45,8 +48,10 @@ public class ProfileServiceTests
         if (currentSession is { } sid)
             http.HttpContext!.Request.Headers.Cookie = $"session_id={sid}";
 
+        var otp = new OtpChallengeStore(TestCache.Create(), TimeProvider.System);
         var svc = new ProfileService(db, new FakeCurrentUser(memberId), Hasher, storage,
-            http, ActivityTestDoubles.RealLogger(db), LockoutTestKit.Store(db));
+            http, ActivityTestDoubles.RealLogger(db), LockoutTestKit.Store(db),
+            otp, new EmailedCodeSender(otp, new FakeMailService(result: true)));
         return (svc, db, storage, http);
     }
 
@@ -122,6 +127,23 @@ public class ProfileServiceTests
         Assert.Equal("NotificationEmailChanged", row.Activity);
         Assert.Equal(1, row.MemberId);
         Assert.DoesNotContain("alerts@x.lk", row.ActivityJson ?? "");
+    }
+
+    [Theory]
+    [InlineData(true, "acct@x.lk", "acct@x.lk")]
+    [InlineData(false, " ", "user1@x.lk")]
+    public async Task GetProfile_ShowsTheSignInCodeSetting_AndTheAddressItUses(bool on, string email, string expected)
+    {
+        var (svc, db, _, _) = Build(ActivityTestDoubles.NewDbName(), 1);
+        await using var _db = db;
+        SeedMemberUser(db, 1, "Current#123", email, notificationEmail: "alerts@x.lk");
+        db.MemberUsers.Single().IsActiveOtp = on;
+        await db.SaveChangesAsync();
+
+        var profile = await svc.GetProfileAsync();
+
+        Assert.Equal(on, profile.LoginOtpEnabled);
+        Assert.Equal(expected, profile.LoginOtpEmail);
     }
 
     [Fact]

@@ -6,7 +6,7 @@ namespace Cdns.Infrastructure.Security;
 
 /// <summary>
 /// Short-lived, single-use tickets held in <see cref="IMemoryCache"/>: the master activation
-/// ticket and the "signup OTP verified" grant. A ticket maps to a subject (member id, email).
+/// ticket, the "signup OTP verified" grant and the sign-in code step. A ticket maps to a subject (member id, email).
 /// <see cref="TryClaim"/> lets exactly one request proceed; it must end with
 /// <see cref="Complete"/> (ticket gone) or <see cref="Release"/> (ticket usable again).
 /// No entry, or an expired one, means the ticket is invalid.
@@ -15,6 +15,7 @@ public sealed class AuthTicketStore
 {
     public const string MasterActivation = "master-activation";
     public const string SignupVerified = "signup-verified";
+    public const string LoginOtp = "login-otp";
     public const int MaxTicketLength = 128;
 
     private const string Prefix = "auth-ticket:";

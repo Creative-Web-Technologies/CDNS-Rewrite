@@ -166,6 +166,18 @@ public sealed class OtpChallengeStore
         }
     }
 
+    /// <summary>True while a code for <paramref name="challengeKey"/> can still be used. Changes nothing.</summary>
+    public bool HasLiveCode(string challengeKey)
+    {
+        lock (_gate)
+        {
+            return _cache.TryGetValue(ChallengePrefix + challengeKey, out Challenge? challenge)
+                   && challenge is not null
+                   && challenge.WrongAttempts < MaxWrongAttempts
+                   && _clock.GetUtcNow() < challenge.ExpiresAt;
+        }
+    }
+
     /// <summary>Drops any live code for <paramref name="challengeKey"/>.</summary>
     public void Revoke(string challengeKey)
     {

@@ -64,7 +64,6 @@ public class PasswordResetService : IPasswordResetService
         // activation_code is a required column, so 0 (never a real code) means empty.
         var otp = _otp.Issue(AuthCacheKeys.ResetOtp(userName));
         memberUser.ActivationCode = 0;
-        memberUser.IsActiveOtp = true;
         memberUser.LastOtpGeneratedDateTime = DateTimeOffset.UtcNow;
         await _db.SaveChangesAsync(ct);
         await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.PasswordResetRequested, SendOtpOperation);
@@ -144,7 +143,6 @@ public class PasswordResetService : IPasswordResetService
         var (hash, salt) = _hasher.HashNewPassword(newPassword);
         memberUser.Password = hash;
         memberUser.PasswordSalt = salt;
-        memberUser.IsActiveOtp = false;
         memberUser.ActivationCode = 0;
         LoginLockoutStore.MarkReset(_db, memberUser);
 

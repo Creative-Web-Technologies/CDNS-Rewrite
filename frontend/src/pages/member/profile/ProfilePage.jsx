@@ -7,6 +7,7 @@ import { Button, Card, PageTransition } from '../../../components/ui';
 import { useToast } from '../../../components/ui/Toast';
 import { usePortalData } from '../../../components/portal/portalChrome';
 import { apiGet, apiPost, apiPut, apiDelete, apiUpload } from '../../../lib/api';
+import { formatCountdown, useCountdown, waitText } from '../../../lib/useCountdown';
 import './profile.css';
 
 const ACCEPTED = ['image/png', 'image/jpeg', 'image/webp'];
@@ -88,6 +89,7 @@ export default function ProfilePage({ portal = 'member' }) {
       <div className="profile-grid">
         <ProfileCard profile={profile} photoVersion={photoVersion} onChanged={load} bumpPhotoVersion={bumpPhotoVersion} addToast={addToast} base={base} />
         <SecurityCard addToast={addToast} base={base} />
+        <SignInCodeCard profile={profile} setProfile={setProfile} addToast={addToast} base={base} />
         <NotificationEmailCard profile={profile} setProfile={setProfile} addToast={addToast} base={base} />
       </div>
     </PageTransition>
@@ -255,6 +257,148 @@ function SecurityCard({ addToast, base }) {
 
         <div className="profile-form__actions">
           <Button type="submit" size="sm" icon={ShieldCheck} disabled={!canSubmit}>Update password</Button>
+        </div>
+      </form>
+    </Card>
+  );
+}
+
+// ── Sign-in code (emailed after the password) ────────────────────────────────
+function signInCodeError(err) {
+  switch (err.code) {
+    case 'IncorrectCurrentPassword': return 'Your current password is incorrect.';
+    case 'AccountLocked': return 'Too many incorrect attempts. Try again in 20 minutes.';
+    case 'EmailSendFailed': return 'We could not send the code. Please try again in a moment.';
+    case 'TooManyRequests': return `We can’t send another code yet. Try again in ${waitText(err.retryAfterSeconds)}.`;
+    case 'InvalidOtp': return 'That code is wrong. Check the latest email and try again.';
+    case 'OtpExpired': return 'That code has expired. Request a new one.';
+    default: return 'Something went wrong. Please try again.';
+  }
+}
+
+function SignInCodeCard({ profile, setProfile, addToast, base }) {
+  const on = profile.loginOtpEnabled;
+  const [password, setPassword] = useState('');
+  // Turning on takes two steps: null = password, { sentRecently } = the emailed code.
+  const [sent, setSent] = useState(null);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [wait, startWait] = useCountdown();
+
+  function finish(enabled, message) {
+    setPassword(''); setCode(''); setSent(null); setError('');
+    setProfile((p) => ({ ...p, loginOtpEnabled: enabled }));
+    addToast({ type: 'success', message });
+  }
+
+  async function run(action) {
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+    } catch (err) {
+      if (err.code === 'LoginOtpAlreadyOn') {
+        finish(true, 'Sign-in codes are already on.');
+        return;
+      }
+      if (err.code === 'TooManyRequests') startWait(err.retryAfterSeconds);
+      setError(signInCodeError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const sendCode = () => run(async () => {
+    const res = await apiPost(`${base}/login-otp/send-code`, { currentPassword: password });
+    setCode('');
+    setSent({ sentRecently: res.sentRecently });
+    startWait(res.resendAfterSeconds);
+  });
+
+  const turnOn = () => run(async () => {
+    await apiPost(`${base}/login-otp/enable`, { otp: code });
+    finish(true, 'Sign-in codes are on.');
+  });
+
+  const turnOff = () => run(async () => {
+    await apiPost(`${base}/login-otp/disable`, { currentPassword: password });
+    finish(false, 'Sign-in codes are off.');
+  });
+
+  function onSubmit(e) {
+    e.preventDefault();
+    if (busy) return;
+    if (on) turnOff();
+    else if (sent) turnOn();
+    else sendCode();
+  }
+
+  const enteringCode = !on && sent;
+
+  return (
+    <Card eyebrow="Security" title="Sign-in code" className="profile-card">
+      <p className="profile-effective">
+        Sign-in codes are <strong>{on ? 'on' : 'off'}</strong>.{' '}
+        {on
+          ? <>After your password, we email a 6-digit code to <strong>{profile.loginOtpEmail}</strong>.</>
+          : <>Turn them on to get a 6-digit code at <strong>{profile.loginOtpEmail}</strong> each time you sign in.</>}
+      </p>
+
+      <form className="profile-form" onSubmit={onSubmit} noValidate>
+        {enteringCode ? (
+          <label className="profile-field">
+            <span>6-digit code</span>
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={code}
+              aria-invalid={error ? 'true' : undefined}
+              onChange={(e) => { setCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setError(''); }}
+            />
+            {error && <span className="profile-field__error" role="alert">{error}</span>}
+          </label>
+        ) : (
+          <label className="profile-field">
+            <span>Current password</span>
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              aria-invalid={error ? 'true' : undefined}
+              onChange={(e) => { setPassword(e.target.value); setError(''); }}
+            />
+            {error && <span className="profile-field__error" role="alert">{error}</span>}
+          </label>
+        )}
+
+        <p className="profile-hint">
+          {on && 'Enter your password to turn sign-in codes off.'}
+          {!on && !sent && 'We will email you a code first, to check that the address works.'}
+          {enteringCode && (sent.sentRecently
+            ? 'We already sent you a code a short time ago. Enter that code.'
+            : 'We sent you a code. Enter it to turn sign-in codes on.')}
+        </p>
+
+        <div className="profile-form__actions">
+          {on && <Button type="submit" size="sm" disabled={busy || !password}>Turn off</Button>}
+          {!on && !sent && <Button type="submit" size="sm" icon={Mail} disabled={busy || !password}>Send code</Button>}
+          {enteringCode && (
+            <>
+              <Button type="submit" size="sm" icon={ShieldCheck} disabled={busy || code.length < 6}>Turn on</Button>
+              <Button type="button" variant="secondary" size="sm" disabled={busy || wait > 0} onClick={sendCode}>
+                {wait > 0 ? `Resend code in ${formatCountdown(wait)}` : 'Resend code'}
+              </Button>
+              <Button
+                type="button" variant="ghost" size="sm" disabled={busy}
+                onClick={() => { setSent(null); setCode(''); setPassword(''); setError(''); }}
+              >
+                Cancel
+              </Button>
+            </>
+          )}
         </div>
       </form>
     </Card>

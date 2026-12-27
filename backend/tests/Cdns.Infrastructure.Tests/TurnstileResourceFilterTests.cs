@@ -249,6 +249,7 @@ public class TurnstileResourceFilterTests
         builder.Services.AddSingleton<IPasswordResetService>(reset);
         builder.Services.AddSingleton<IMasterActivationService>(activation);
         builder.Services.AddSingleton<ILoginService>(login);
+        builder.Services.AddSingleton<ILoginOtpService>(_ => throw new InvalidOperationException("not used"));
         // Registered only so parameter inference treats them as services; /me and /logout are never invoked.
         builder.Services.AddSingleton<IProfileImageStorage>(_ => throw new InvalidOperationException("not used"));
         builder.Services.AddDbContext<CdnsDbContext>(o => o.UseInMemoryDatabase($"turnstile-{Guid.NewGuid()}"));

@@ -196,6 +196,7 @@ public class RateLimitingAndSecurityHeadersTests
         // Mapping only resolves the handler parameter types, so stub them. Nothing is ever invoked,
         // and the DbContext is in-memory, so no connection is made.
         builder.Services.AddSingleton<ILoginService>(_ => throw new NotSupportedException("mapping only"));
+        builder.Services.AddSingleton<ILoginOtpService>(_ => throw new NotSupportedException("mapping only"));
         builder.Services.AddSingleton<IMasterActivationService>(_ => throw new NotSupportedException("mapping only"));
         builder.Services.AddSingleton<IPasswordResetService>(_ => throw new NotSupportedException("mapping only"));
         builder.Services.AddSingleton<IProfileImageStorage>(_ => throw new NotSupportedException("mapping only"));
@@ -211,6 +212,8 @@ public class RateLimitingAndSecurityHeadersTests
             .ToList();
 
         AssertPolicy(endpoints, "/api/auth/login", "POST", RateLimitPolicies.Login);
+        AssertPolicy(endpoints, "/api/auth/login/verify-otp", "POST", RateLimitPolicies.LoginCode);
+        AssertPolicy(endpoints, "/api/auth/login/resend-otp", "POST", RateLimitPolicies.LoginCode);
         AssertPolicy(endpoints, "/api/auth/master-activation/profile", "POST", RateLimitPolicies.Activation);
         AssertPolicy(endpoints, "/api/auth/master-activation/password", "POST", RateLimitPolicies.Activation);
         AssertPolicy(endpoints, "/api/auth/password-reset/forgot-password", "POST", RateLimitPolicies.ForgotPassword);

@@ -4,6 +4,7 @@ import { motion } from 'motion/react';
 import { AlertCircle, ArrowRight, Eye, EyeOff, Info, Lock, ArrowLeft, WifiOff } from 'lucide-react';
 import AuthShell, { AuthLogoRow } from '../AuthShell';
 import { apiPost } from '../../../lib/api';
+import { formatCountdown, useCountdown, waitText } from '../../../lib/useCountdown';
 import { useAuth } from '../../../contexts/useAuth';
 import { checkPassword } from '../../../utils/passwordPolicy';
 import TurnstileWidget from '../TurnstileWidget';
@@ -74,7 +75,8 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
-  // 'invalid' | 'locked' | 'ereg-unavailable' | 'network' | 'captcha' | 'empty-username' | 'empty-password' | null
+  // 'invalid' | 'locked' | 'ereg-unavailable' | 'network' | 'captcha' | 'empty-username' | 'empty-password'
+  // | 'code-not-sent' | 'code-wait' | 'code-timeout' | null
   const [loginError, setLoginError] = useState(null);
   // Turnstile tokens are single-use: cleared after every attempt and whenever the form is hidden.
   const [turnstileToken, setTurnstileToken] = useState('');
@@ -94,18 +96,13 @@ export default function LoginPage() {
   const [resetOtpError, setResetOtpError] = useState(null);
   const [resetPwError, setResetPwError] = useState(null);
 
-  // Store timer IDs so they can be cleared on unmount (#27)
-  const timerRefs = useRef([]);
-  useEffect(() => {
-    const timers = timerRefs.current;
-    return () => { timers.forEach(clearTimeout); };
-  }, []);
-
-  function scheduleTimeout(fn, ms) {
-    const id = setTimeout(fn, ms);
-    timerRefs.current.push(id);
-    return id;
-  }
+  // Emailed sign-in code. The ticket stays in memory only: never in the address or browser storage.
+  const [codeStep, setCodeStep] = useState(null); // { ticket, maskedEmail, sentRecently } | null
+  const [signInCode, setSignInCode] = useState('');
+  const [codeError, setCodeError] = useState('');
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [codeWait, startCodeWait] = useCountdown();
+  const [codeRetryAfter, setCodeRetryAfter] = useState(0); // seconds, for the 'code-wait' banner
 
   // Every view has its own widget instance, which unmounts with the view. Drop the
   // token on every switch so a token from one form is never sent by another.
@@ -128,7 +125,23 @@ export default function LoginPage() {
     setResetPassword('');
     setResetOtpError(null);
     setResetPwError(null);
+    setCodeStep(null);
+    setSignInCode('');
+    setCodeError('');
     switchView('login');
+  }
+
+  // The session cookie is set: load the user and open their portal. The only place that shows
+  // the full-screen loader; on success it stays up until this page is replaced.
+  async function openPortal() {
+    setShowLoader(true);
+    const u = await refreshUser();
+    if (!u) {
+      setShowLoader(false);
+      return false;
+    }
+    navigate(`/${u.portal.toLowerCase()}/dashboard`);
+    return true;
   }
 
   // The token has been spent, whatever the outcome: request a fresh one.
@@ -148,9 +161,7 @@ export default function LoginPage() {
     setLoginLoading(true);
     setLoginError(null);
 
-    // Anti-flash: only show the overlay if the round-trip takes longer than 300 ms
-    const loaderTimer = scheduleTimeout(() => setShowLoader(true), 300);
-
+    let leaving = false; // the button stays busy until the next page replaces this one
     try {
       const data = await apiPost(
         '/api/auth/login',
@@ -159,19 +170,24 @@ export default function LoginPage() {
       );
 
       if (data?.type === 'masterActivationRequired') {
+        leaving = true;
         // In page state, not the address: addresses end up in web server logs and browser history.
         navigate('/master-activation', { state: { activationToken: data.activationToken } });
         return;
       }
 
-      const u = await refreshUser();
-
-      if (!u) {
-        setLoginError('network');
+      if (data?.type === 'otpRequired') {
+        setPassword('');
+        setSignInCode('');
+        setCodeError('');
+        setCodeStep({ ticket: data.ticket, maskedEmail: data.maskedEmail, sentRecently: data.sentRecently });
+        startCodeWait(data.resendAfterSeconds);
+        switchView('code');
         return;
       }
 
-      navigate(`/${u.portal.toLowerCase()}/dashboard`);
+      leaving = await openPortal();
+      if (!leaving) setLoginError('network');
 
     } catch (err) {
       if (err.code === 'CaptchaFailed') {
@@ -179,6 +195,12 @@ export default function LoginPage() {
       } else if (err.code === 'EregUnavailable') {
         // A 503, so this must come before the generic server error below.
         setLoginError('ereg-unavailable');
+      } else if (err.code === 'EmailSendFailed') {
+        // Also a 503. The password was right, but there is no way past the code step.
+        setLoginError('code-not-sent');
+      } else if (err.code === 'TooManyRequests') {
+        setCodeRetryAfter(err.retryAfterSeconds);
+        setLoginError('code-wait');
       } else if (!err.status || err.status >= 500) {
         setLoginError('network');
       } else if (err.code === 'AccountLocked') {
@@ -189,12 +211,77 @@ export default function LoginPage() {
         setLoginError('invalid');
       }
     } finally {
-      clearTimeout(loaderTimer);
-      setShowLoader(false);
-      setLoginLoading(false);
+      if (!leaving) setLoginLoading(false);
       // The token has been spent, whatever the outcome: request a fresh one.
       setTurnstileToken('');
       turnstileRef.current?.reset();
+    }
+  }
+
+  // ── Sign-in code ──
+  // Errors that end the code step. True when the user is back on the sign-in form.
+  function leaveCodeStep(err) {
+    const reason = { AccountLocked: 'locked', InvalidLoginTicket: 'code-timeout' }[err.code];
+    if (!reason) return false;
+    goToLogin();
+    setLoginError(reason);
+    return true;
+  }
+
+  async function handleSignInCode(e) {
+    e.preventDefault();
+    if (signInCode.length < 6) {
+      setCodeError('Enter the 6-digit code from your email.');
+      return;
+    }
+    setCodeBusy(true);
+    setCodeError('');
+    let leaving = false;
+    try {
+      await apiPost('/api/auth/login/verify-otp', { ticket: codeStep.ticket, otp: signInCode });
+      leaving = await openPortal();
+      if (!leaving) {
+        goToLogin();
+        setLoginError('network');
+      }
+    } catch (err) {
+      if (leaveCodeStep(err)) return;
+      setSignInCode('');
+      if (err.code === 'InvalidOtp') {
+        setCodeError('That code is wrong. Check the latest email and try again.');
+      } else if (err.code === 'OtpExpired') {
+        setCodeError('That code has expired. Request a new one.');
+      } else if (err.status === 429) {
+        setCodeError(`Too many tries. Try again in ${waitText(err.retryAfterSeconds)}.`);
+      } else {
+        setCodeError('Something went wrong. Check your connection and try again.');
+      }
+    } finally {
+      if (!leaving) setCodeBusy(false);
+    }
+  }
+
+  async function handleResendCode() {
+    if (codeWait > 0 || codeBusy) return;
+    setCodeBusy(true);
+    setCodeError('');
+    try {
+      const data = await apiPost('/api/auth/login/resend-otp', { ticket: codeStep.ticket });
+      setSignInCode('');
+      setCodeStep(step => ({ ...step, sentRecently: false }));
+      startCodeWait(data.resendAfterSeconds);
+    } catch (err) {
+      if (leaveCodeStep(err)) return;
+      if (err.code === 'TooManyRequests') {
+        startCodeWait(err.retryAfterSeconds);
+        setCodeError(`Too many codes requested. You can ask for another in ${waitText(err.retryAfterSeconds)}.`);
+      } else if (err.code === 'EmailSendFailed') {
+        setCodeError('We could not send your sign-in code. Please try again in a moment.');
+      } else {
+        setCodeError('Something went wrong. Check your connection and try again.');
+      }
+    } finally {
+      setCodeBusy(false);
     }
   }
 
@@ -387,6 +474,36 @@ export default function LoginPage() {
               />
             </Rise>
           )}
+          {loginError === 'code-not-sent' && (
+            <Rise delay={0}>
+              <Banner
+                variant="error"
+                icon={<AlertCircle size={20} color="#7A1C14" />}
+                title="Code not sent"
+                body="We could not send your sign-in code. Please try again in a moment."
+              />
+            </Rise>
+          )}
+          {loginError === 'code-wait' && (
+            <Rise delay={0}>
+              <Banner
+                variant="warning"
+                icon={<Info size={20} color="#6B3D06" />}
+                title="Please wait before signing in"
+                body={`We can't send another sign-in code yet. Try again in ${waitText(codeRetryAfter)}.`}
+              />
+            </Rise>
+          )}
+          {loginError === 'code-timeout' && (
+            <Rise delay={0}>
+              <Banner
+                variant="warning"
+                icon={<Info size={20} color="#6B3D06" />}
+                title="Your sign-in timed out"
+                body="Please sign in again."
+              />
+            </Rise>
+          )}
           {loginError === 'network' && (
             <Rise delay={0}>
               <Banner
@@ -432,7 +549,7 @@ export default function LoginPage() {
               <div>
                 <div className="auth-label-row">
                   <label className="auth-label" htmlFor="login-password">Password</label>
-                  <button type="button" className="auth-link-btn" onClick={goToForgot}>
+                  <button type="button" className="auth-link-btn" onClick={goToForgot} disabled={loginLoading}>
                     Forgot password?
                   </button>
                 </div>
@@ -510,6 +627,72 @@ export default function LoginPage() {
                 Create an account
               </Link>
             </p>
+          </Rise>
+        </div>
+      )}
+
+      {/* ── sign-in code view ── */}
+      {view === 'code' && codeStep && (
+        <div key="code" style={{ display: 'contents' }}>
+          <Rise delay={0}>
+            <div className="auth-heading-block">
+              <h2>Enter your sign-in code</h2>
+              <p>
+                {codeStep.sentRecently
+                  ? <>We already sent a 6-digit code to <strong>{codeStep.maskedEmail}</strong> a short time ago. Enter that code.</>
+                  : <>Enter the 6-digit code we sent to <strong>{codeStep.maskedEmail}</strong>.</>}
+              </p>
+            </div>
+          </Rise>
+
+          <form onSubmit={handleSignInCode} noValidate style={{ display: 'contents' }}>
+            <Rise delay={0.06}>
+              <div>
+                <label className="auth-label" htmlFor="login-code">6-digit code</label>
+                <input
+                  id="login-code"
+                  className={`auth-input auth-input--otp${codeError ? ' auth-input--error' : ''}`}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={signInCode}
+                  onChange={e => { setSignInCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setCodeError(''); }}
+                  placeholder="000000"
+                  maxLength={6}
+                  aria-invalid={!!codeError}
+                />
+                {codeError && <p className="auth-field-error" role="alert">{codeError}</p>}
+              </div>
+            </Rise>
+
+            <Rise delay={0.12}>
+              <button type="submit" className="auth-btn" disabled={codeBusy}>
+                {codeBusy && <span className="auth-btn-spinner" />}
+                {codeBusy ? 'Please wait…' : 'Verify and sign in'}
+              </button>
+            </Rise>
+          </form>
+
+          <Rise delay={0.15}>
+            <p className="login-signup-link">
+              No email yet?{' '}
+              <button
+                type="button"
+                className="auth-link-btn"
+                style={{ display: 'inline' }}
+                onClick={handleResendCode}
+                disabled={codeWait > 0 || codeBusy}
+              >
+                {codeWait > 0 ? `Resend code in ${formatCountdown(codeWait)}` : 'Resend code'}
+              </button>
+            </p>
+          </Rise>
+
+          <Rise delay={0.18}>
+            <button type="button" className="auth-link-btn auth-link-btn--block" onClick={goToLogin}>
+              <ArrowLeft size={16} />
+              Back to sign in
+            </button>
           </Rise>
         </div>
       )}

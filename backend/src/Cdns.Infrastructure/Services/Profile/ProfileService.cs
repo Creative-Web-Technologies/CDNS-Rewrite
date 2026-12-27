@@ -1,5 +1,6 @@
 using System.Net.Mail;
 using Cdns.Application.Auth;
+using Cdns.Application.Email;
 using Cdns.Application.Feature.Profile;
 using Cdns.Application.Interfaces;
 using Cdns.Application.Notifications;
@@ -14,8 +15,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Cdns.Infrastructure.Services.Profile;
 
 /// <summary>
-/// Account settings for the current member. Password changes share the login
-/// failed-attempt lockout, and a successful change invalidates the member's
+/// Account settings for the current member. Every check of the current password shares
+/// the login failed-attempt lockout, and a successful change invalidates the member's
 /// other sessions (the current one is kept).
 /// </summary>
 public sealed class ProfileService : IProfileService
@@ -27,9 +28,15 @@ public sealed class ProfileService : IProfileService
     private readonly IHttpContextAccessor _http;
     private readonly IMemberActivityLogger _activity;
     private readonly ILoginLockoutStore _lockout;
+    private readonly OtpChallengeStore _otp;
+    private readonly EmailedCodeSender _codes;
 
     private const string ChangePasswordOperation = "ProfileService.ChangePasswordAsync";
     private const string ChangeEmailOperation = "ProfileService.ChangeNotificationEmailAsync";
+
+    private const string SendOtpSetupOperation = "ProfileService.SendLoginOtpSetupCodeAsync";
+    private const string EnableOtpOperation = "ProfileService.EnableLoginOtpAsync";
+    private const string DisableOtpOperation = "ProfileService.DisableLoginOtpAsync";
 
     private const int MaxImageBytes = 2 * 1024 * 1024; // 2 MB
     private const int MaxEmailLength = 254;
@@ -41,7 +48,9 @@ public sealed class ProfileService : IProfileService
         IProfileImageStorage storage,
         IHttpContextAccessor http,
         IMemberActivityLogger activity,
-        ILoginLockoutStore lockout)
+        ILoginLockoutStore lockout,
+        OtpChallengeStore otp,
+        EmailedCodeSender codes)
     {
         _db = db;
         _currentUser = currentUser;
@@ -50,6 +59,8 @@ public sealed class ProfileService : IProfileService
         _http = http;
         _activity = activity;
         _lockout = lockout;
+        _otp = otp;
+        _codes = codes;
     }
 
     private async Task<MemberUser> LoadMemberUserAsync(CancellationToken ct)
@@ -80,30 +91,42 @@ public sealed class ProfileService : IProfileService
             m.NotificationEmail,
             effective,
             _storage.IsManaged(m.MemberId, m.ProfileImage),
-            (int)mu.MemberType);
+            (int)mu.MemberType,
+            mu.IsActiveOtp,
+            PasswordResetService.ResolveRecipient(m.Email, mu.UserName));
+    }
+
+    /// <summary>
+    /// Checks the current password with the SAME attempts as login, reserved before the check. An
+    /// attempt is returned only when it was right; the caller must release it or reset the counter.
+    /// Locked: refused, or this failure set the lock. The current session is unaffected.
+    /// </summary>
+    private async Task<(PasswordAttempt? Accepted, bool Locked)> CheckCurrentPasswordAsync(
+        MemberUser mu, string currentPassword, MemberActivityEvent failure, string operation)
+    {
+        // Null: the account is locked, or every attempt in the window is used or still being checked.
+        var attempt = await _lockout.TryReserveAsync(mu.MemberId);
+        if (attempt is null)
+            return (null, true);
+
+        if (_hasher.Verify(currentPassword, mu.Password, mu.PasswordSalt))
+            return (attempt, false);
+
+        var locked = await _lockout.TryLockAsync(mu.MemberId, attempt);
+        await _activity.LogAsync(mu.MemberId, failure, operation, "WrongCurrentPassword");
+        if (locked)
+            await _activity.LogAsync(mu.MemberId, MemberActivityEvent.AccountLocked, operation, "TooManyFailures");
+        return (null, locked);
     }
 
     public async Task<ChangePasswordResult> ChangePasswordAsync(string currentPassword, string newPassword, CancellationToken ct = default)
     {
         var mu = await LoadMemberUserAsync(ct);
 
-        // Uses the SAME attempts as login, reserved before the password is checked. Null: the
-        // account is locked, or every attempt in the window is used or still being checked.
-        // Rejected distinctly; the current session is unaffected.
-        var attempt = await _lockout.TryReserveAsync(mu.MemberId);
+        var (attempt, locked) = await CheckCurrentPasswordAsync(
+            mu, currentPassword, MemberActivityEvent.PasswordChangeFailed, ChangePasswordOperation);
         if (attempt is null)
-            return new ChangePasswordResult.AccountLocked();
-
-        if (!_hasher.Verify(currentPassword, mu.Password, mu.PasswordSalt))
-        {
-            var locked = await _lockout.TryLockAsync(mu.MemberId, attempt);
-            await _activity.LogAsync(mu.MemberId, MemberActivityEvent.PasswordChangeFailed, ChangePasswordOperation, "WrongCurrentPassword");
-            if (!locked)
-                return new ChangePasswordResult.IncorrectCurrentPassword();
-
-            await _activity.LogAsync(mu.MemberId, MemberActivityEvent.AccountLocked, ChangePasswordOperation, "TooManyFailures");
-            return new ChangePasswordResult.AccountLocked();
-        }
+            return locked ? new ChangePasswordResult.AccountLocked() : new ChangePasswordResult.IncorrectCurrentPassword();
 
         // The current password was right but nothing changes: the attempt does not count.
         if (currentPassword == newPassword)
@@ -139,6 +162,82 @@ public sealed class ProfileService : IProfileService
         await _db.SaveChangesAsync(ct);
         await _activity.LogAsync(mu.MemberId, MemberActivityEvent.PasswordChanged, ChangePasswordOperation);
         return new ChangePasswordResult.Success();
+    }
+
+    public async Task<SendLoginOtpSetupCodeResult> SendLoginOtpSetupCodeAsync(
+        string currentPassword, CancellationToken ct = default)
+    {
+        var mu = await LoadMemberUserAsync(ct);
+        var (attempt, locked) = await CheckCurrentPasswordAsync(
+            mu, currentPassword, MemberActivityEvent.LoginOtpChangeFailed, SendOtpSetupOperation);
+        if (attempt is null)
+            return locked
+                ? new SendLoginOtpSetupCodeResult.AccountLocked()
+                : new SendLoginOtpSetupCodeResult.IncorrectCurrentPassword();
+
+        // Right, so this attempt does not count; earlier failures still do.
+        await _lockout.TryReleaseAsync(mu.MemberId, attempt);
+
+        if (mu.IsActiveOtp)
+            return new SendLoginOtpSetupCodeResult.AlreadyOn();
+
+        // The same address the sign-in codes will go to, so the code proves that it works.
+        var toEmail = PasswordResetService.ResolveRecipient(mu.Member.Email, mu.UserName);
+        var send = await _codes.SendAsync(
+            AuthCacheKeys.LoginOtpSetup(mu.MemberId),
+            (code, minutes) => AuthEmailTemplates.LoginOtpSetup(toEmail, code, minutes),
+            acceptLiveCode: true, ct);
+        return send.Status switch
+        {
+            CodeSendStatus.Sent => new SendLoginOtpSetupCodeResult.Sent(false, send.WaitSeconds),
+            CodeSendStatus.StillLive => new SendLoginOtpSetupCodeResult.Sent(true, send.WaitSeconds),
+            CodeSendStatus.NotDelivered => new SendLoginOtpSetupCodeResult.EmailNotSent(),
+            _ => new SendLoginOtpSetupCodeResult.TooSoon(send.WaitSeconds)
+        };
+    }
+
+    public async Task<EnableLoginOtpResult> EnableLoginOtpAsync(string? code, CancellationToken ct = default)
+    {
+        var mu = await LoadMemberUserAsync(ct);
+
+        // A code exists only if the current password was right when it was asked for. Its own limits
+        // apply (10 minutes, 5 tries, single use); wrong ones do not lock a member who is signed in.
+        var key = AuthCacheKeys.LoginOtpSetup(mu.MemberId);
+        if (!_otp.HasLiveCode(key))
+            return new EnableLoginOtpResult.CodeExpired();
+
+        if (_otp.Check(key, code, consume: true) != OtpCheckResult.Valid)
+        {
+            await _activity.LogAsync(mu.MemberId, MemberActivityEvent.LoginOtpChangeFailed, EnableOtpOperation, "WrongOtp");
+            return new EnableLoginOtpResult.InvalidCode();
+        }
+
+        await SetLoginOtpAsync(mu, true, MemberActivityEvent.LoginOtpEnabled, EnableOtpOperation, ct);
+        return new EnableLoginOtpResult.Success();
+    }
+
+    public async Task<DisableLoginOtpResult> DisableLoginOtpAsync(string currentPassword, CancellationToken ct = default)
+    {
+        var mu = await LoadMemberUserAsync(ct);
+        var (attempt, locked) = await CheckCurrentPasswordAsync(
+            mu, currentPassword, MemberActivityEvent.LoginOtpChangeFailed, DisableOtpOperation);
+        if (attempt is null)
+            return locked ? new DisableLoginOtpResult.AccountLocked() : new DisableLoginOtpResult.IncorrectCurrentPassword();
+
+        await _lockout.TryReleaseAsync(mu.MemberId, attempt);
+        await SetLoginOtpAsync(mu, false, MemberActivityEvent.LoginOtpDisabled, DisableOtpOperation, ct);
+        return new DisableLoginOtpResult.Success();
+    }
+
+    /// <summary>Saves the setting and records it. Nothing is recorded when it already had that value.</summary>
+    private async Task SetLoginOtpAsync(
+        MemberUser mu, bool enabled, MemberActivityEvent changed, string operation, CancellationToken ct)
+    {
+        if (mu.IsActiveOtp == enabled) return;
+
+        mu.IsActiveOtp = enabled;
+        await _db.SaveChangesAsync(ct);
+        await _activity.LogAsync(mu.MemberId, changed, operation);
     }
 
     public async Task<ChangeNotificationEmailResult> ChangeNotificationEmailAsync(string? email, CancellationToken ct = default)

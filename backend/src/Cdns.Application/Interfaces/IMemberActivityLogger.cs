@@ -22,6 +22,11 @@ public enum MemberActivityEvent
     MasterActivated,
     /// <summary>A new member finished signup: the account now exists.</summary>
     SignupCompleted,
+    /// <summary>The member turned the emailed sign-in code on, after confirming one.</summary>
+    LoginOtpEnabled,
+    LoginOtpDisabled,
+    /// <summary>A wrong password or code while turning the sign-in code on or off.</summary>
+    LoginOtpChangeFailed,
 }
 
 /// <summary>

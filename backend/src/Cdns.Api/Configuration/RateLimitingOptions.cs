@@ -20,6 +20,9 @@ public sealed class RateLimitingOptions
     /// <summary>POST /api/auth/login, per IP.</summary>
     public RateLimitRule Login { get; set; } = new() { PermitLimit = 30, WindowSeconds = 60 };
 
+    /// <summary>login verify-otp and resend-otp, shared, per IP.</summary>
+    public RateLimitRule LoginCode { get; set; } = new() { PermitLimit = 30, WindowSeconds = 60 };
+
     /// <summary>Signup verify-tin, register, verify-otp and set-password, shared, per IP.</summary>
     public RateLimitRule SignupSteps { get; set; } = new() { PermitLimit = 30, WindowSeconds = 60 };
 
@@ -47,6 +50,7 @@ public sealed class RateLimitingOptionsValidator : IValidateOptions<RateLimiting
         var errors = new List<string>();
         CheckRule(nameof(RateLimitingOptions.General), options.General, errors);
         CheckRule(nameof(RateLimitingOptions.Login), options.Login, errors);
+        CheckRule(nameof(RateLimitingOptions.LoginCode), options.LoginCode, errors);
         CheckRule(nameof(RateLimitingOptions.SignupSteps), options.SignupSteps, errors);
         CheckRule(nameof(RateLimitingOptions.ForgotPassword), options.ForgotPassword, errors);
         CheckRule(nameof(RateLimitingOptions.PasswordResetCode), options.PasswordResetCode, errors);

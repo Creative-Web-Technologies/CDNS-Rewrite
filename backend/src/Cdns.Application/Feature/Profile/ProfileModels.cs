@@ -16,7 +16,9 @@ public sealed record ProfileDto(
     string? NotificationEmail,
     string EffectiveNotificationEmail,
     bool HasProfileImage,
-    int MemberType);
+    int MemberType,
+    bool LoginOtpEnabled,
+    string LoginOtpEmail);
 
 /// <summary>A profile image ready to stream to the authenticated owner.</summary>
 public sealed record ProfilePhoto(byte[] Content, string ContentType);
@@ -36,6 +38,31 @@ public abstract record ChangePasswordResult
     /// and on every attempt while it holds.
     /// </summary>
     public sealed record AccountLocked : ChangePasswordResult;
+}
+
+public abstract record SendLoginOtpSetupCodeResult
+{
+    /// <summary>SentRecently: no new email was sent, the earlier code still works.</summary>
+    public sealed record Sent(bool SentRecently, int ResendAfterSeconds) : SendLoginOtpSetupCodeResult;
+    public sealed record AlreadyOn : SendLoginOtpSetupCodeResult;
+    public sealed record IncorrectCurrentPassword : SendLoginOtpSetupCodeResult;
+    public sealed record AccountLocked : SendLoginOtpSetupCodeResult;
+    public sealed record TooSoon(int RetryAfterSeconds) : SendLoginOtpSetupCodeResult;
+    public sealed record EmailNotSent : SendLoginOtpSetupCodeResult;
+}
+
+public abstract record EnableLoginOtpResult
+{
+    public sealed record Success : EnableLoginOtpResult;
+    public sealed record InvalidCode : EnableLoginOtpResult;
+    public sealed record CodeExpired : EnableLoginOtpResult;
+}
+
+public abstract record DisableLoginOtpResult
+{
+    public sealed record Success : DisableLoginOtpResult;
+    public sealed record IncorrectCurrentPassword : DisableLoginOtpResult;
+    public sealed record AccountLocked : DisableLoginOtpResult;
 }
 
 public abstract record ChangeNotificationEmailResult

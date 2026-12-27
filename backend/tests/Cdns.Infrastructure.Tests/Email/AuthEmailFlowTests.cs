@@ -153,6 +153,7 @@ public class AuthEmailFlowTests
         var user = await db.MemberUsers.AsNoTracking().SingleAsync();
         Assert.Equal(Email, user.UserName);
         Assert.Equal(0, user.ActivationCode);
+        Assert.False(user.IsActiveOtp); // sign-in codes start off
         Assert.True(new Pbkdf2PasswordHasher().Verify(NewPassword, user.Password, user.PasswordSalt));
         Assert.Empty(await db.TemporaryMembers.ToListAsync());
 
@@ -400,6 +401,25 @@ public class AuthEmailFlowTests
         await Reset(db, new FakeMailService(result: true)).SendOtpAsync(Email);
 
         Assert.Equal(0, db.MemberUsers.AsNoTracking().Single().ActivationCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ForgotPasswordAndReset_LeaveTheSignInCodeSettingAlone(bool on)
+    {
+        using var db = await DbWithUser(ActivityTestDoubles.NewDbName(), Email);
+        db.MemberUsers.Single().IsActiveOtp = on;
+        await db.SaveChangesAsync();
+        var mail = new FakeMailService(result: true);
+        var reset = Reset(db, mail);
+
+        await reset.SendOtpAsync(Email);
+        Assert.Equal(on, db.MemberUsers.AsNoTracking().Single().IsActiveOtp);
+
+        Assert.IsType<VerifyOtpResult.Valid>(await reset.VerifyOtpAsync(Email, mail.Code));
+        Assert.IsType<ResetPasswordResult.Success>(await reset.ResetPasswordAsync(Email, mail.Code, NewPassword));
+        Assert.Equal(on, db.MemberUsers.AsNoTracking().Single().IsActiveOtp);
     }
 
     [Theory] // Member.Email is required in the model, so blank (not null) is the case to cover.
