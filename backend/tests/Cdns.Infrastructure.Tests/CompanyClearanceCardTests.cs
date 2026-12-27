@@ -126,10 +126,10 @@ public class CompanyClearanceCardTests(ITestOutputHelper output)
         using var db = NewDb();
         AddCusDec(db, 1, declarantCompanyId: CompanyA, declarantCompletedBy: MemberA,
             declarantCompletedAt: At(10));
-        AddStatus(db, 1, "700", At(10));
+        AddStatus(db, 1, "Totally exited", At(10));
         AddCusDec(db, 2, consigneeCompanyId: CompanyB, consigneeCompletedBy: MemberB,
             consigneeCompletedAt: At(20));
-        AddStatus(db, 2, "700", At(20));
+        AddStatus(db, 2, "Totally exited", At(20));
 
         var c = await MasterClearance(db);
 
@@ -144,10 +144,10 @@ public class CompanyClearanceCardTests(ITestOutputHelper output)
         using var db = NewDb();
         AddCusDec(db, 1, declarantCompanyId: CompanyA, declarantCompletedBy: RemovedMember,
             declarantCompletedAt: At(4));
-        AddStatus(db, 1, "700", At(4));
+        AddStatus(db, 1, "Totally exited", At(4));
         AddCusDec(db, 2, declarantCompanyId: CompanyA, declarantCompletedBy: Master,
             declarantCompletedAt: At(6));
-        AddStatus(db, 2, "700", At(6));
+        AddStatus(db, 2, "Totally exited", At(6));
 
         var c = await MasterClearance(db);
 
@@ -160,7 +160,7 @@ public class CompanyClearanceCardTests(ITestOutputHelper output)
         using var db = NewDb();
         AddCusDec(db, 1, declarantCompanyId: OtherCompany, declarantCompletedBy: MemberA,
             declarantCompletedAt: At(10));
-        AddStatus(db, 1, "700", At(10));
+        AddStatus(db, 1, "Totally exited", At(10));
         await db.SaveChangesAsync();
 
         var c = await MasterClearance(db);
@@ -176,10 +176,10 @@ public class CompanyClearanceCardTests(ITestOutputHelper output)
         // Master's side completed then disclaimed: ignored. Consignee side is outside the master.
         AddCusDec(db, 1, declarantCompanyId: CompanyA, declarantCompletedBy: MemberA,
             declarantCompletedAt: At(10), declarantDisclaimedBy: Master, consigneeCompanyId: OtherCompany);
-        AddStatus(db, 1, "700", At(10));
+        AddStatus(db, 1, "Totally exited", At(10));
         // Reopened: completed id and date are cleared, so the side does not count.
         AddCusDec(db, 2, declarantCompanyId: CompanyA);
-        AddStatus(db, 2, "700", At(10));
+        AddStatus(db, 2, "Totally exited", At(10));
 
         var c = await MasterClearance(db);
 
@@ -193,7 +193,7 @@ public class CompanyClearanceCardTests(ITestOutputHelper output)
         AddCusDec(db, 1,
             declarantCompanyId: CompanyA, declarantCompletedBy: MemberA, declarantCompletedAt: At(5),
             consigneeCompanyId: CompanyB, consigneeCompletedBy: MemberB, consigneeCompletedAt: At(7));
-        AddStatus(db, 1, "700", At(10));
+        AddStatus(db, 1, "Totally exited", At(10));
 
         var c = await MasterClearance(db);
 
@@ -207,7 +207,7 @@ public class CompanyClearanceCardTests(ITestOutputHelper output)
         using var db = NewDb();
         AddCusDec(db, 1, declarantCompanyId: CompanyA, declarantCompletedBy: MemberA,
             declarantCompletedAt: At(5));
-        AddStatus(db, 1, "900", At(5)); // Cancelled: a match, but not an exit
+        AddStatus(db, 1, "Cancelled", At(5)); // a match, but not an exit
 
         var c = await MasterClearance(db);
 
@@ -221,7 +221,7 @@ public class CompanyClearanceCardTests(ITestOutputHelper output)
         using var db = NewDb();
         AddCusDec(db, 1, declarantCompanyId: CompanyA, declarantCompletedBy: MemberA,
             declarantCompletedAt: At(5));
-        AddStatus(db, 1, "700", At(30));
+        AddStatus(db, 1, "Totally exited", At(30));
         AddStatus(db, 1, "Totally exited", At(12));
 
         var c = await MasterClearance(db);
@@ -237,15 +237,15 @@ public class CompanyClearanceCardTests(ITestOutputHelper output)
         // No registration date: skipped.
         AddCusDec(db, 1, withRegistration: false, declarantCompanyId: CompanyA, declarantCompletedBy: MemberA,
             declarantCompletedAt: At(5));
-        AddStatus(db, 1, "700", At(5));
+        AddStatus(db, 1, "Totally exited", At(5));
         // Exit five hours before registration: skipped.
         AddCusDec(db, 2, declarantCompanyId: CompanyA, declarantCompletedBy: MemberA,
             declarantCompletedAt: At(5));
-        AddStatus(db, 2, "700", At(-5));
+        AddStatus(db, 2, "Totally exited", At(-5));
         // Counted: 10 h.
         AddCusDec(db, 3, declarantCompanyId: CompanyA, declarantCompletedBy: MemberA,
             declarantCompletedAt: At(5));
-        AddStatus(db, 3, "700", At(10));
+        AddStatus(db, 3, "Totally exited", At(10));
 
         var c = await MasterClearance(db);
 
@@ -261,13 +261,13 @@ public class CompanyClearanceCardTests(ITestOutputHelper output)
         // 10 h, 11 h, 0.5 h → total 21.5 h, average 7.1666… → 7.2
         AddCusDec(db, 1, declarantCompanyId: CompanyA, declarantCompletedBy: MemberA,
             declarantCompletedAt: At(5));
-        AddStatus(db, 1, "700", At(10));
+        AddStatus(db, 1, "Totally exited", At(10));
         AddCusDec(db, 2, declarantCompanyId: CompanyA, declarantCompletedBy: MemberA,
             declarantCompletedAt: At(5));
-        AddStatus(db, 2, "700", At(11));
+        AddStatus(db, 2, "Totally exited", At(11));
         AddCusDec(db, 3, declarantCompanyId: CompanyA, declarantCompletedBy: MemberA,
             declarantCompletedAt: At(5));
-        AddStatus(db, 3, "700", At(0.5));
+        AddStatus(db, 3, "Totally exited", At(0.5));
 
         var c = await MasterClearance(db);
 
@@ -294,10 +294,10 @@ public class CompanyClearanceCardTests(ITestOutputHelper output)
         using var db = NewDb();
         AddCusDec(db, 1, declarantCompanyId: CompanyA, declarantCompletedBy: MemberA,
             declarantCompletedAt: At(5));
-        AddStatus(db, 1, "700", At(10));
+        AddStatus(db, 1, "Totally exited", At(10));
         AddCusDec(db, 2, consigneeCompanyId: CompanyB, consigneeCompletedBy: MemberB,
             consigneeCompletedAt: At(5));
-        AddStatus(db, 2, "700", At(20));
+        AddStatus(db, 2, "Totally exited", At(20));
         await db.SaveChangesAsync();
 
         // Member A completed only CusDec 1: the member card counts only their own work.

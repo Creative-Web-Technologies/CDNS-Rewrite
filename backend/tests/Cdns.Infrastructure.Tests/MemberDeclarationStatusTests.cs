@@ -795,15 +795,15 @@ public class MemberDeclarationStatusTests
         Assert.Equal(new DeclarationStatusCounts(InProgress: 1, Completed: 0, Cancelled: 0), counts);
     }
 
-    // ── Scenario B: status history ends in '700' → InProgress (not cancelled) ──
+    // ── Scenario B: status history ends in 'Totally exited' → InProgress (not cancelled) ──
 
     [Fact]
-    public async Task DeclSub_ClaimedByMe_StatusCode700_IsInProgress()
+    public async Task DeclSub_ClaimedByMe_TotallyExited_IsInProgress()
     {
-        var db = TestHelpers.CreateDb(nameof(DeclSub_ClaimedByMe_StatusCode700_IsInProgress));
+        var db = TestHelpers.CreateDb(nameof(DeclSub_ClaimedByMe_TotallyExited_IsInProgress));
         EnsureMember(db);
         AddCusDec(db, 1, declarantCompanyId: DeclCompany, declarantClaimedBy: Me);
-        AddRawStatus(db, 1, "700");  // numeric code — not 'cancelled' in any form
+        AddRawStatus(db, 1, "Totally exited");  // exited, but not completed by the member
         await db.SaveChangesAsync();
         var counts = await GetStatusAsync(db, [MakeSub(DeclCompany, SubscriptionType.Declarant)]);
         Assert.Equal(new DeclarationStatusCounts(InProgress: 1, Completed: 0, Cancelled: 0), counts);

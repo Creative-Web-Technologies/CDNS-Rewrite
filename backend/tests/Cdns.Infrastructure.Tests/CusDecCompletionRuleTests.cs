@@ -137,12 +137,12 @@ public class CusDecCompletionRuleTests
     // ── List flags ───────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task Seeded_code_700_allows_complete_and_marks_exited()
+    public async Task Totally_exited_allows_complete_and_marks_exited()
     {
-        var h = NewHarness(nameof(Seeded_code_700_allows_complete_and_marks_exited));
+        var h = NewHarness(nameof(Totally_exited_allows_complete_and_marks_exited));
         await using var _ = h.Db;
         AddCusDec(h.Db, 1);
-        AddStatus(h.Db, 1, "700", StatusBase);
+        AddStatus(h.Db, 1, "Totally exited", StatusBase);
         await h.Db.SaveChangesAsync();
 
         var item = Assert.Single((await h.Service.GetCusDecsAsync(SubId, TrackingQuery())).Value!.Items);
@@ -184,7 +184,7 @@ public class CusDecCompletionRuleTests
         var h = NewHarness(nameof(Rule_inserted_at_runtime_applies_without_restart));
         await using var _ = h.Db;
         AddCusDec(h.Db, 1);
-        AddStatus(h.Db, 1, "800", StatusBase);
+        AddStatus(h.Db, 1, "Left port", StatusBase);
         await h.Db.SaveChangesAsync();
 
         var before = Assert.Single((await h.Service.GetCusDecsAsync(SubId, TrackingQuery())).Value!.Items);
@@ -193,7 +193,7 @@ public class CusDecCompletionRuleTests
         // A new row added by hand, with no code change and no restart.
         h.Db.CusDecCompletionRules.Add(new CusDecCompletionRule
         {
-            StatusValue = "800", OfficeCode = "", CountsAsExit = true,
+            StatusValue = "Left port", OfficeCode = "", CountsAsExit = true,
         });
         await h.Db.SaveChangesAsync();
 
@@ -208,7 +208,7 @@ public class CusDecCompletionRuleTests
         var h = NewHarness(nameof(Cancelled_allows_complete_but_is_not_exited));
         await using var _ = h.Db;
         AddCusDec(h.Db, 1);
-        AddStatus(h.Db, 1, "900", StatusBase);
+        AddStatus(h.Db, 1, "Cancelled", StatusBase);
         await h.Db.SaveChangesAsync();
 
         var item = Assert.Single((await h.Service.GetCusDecsAsync(SubId, TrackingQuery())).Value!.Items);
@@ -222,7 +222,7 @@ public class CusDecCompletionRuleTests
         var h = NewHarness(nameof(Inspection_table_status_counts));
         await using var _ = h.Db;
         AddCusDec(h.Db, 1);
-        AddStatus(h.Db, 1, "700", StatusBase, inspect: true);
+        AddStatus(h.Db, 1, "Totally exited", StatusBase, inspect: true);
         await h.Db.SaveChangesAsync();
 
         var item = Assert.Single((await h.Service.GetCusDecsAsync(SubId, TrackingQuery())).Value!.Items);
@@ -236,7 +236,7 @@ public class CusDecCompletionRuleTests
         var h = NewHarness(nameof(Hidden_row_still_counts));
         await using var _ = h.Db;
         AddCusDec(h.Db, 1);
-        AddStatus(h.Db, 1, "700", StatusBase, isHidden: true, mappedCdns: "Totally exited");
+        AddStatus(h.Db, 1, "Totally exited", StatusBase, isHidden: true, mappedCdns: "Totally exited");
         await h.Db.SaveChangesAsync();
 
         var item = Assert.Single((await h.Service.GetCusDecsAsync(SubId, TrackingQuery())).Value!.Items);
@@ -300,7 +300,7 @@ public class CusDecCompletionRuleTests
         var h = NewHarness(nameof(Complete_refused_for_non_claimant));
         await using var _ = h.Db;
         AddCusDec(h.Db, 1, claimedBy: OtherMember);
-        AddStatus(h.Db, 1, "700", StatusBase);
+        AddStatus(h.Db, 1, "Totally exited", StatusBase);
         await h.Db.SaveChangesAsync();
 
         var r = await h.Service.CompleteAsync(SubId, 1);
@@ -375,9 +375,9 @@ public class CusDecCompletionRuleTests
         var h = NewHarness(nameof(Timeline_canComplete_true_for_claimant_with_match_only));
         await using var _ = h.Db;
         AddCusDec(h.Db, 1);
-        AddStatus(h.Db, 1, "700", StatusBase);
+        AddStatus(h.Db, 1, "Totally exited", StatusBase);
         AddCusDec(h.Db, 2, claimedBy: OtherMember);
-        AddStatus(h.Db, 2, "700", StatusBase);
+        AddStatus(h.Db, 2, "Totally exited", StatusBase);
         AddCusDec(h.Db, 3);
         AddStatus(h.Db, 3, "Registered", StatusBase);
         await h.Db.SaveChangesAsync();
@@ -404,9 +404,9 @@ public class CusDecCompletionRuleTests
         var h = NewHarness(nameof(Dashboard_counts_exit_from_inspection_table_and_not_cancelled));
         await using var _ = h.Db;
         AddCusDec(h.Db, 1);
-        AddStatus(h.Db, 1, "700", new DateTime(2026, 6, 10, 0, 0, 0, DateTimeKind.Utc), inspect: true);
+        AddStatus(h.Db, 1, "Totally exited", new DateTime(2026, 6, 10, 0, 0, 0, DateTimeKind.Utc), inspect: true);
         AddCusDec(h.Db, 2);
-        AddStatus(h.Db, 2, "900", new DateTime(2026, 6, 11, 0, 0, 0, DateTimeKind.Utc), mappedCdns: "Cancelled");
+        AddStatus(h.Db, 2, "Cancelled", new DateTime(2026, 6, 11, 0, 0, 0, DateTimeKind.Utc), mappedCdns: "Cancelled");
         await h.Db.SaveChangesAsync();
 
         var dashboard = new MemberDashboardService(h.Db, new FakeCurrentUser(MemberOwner), h.Clock,

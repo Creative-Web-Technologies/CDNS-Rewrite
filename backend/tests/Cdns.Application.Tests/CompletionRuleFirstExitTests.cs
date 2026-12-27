@@ -23,7 +23,7 @@ public class CompletionRuleFirstExitTests
     [Fact]
     public void Earliest_exit_row_is_used_when_several_match()
     {
-        var at = SeedRules().FirstExitAt([("700", T3), ("Totally exited", T2)], null);
+        var at = SeedRules().FirstExitAt([("Totally exited", T3), ("Totally exited", T2)], null);
 
         Assert.Equal(T2, at);
     }
@@ -31,7 +31,7 @@ public class CompletionRuleFirstExitTests
     [Fact]
     public void Non_exit_matches_are_ignored()
     {
-        var at = SeedRules().FirstExitAt([("900", T1), ("700", T2)], null);
+        var at = SeedRules().FirstExitAt([("Cancelled", T1), ("Totally exited", T2)], null);
 
         Assert.Equal(T2, at);
     }
@@ -41,22 +41,22 @@ public class CompletionRuleFirstExitTests
     {
         var rules = SeedRules();
 
-        Assert.Equal(T2, rules.FirstExitAt([("700", null), ("700", T2)], null));
-        Assert.Null(rules.FirstExitAt([("700", null)], null));
+        Assert.Equal(T2, rules.FirstExitAt([("Totally exited", null), ("Totally exited", T2)], null));
+        Assert.Null(rules.FirstExitAt([("Totally exited", null)], null));
     }
 
     [Fact]
     public void Null_when_no_row_matches_an_exit_rule()
     {
-        Assert.Null(SeedRules().FirstExitAt([("Registered", T1), ("900", T2)], null));
+        Assert.Null(SeedRules().FirstExitAt([("Registered", T1), ("Cancelled", T2)], null));
     }
 
     [Fact]
     public void Office_scoped_exit_rule_applies_only_to_its_office()
     {
-        var rules = new CompletionRuleSet([new CompletionRule("700", "COL", true)]);
+        var rules = new CompletionRuleSet([new CompletionRule("Totally exited", "COL", true)]);
 
-        Assert.Equal(T1, rules.FirstExitAt([("700", T1)], "col"));
-        Assert.Null(rules.FirstExitAt([("700", T1)], "CMB"));
+        Assert.Equal(T1, rules.FirstExitAt([("Totally exited", T1)], "col"));
+        Assert.Null(rules.FirstExitAt([("Totally exited", T1)], "CMB"));
     }
 }

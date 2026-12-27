@@ -30,6 +30,15 @@ public class CompletionRuleSetTests
         Assert.True(m!.CountsAsExit);
     }
 
+    [Theory]
+    [InlineData("700", true)]
+    [InlineData("900", false)]
+    public void Number_rules_still_match_until_they_are_removed(string status, bool countsAsExit)
+    {
+        var m = SeedRules().Evaluate([(status, T1)], null);
+        Assert.Equal(countsAsExit, m!.CountsAsExit);
+    }
+
     [Fact]
     public void Partially_exited_does_not_match_totally_exited()
     {
@@ -47,14 +56,14 @@ public class CompletionRuleSetTests
     public void Newly_inserted_rule_value_matches_without_code_change()
     {
         var before = SeedRules();
-        Assert.Null(before.Evaluate([("800", T1)], null));
+        Assert.Null(before.Evaluate([("Left port", T1)], null));
 
         var after = new CompletionRuleSet(
         [
-            new CompletionRule("700", "", true),
-            new CompletionRule("800", "", true),
+            new CompletionRule("Totally exited", "", true),
+            new CompletionRule("Left port", "", true),
         ]);
-        var m = after.Evaluate([("800", T1)], null);
+        var m = after.Evaluate([("Left port", T1)], null);
         Assert.NotNull(m);
         Assert.True(m!.CountsAsExit);
     }
@@ -71,18 +80,18 @@ public class CompletionRuleSetTests
     public void Newest_matching_row_decides_exit()
     {
         // Exit first, then a cancellation: the cancellation is newest, so not exited.
-        var cancelledLast = SeedRules().Evaluate([("700", T1), ("900", T2)], null);
+        var cancelledLast = SeedRules().Evaluate([("Totally exited", T1), ("Cancelled", T2)], null);
         Assert.False(cancelledLast!.CountsAsExit);
 
         // Cancellation first, then exit: exited.
-        var exitLast = SeedRules().Evaluate([("900", T1), ("700", T2)], null);
+        var exitLast = SeedRules().Evaluate([("Cancelled", T1), ("Totally exited", T2)], null);
         Assert.True(exitLast!.CountsAsExit);
     }
 
     [Fact]
     public void Later_non_matching_status_does_not_undo_an_exit()
     {
-        var m = SeedRules().Evaluate([("700", T1), ("Registered", T3)], null);
+        var m = SeedRules().Evaluate([("Totally exited", T1), ("Registered", T3)], null);
         Assert.NotNull(m);
         Assert.True(m!.CountsAsExit);
         Assert.Equal(T1, m.At);
@@ -105,17 +114,17 @@ public class CompletionRuleSetTests
         // turns off the default "exit" for that office.
         var rules = new CompletionRuleSet(
         [
-            new CompletionRule("700", "", true),
-            new CompletionRule("700", "COL", false),
+            new CompletionRule("Totally exited", "", true),
+            new CompletionRule("Totally exited", "COL", false),
         ]);
-        Assert.False(rules.Evaluate([("700", T1)], "COL")!.CountsAsExit);
-        Assert.True(rules.Evaluate([("700", T1)], "KTM")!.CountsAsExit);
+        Assert.False(rules.Evaluate([("Totally exited", T1)], "COL")!.CountsAsExit);
+        Assert.True(rules.Evaluate([("Totally exited", T1)], "KTM")!.CountsAsExit);
     }
 
     [Fact]
     public void Undated_match_still_allows_completion()
     {
-        var m = SeedRules().Evaluate([("700", null)], null);
+        var m = SeedRules().Evaluate([("Totally exited", null)], null);
         Assert.NotNull(m);
         Assert.True(m!.CountsAsExit);
         Assert.Null(m.At);

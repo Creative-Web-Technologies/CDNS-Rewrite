@@ -452,7 +452,7 @@ public class CusDecServiceTests
 
         AddCusDec(h.Db, 1, consigneeCompanyId: CompanyId, declarantCompanyId: 999,
             consigneeClaimedBy: MemberOwner);
-        AddStatus(h.Db, 1, "700", StatusBase); // completion rule match (exit)
+        AddStatus(h.Db, 1, "Totally exited", StatusBase); // completion rule match (exit)
         await h.Db.SaveChangesAsync();
 
         var r = await h.Service.CompleteAsync(SubId, 1);
@@ -544,7 +544,7 @@ public class CusDecServiceTests
         var h = NewHarness(nameof(Complete_SetsColumnAndReturnsCompletedTab), new FakeCurrentUser(MemberOwner));
         await using var _ = h.Db;
         AddCusDec(h.Db, 1, declarantClaimedBy: MemberOwner);
-        AddStatus(h.Db, 1, "700", StatusBase); // completion rule match (exit)
+        AddStatus(h.Db, 1, "Totally exited", StatusBase); // completion rule match (exit)
         await h.Db.SaveChangesAsync();
 
         var r = await h.Service.CompleteAsync(SubId, 1);

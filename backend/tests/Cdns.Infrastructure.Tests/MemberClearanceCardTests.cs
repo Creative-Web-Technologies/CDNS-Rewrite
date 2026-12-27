@@ -83,7 +83,7 @@ public class MemberClearanceCardTests
         var (db, service) = NewHarness(nameof(Claimed_by_me_is_counted));
         await using var _ = db;
         AddCusDec(db, 1, Reg, declClaimed: Me);
-        AddStatus(db, 1, "700", Reg.AddHours(10));
+        AddStatus(db, 1, "Totally exited", Reg.AddHours(10));
 
         var card = await CardAsync(db, service);
 
@@ -97,7 +97,7 @@ public class MemberClearanceCardTests
         var (db, service) = NewHarness(nameof(Completed_by_me_is_counted));
         await using var _ = db;
         AddCusDec(db, 1, Reg, consCompleted: Me);
-        AddStatus(db, 1, "700", Reg.AddHours(8));
+        AddStatus(db, 1, "Totally exited", Reg.AddHours(8));
 
         var card = await CardAsync(db, service);
 
@@ -111,7 +111,7 @@ public class MemberClearanceCardTests
         var (db, service) = NewHarness(nameof(Another_members_declaration_is_excluded));
         await using var _ = db;
         AddCusDec(db, 1, Reg, declClaimed: Other, declCompleted: Other);
-        AddStatus(db, 1, "700", Reg.AddHours(10));
+        AddStatus(db, 1, "Totally exited", Reg.AddHours(10));
 
         var card = await CardAsync(db, service);
 
@@ -125,7 +125,7 @@ public class MemberClearanceCardTests
         var (db, service) = NewHarness(nameof(Declaration_disclaimed_on_its_only_side_is_excluded));
         await using var _ = db;
         AddCusDec(db, 1, Reg, declClaimed: Me, declDisclaimed: Me);
-        AddStatus(db, 1, "700", Reg.AddHours(10));
+        AddStatus(db, 1, "Totally exited", Reg.AddHours(10));
 
         var card = await CardAsync(db, service);
 
@@ -139,7 +139,7 @@ public class MemberClearanceCardTests
         await using var _ = db;
         // Declarant side disclaimed by someone; consignee side claimed by me.
         AddCusDec(db, 1, Reg, declClaimed: Me, declDisclaimed: Other, consClaimed: Me);
-        AddStatus(db, 1, "700", Reg.AddHours(10));
+        AddStatus(db, 1, "Totally exited", Reg.AddHours(10));
 
         var card = await CardAsync(db, service);
 
@@ -153,7 +153,7 @@ public class MemberClearanceCardTests
         var (db, service) = NewHarness(nameof(Both_sides_mine_count_once));
         await using var _ = db;
         AddCusDec(db, 1, Reg, declClaimed: Me, consClaimed: Me, consCompleted: Me);
-        AddStatus(db, 1, "700", Reg.AddHours(10));
+        AddStatus(db, 1, "Totally exited", Reg.AddHours(10));
 
         var card = await CardAsync(db, service);
 
@@ -167,7 +167,7 @@ public class MemberClearanceCardTests
         var (db, service) = NewHarness(nameof(Not_exited_is_excluded));
         await using var _ = db;
         AddCusDec(db, 1, Reg, declClaimed: Me);
-        AddStatus(db, 1, "900", Reg.AddHours(5)); // Cancelled: a match, but not an exit
+        AddStatus(db, 1, "Cancelled", Reg.AddHours(5)); // a match, but not an exit
 
         var card = await CardAsync(db, service);
 
@@ -181,7 +181,7 @@ public class MemberClearanceCardTests
         var (db, service) = NewHarness(nameof(First_exit_row_is_used_when_several_match));
         await using var _ = db;
         AddCusDec(db, 1, Reg, declClaimed: Me);
-        AddStatus(db, 1, "700", Reg.AddHours(30));
+        AddStatus(db, 1, "Totally exited", Reg.AddHours(30));
         AddStatus(db, 1, "Totally exited", Reg.AddHours(12));
 
         var card = await CardAsync(db, service);
@@ -196,7 +196,7 @@ public class MemberClearanceCardTests
         var (db, service) = NewHarness(nameof(Exit_from_the_inspection_table_is_used));
         await using var _ = db;
         AddCusDec(db, 1, Reg, declClaimed: Me);
-        AddStatus(db, 1, "700", Reg.AddHours(8), inspect: true);
+        AddStatus(db, 1, "Totally exited", Reg.AddHours(8), inspect: true);
 
         var card = await CardAsync(db, service);
 
@@ -214,7 +214,7 @@ public class MemberClearanceCardTests
             GlobalIdentity = Guid.NewGuid(), OfficeCode = "COL",
             DeclarantClaimedById = Me, RegistrationDate = null,
         });
-        AddStatus(db, 1, "700", Reg.AddHours(10));
+        AddStatus(db, 1, "Totally exited", Reg.AddHours(10));
 
         var card = await CardAsync(db, service);
 
@@ -228,7 +228,7 @@ public class MemberClearanceCardTests
         var (db, service) = NewHarness(nameof(Exit_earlier_than_registration_is_skipped));
         await using var _ = db;
         AddCusDec(db, 1, Reg, declClaimed: Me);
-        AddStatus(db, 1, "700", Reg.AddHours(-5));
+        AddStatus(db, 1, "Totally exited", Reg.AddHours(-5));
 
         var card = await CardAsync(db, service);
 
@@ -241,9 +241,9 @@ public class MemberClearanceCardTests
         var (db, service) = NewHarness(nameof(Total_and_average_are_correct));
         await using var _ = db;
         AddCusDec(db, 1, Reg, declClaimed: Me);
-        AddStatus(db, 1, "700", Reg.AddHours(10));
+        AddStatus(db, 1, "Totally exited", Reg.AddHours(10));
         AddCusDec(db, 2, Reg, consCompleted: Me);
-        AddStatus(db, 2, "700", Reg.AddHours(20));
+        AddStatus(db, 2, "Totally exited", Reg.AddHours(20));
         AddCusDec(db, 3, Reg, declClaimed: Me, declCompleted: Me);
         AddStatus(db, 3, "Totally exited", Reg.AddHours(6));
 
