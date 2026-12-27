@@ -144,32 +144,62 @@
   81%, 100% { opacity: 0; }
 }
 
-/* BannerScene crane (50s): ship arrives 76-80%, docked 80-94%, departs 94% */
+/* BannerScene (50s): one cycle for the ship, its crate and the crane. All of these run for
+   --crane-cycle and start, pause and restart together, so the percentages always line up.
+     0-80   ship sails in, crane empty        80-83  hook lowers to the ship
+     83     crate leaves the ship, on the hook 83-88 lifted and carried to the dock
+     88-91  set down                          91-93  hook goes back up empty
+     93-95  ship leaves                       95-97  container is cleared off the dock
+     97     crate back on the ship, while the ship is still invisible */
+@keyframes cd-sail-b {
+  0%        { transform: translateX(-315px); opacity: 1; }
+  76%       { transform: translateX(-12.6px); animation-timing-function: ease-out; }
+  80%       { transform: translateX(0); }
+  93%       { opacity: 1; }
+  95%       { opacity: 0; }
+  96%       { transform: translateX(0); }
+  98%       { transform: translateX(-315px); opacity: 0; }
+  100%      { transform: translateX(-315px); opacity: 1; }
+}
+@keyframes cd-wake-b {
+  0%        { opacity: 0; }
+  5%, 76%   { opacity: 0.9; }
+  80%, 100% { opacity: 0; }
+}
+@keyframes cd-wake-drift {
+  0%, 100% { transform: translateX(0); }
+  50%      { transform: translateX(-10px); }
+}
+@keyframes cd-bob-b {
+  0%, 100% { transform: translateY(0) rotate(-0.6deg); }
+  50%      { transform: translateY(-2.5px) rotate(0.6deg); }
+}
+/* The hoist is 83 units tall, so scaleY(1 + drop / 83) lowers the hook by the drop:
+   63 to the crate on deck, 72 to the quay. The container uses the same drops. */
 @keyframes cd-hoist-b {
-  0%, 80%   { transform: scaleY(1); }
-  86%, 88%  { transform: scaleY(2); }
-  93%, 100% { transform: scaleY(1); }
+  0%, 80%     { transform: scaleY(1); }
+  82.5%, 83%  { transform: scaleY(1.759); }
+  85%, 88%    { transform: scaleY(1); }
+  90.5%, 91%  { transform: scaleY(1.8675); }
+  93%, 100%   { transform: scaleY(1); }
 }
 @keyframes cd-trolley-b {
   0%, 76%   { transform: translateX(154px); }
-  80%       { transform: translateX(0); }
-  93%       { transform: translateX(0); }
-  96%, 100% { transform: translateX(154px); }
+  80%, 85%  { transform: translateX(-23px); }
+  88%, 100% { transform: translateX(154px); }
 }
 @keyframes cd-container-b {
-  0%, 76%  { transform: translate(154px, 0);  opacity: 0; }
-  80%      { transform: translate(0, 0);       opacity: 0; }
-  86%      { transform: translate(0, 83px);    opacity: 0; animation-timing-function: steps(1, end); }
-  88%      { transform: translate(0, 83px);    opacity: 1; }
-  93%      { transform: translate(0, 0);       opacity: 1; }
-  96%      { transform: translate(154px, 0);   opacity: 1; animation-timing-function: steps(1, end); }
-  98%      { transform: translate(154px, 0);   opacity: 0; }
-  100%     { transform: translate(154px, 0);   opacity: 0; }
+  0%         { transform: translate(-23px, 63px); opacity: 0; animation-timing-function: step-end; }
+  83%        { transform: translate(-23px, 63px); opacity: 1; }
+  85%        { transform: translate(-23px, 0);    opacity: 1; }
+  88%        { transform: translate(154px, 0);    opacity: 1; }
+  90.5%, 95% { transform: translate(154px, 72px); opacity: 1; }
+  97%, 100%  { transform: translate(154px, 72px); opacity: 0; }
 }
 @keyframes cd-ship-crate-b {
-  0%        { opacity: 1; }
-  86%       { opacity: 1; animation-timing-function: steps(1, end); }
-  88%, 100% { opacity: 0; }
+  0%        { opacity: 1; animation-timing-function: step-end; }
+  83%       { opacity: 0; animation-timing-function: step-end; }
+  97%, 100% { opacity: 1; }
 }
 
 #ship-beacon {
@@ -190,12 +220,16 @@
 /* Transform setup shared; animation driven per-scene below */
 #crane-hoist { transform-box: fill-box; transform-origin: 50% 0%; }
 
-/* Per-scene crane cycle; duration from --crane-cycle set on the scene container */
+/* Per-scene cycle; duration from --crane-cycle set on the scene container */
 .harbour-scene #crane-hoist     { animation: cd-hoist-h var(--crane-cycle, 24s) linear infinite; }
 .harbour-scene #crane-trolley   { animation: cd-trolley-h var(--crane-cycle, 24s) linear infinite; }
 .harbour-scene #crane-container { animation: cd-container-h var(--crane-cycle, 24s) linear infinite; }
 .harbour-scene #ship-deck-crate { animation: cd-ship-crate-h var(--crane-cycle, 24s) linear infinite; }
 
+.dash-banner__stage .cd-ship         { animation: cd-sail-b var(--crane-cycle, 50s) linear infinite; }
+.dash-banner__stage .cd-wake         { animation: cd-wake-b var(--crane-cycle, 50s) linear infinite; opacity: 0; }
+.dash-banner__stage .cd-wake-drift   { animation: cd-wake-drift 1.3s ease-in-out infinite; }
+.dash-banner__stage .cd-bob          { animation: cd-bob-b 4s ease-in-out infinite; transform-origin: 50% 80%; }
 .dash-banner__stage #crane-hoist     { animation: cd-hoist-b var(--crane-cycle, 50s) linear infinite; }
 .dash-banner__stage #crane-trolley   { animation: cd-trolley-b var(--crane-cycle, 50s) linear infinite; }
 .dash-banner__stage #crane-container { animation: cd-container-b var(--crane-cycle, 50s) linear infinite; }
@@ -211,6 +245,8 @@
 .scene-paused #ship-deck-crate,
 .scene-paused .cd-ship,
 .scene-paused .cd-bob,
+.scene-paused .cd-wake,
+.scene-paused .cd-wake-drift,
 .scene-paused .cd-wave-a path,
 .scene-paused .cd-wave-b path,
 .scene-paused .cd-wave-c path,
@@ -225,14 +261,15 @@
 }
 
 /* ── Reduced motion — stop every scene animation ── */
+/* !important: the per-scene rules above are more specific than these selectors. */
 @media (prefers-reduced-motion: reduce) {
-  .cd-ship, .cd-bob,
+  .cd-ship, .cd-bob, .cd-wake, .cd-wake-drift,
   .cd-wave-a path, .cd-wave-b path, .cd-wave-c path,
   .cd-cloud, .cd-gull, .cd-sun,
   .cd-glare, .cd-rays, .cd-sun-x, .cd-shimmer,
   #ship-beacon, #ship-smoke, #dock-flag path,
   #crane-hoist, #crane-trolley, #crane-container, #ship-deck-crate {
-    animation: none;
+    animation: none !important;
   }
   #ship-smoke    { opacity: 0; }
   #crane-trolley { transform: translateX(154px); }
