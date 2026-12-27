@@ -4,6 +4,7 @@ using Cdns.Application.Interfaces;
 using Cdns.Domain.Entities.MemberLoginTables;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
+using Cdns.Infrastructure.Services.Activity;
 using Cdns.Infrastructure.Services.Auth;
 using Cdns.Infrastructure.Services.Profile;
 using Cdns.Infrastructure.Tests.AuthLimits;
@@ -11,6 +12,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cdns.Infrastructure.Tests.Activity;
 
@@ -180,9 +183,11 @@ internal static class LockoutTestKit
     public static LoginService Login(
         CdnsDbContext db, IMemberActivityLogger logger, ILoginLockoutStore store,
         TimeProvider? clock = null, bool eregOk = false,
-        IPasswordHasher? hasher = null, IEregService? ereg = null) =>
+        IPasswordHasher? hasher = null, IEregService? ereg = null, ILogger<RefusedLoginLog>? refusedLog = null) =>
         new(db, hasher ?? new Pbkdf2PasswordHasher(), ereg ?? new StubEreg(eregOk), new StubIssuer(),
-            new AuthTicketStore(TestCache.Create(), clock ?? TimeProvider.System), logger, store);
+            new AuthTicketStore(TestCache.Create(), clock ?? TimeProvider.System), logger, store,
+            new RefusedLoginLog(new HttpContextAccessor(), refusedLog ?? NullLogger<RefusedLoginLog>.Instance,
+                clock ?? TimeProvider.System));
 
     /// <summary>A profile service for change-password only: it never touches photo storage.</summary>
     public static ProfileService Profile(

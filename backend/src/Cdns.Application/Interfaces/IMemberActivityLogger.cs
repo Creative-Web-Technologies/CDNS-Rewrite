@@ -16,10 +16,12 @@ public enum MemberActivityEvent
     NotificationEmailChanged,
     /// <summary>A wrong current password on change-password.</summary>
     PasswordChangeFailed,
-    /// <summary>A valid password-reset code cleared the lock and the attempt counter.</summary>
+    /// <summary>A valid password-reset code ended a lock that was still in force.</summary>
     AccountUnlocked,
     /// <summary>A Master passed eReg and set a CDNS password: the account is now active.</summary>
     MasterActivated,
+    /// <summary>A new member finished signup: the account now exists.</summary>
+    SignupCompleted,
 }
 
 /// <summary>

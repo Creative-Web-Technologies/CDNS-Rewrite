@@ -393,7 +393,7 @@ public class LoginLockoutStorePostgresTests
         Assert.True((await h.UserAsync()).IsWrongAttempt);
 
         var reset = new PasswordResetService(stale, new Pbkdf2PasswordHasher(), new FakeMailService(result: true),
-            otp, NullLogger<PasswordResetService>.Instance, h.Logger);
+            otp, NullLogger<PasswordResetService>.Instance, h.Logger, h.Clock);
         Assert.IsType<VerifyOtpResult.Valid>(await reset.VerifyOtpAsync(Email, code.ToString()));
 
         await AssertClearedAsync(h);

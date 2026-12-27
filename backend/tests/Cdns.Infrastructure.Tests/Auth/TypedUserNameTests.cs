@@ -41,7 +41,7 @@ public class TypedUserNameTests
             Db.SaveChanges();
             Reset = new PasswordResetService(Db, new Pbkdf2PasswordHasher(), Mail,
                 new OtpChallengeStore(TestCache.Create(), Clock), NullLogger<PasswordResetService>.Instance,
-                ActivityTestDoubles.RealLogger(Db, clock: Clock));
+                ActivityTestDoubles.RealLogger(Db, clock: Clock), Clock);
         }
 
         public string Code => Mail.Code;

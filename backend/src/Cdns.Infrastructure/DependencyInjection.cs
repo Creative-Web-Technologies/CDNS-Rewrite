@@ -71,6 +71,8 @@ public static class DependencyInjection
         services.AddEmail(configuration);
         services.AddScoped<IAuthResultIssuer, MemberLoginSessionIssuer>();
         services.AddScoped<IMemberActivityLogger, MemberActivityLogger>();
+        // Singleton: its line limit and name-tag key are shared by every request.
+        services.AddSingleton<RefusedLoginLog>();
         // Attempt counter and lock on member_users (survives restarts, shared by instances).
         services.AddScoped<ILoginLockoutStore, LoginLockoutStore>();
         services.AddScoped<ILoginService, LoginService>();

@@ -402,14 +402,14 @@ The vulnerable package was `Microsoft.OpenApi` 2.0.0, a transitive dependency of
 | Swagger (`app.MapOpenApi()`) | API schema exposure | Gated by `IsDevelopment()` at `Program.cs:191` (mapping at `Program.cs:199`). Safe. |
 | `/api/dev/subscriptions/rekey` endpoint | Maintenance endpoint bypassing normal flow | Gated by `IsDevelopment()` at `Program.cs:136`. Safe. |
 | `FakeEregService` | Fake eReg credential validation | Registered in Development only (`EregSetup.cs`); no setting enables it elsewhere, and it has no default password. Safe. |
-| `LoggingEmailService` | OTP emails only logged, never sent | **Not gated — registered in all environments.** `DependencyInjection.cs:58`. No SMTP/SendGrid implementation exists. |
+| `MailService` printing the OTP code | A code in the application log can be used by anyone who reads the log | Printed only when `environment.IsDevelopment()` (`MailService.cs:66-69`). Safe. It replaced the `LoggingEmailService` stub; see QA-1. |
 | `ContainerStatusMapping` / `AsycudaStatusResolver` dev data | Status display depends on `container_status_mappings` and `cus_dec_status_mappings` being populated | These tables are populated only by the seed SQL files (`docs/dev-sql/`). Production tables will be empty unless seeded separately. If empty, all ASYCUDA statuses show as-is (the fallback behavior). No crash, but status names will be raw ASYCUDA codes. |
 
 ---
 
 ## Findings
 
-### QA-1 — High — `LoggingEmailService` is a stub: OTP emails are never sent in any environment — CONFIRMED
+### QA-1 — High — `LoggingEmailService` is a stub: OTP emails are never sent in any environment — CONFIRMED — RESOLVED 11 Dec 2026
 
 **File:** `backend/src/Cdns.Infrastructure/Notifications/LoggingEmailService.cs`
 
@@ -430,6 +430,8 @@ public class LoggingEmailService : IEmailService
 - **Password reset** (`PasswordResetService`) does the same — users can request a reset but cannot proceed.
 
 Both core user flows are broken in production. This is a known stub (`// Stub until a real SMTP/SendGrid implementation is wired.`) but it has no environment guard.
+
+**Resolved 11 Dec 2026:** `MailService` (`Email/MailService.cs`) replaced the stub and sends signup and password-reset codes over SMTP. Since 24 Dec 2026 codes are held only in memory, never in the database, and are logged in Development only. Every other environment must set `Smtp:Enabled` to true and the `Smtp:*` settings: without them no email is sent, signup answers `EmailSendFailed`, and a password-reset code never arrives.
 
 ---
 

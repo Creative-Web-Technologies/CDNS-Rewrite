@@ -2,6 +2,7 @@ using Cdns.Application.Auth;
 using Cdns.Application.Email;
 using Cdns.Application.Interfaces;
 using Cdns.Application.Security;
+using Cdns.Domain.Entities.MemberLoginTables;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +18,7 @@ public class PasswordResetService : IPasswordResetService
     private readonly OtpChallengeStore _otp;
     private readonly ILogger<PasswordResetService> _logger;
     private readonly IMemberActivityLogger _activity;
+    private readonly TimeProvider _clock;
 
     private const string SendOtpOperation = "PasswordResetService.SendOtpAsync";
     private const string VerifyOtpOperation = "PasswordResetService.VerifyOtpAsync";
@@ -28,7 +30,8 @@ public class PasswordResetService : IPasswordResetService
         IMailService mail,
         OtpChallengeStore otp,
         ILogger<PasswordResetService> logger,
-        IMemberActivityLogger activity)
+        IMemberActivityLogger activity,
+        TimeProvider clock)
     {
         _db = db;
         _hasher = hasher;
@@ -36,6 +39,7 @@ public class PasswordResetService : IPasswordResetService
         _otp = otp;
         _logger = logger;
         _activity = activity;
+        _clock = clock;
     }
 
     public async Task<SendOtpResult> SendOtpAsync(string userName, CancellationToken ct = default)
@@ -99,10 +103,14 @@ public class PasswordResetService : IPasswordResetService
         if (memberUser is null)
             return new VerifyOtpResult.Invalid();
 
+        // Read before MarkReset clears it: "unlocked" is only recorded when there was a lock.
+        var wasLocked = IsLocked(memberUser);
+
         // Unlock the account and restart its attempts on a valid code.
         LoginLockoutStore.MarkReset(_db, memberUser);
         await _db.SaveChangesAsync(ct);
-        await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.AccountUnlocked, VerifyOtpOperation, "ResetOtpVerified");
+        if (wasLocked)
+            await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.AccountUnlocked, VerifyOtpOperation, "ResetOtpVerified");
 
         return new VerifyOtpResult.Valid();
     }
@@ -125,6 +133,9 @@ public class PasswordResetService : IPasswordResetService
         if (memberUser is null)
             return new ResetPasswordResult.UserNotFound();
 
+        // Read before MarkReset clears it. False when verify-otp already ended the lock.
+        var wasLocked = IsLocked(memberUser);
+
         var sessions = await _db.MemberLoginSessions
             .Where(s => s.MemberId == memberUser.MemberId)
             .ToListAsync(ct);
@@ -140,7 +151,12 @@ public class PasswordResetService : IPasswordResetService
         // One save: the new password, the ended sessions and the cleared lock and counter.
         await _db.SaveChangesAsync(ct);
         await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.PasswordReset, ResetOperation);
+        if (wasLocked)
+            await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.AccountUnlocked, ResetOperation, "PasswordReset");
 
         return new ResetPasswordResult.Success();
     }
+
+    private bool IsLocked(MemberUser memberUser) => LoginLockoutPolicy.IsLocked(
+        memberUser.IsWrongAttempt, memberUser.LastLoginAttemptDateTime, _clock.GetUtcNow());
 }

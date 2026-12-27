@@ -33,12 +33,13 @@ public class AuthLogSecrecyPostgresTests
     private const string MasterEmail = "waiting-master@test.lk";
     private const string NewPassword = "NewPass#123";
     private const string EregPassword = "Ereg-Pass#987";
+    private const string PasswordTypedAsUserName = "Oops-Wrong-Box#55";
 
     /// <summary>EnsureCreated does not create the TIN function, so the check is replaced.</summary>
     private sealed class TinOkSignupService(
         CdnsDbContext db, IPasswordHasher hasher, IAuthResultIssuer issuer, IMailService mail, OtpChallengeStore otp,
-        SignupPassStore passes, AuthTicketStore tickets, ILogger<SignupService> logger)
-        : SignupService(db, hasher, issuer, mail, otp, passes, tickets, logger)
+        SignupPassStore passes, AuthTicketStore tickets, ILogger<SignupService> logger, IMemberActivityLogger activity)
+        : SignupService(db, hasher, issuer, mail, otp, passes, tickets, logger, activity)
     {
         protected override Task<int> GetTinStatusAsync(string tin) => Task.FromResult(1);
     }
@@ -65,7 +66,7 @@ public class AuthLogSecrecyPostgresTests
         var mailbox = new Mailbox();
         var logs = new EregServiceTests.CapturingProvider();
         await using var app = Services(environment, mailbox, logs);
-        var secrets = new List<string> { NewPassword, EregPassword };
+        var secrets = new List<string> { NewPassword, EregPassword, PasswordTypedAsUserName };
 
         // Signup
         var pass = app.GetRequiredService<SignupPassStore>().Issue(Tin);
@@ -91,6 +92,20 @@ public class AuthLogSecrecyPostgresTests
             await CallAsync(app, (ILoginService s) => s.LoginAsync(MasterEmail, EregPassword)));
         var activated = Assert.IsType<SetActivationPasswordResult.Success>(await CallAsync(app,
             (IMasterActivationService s) => s.SetPasswordAsync(login.ActivationToken, NewPassword)));
+
+        // A password typed in the user name box
+        Assert.IsType<LoginResult.InvalidCredentials>(
+            await CallAsync(app, (ILoginService s) => s.LoginAsync(PasswordTypedAsUserName, NewPassword)));
+        Assert.Contains("Login refused: UnknownUser, member none", logs.All);
+
+        // The history: signup is there (its member was committed first, or the foreign key refuses
+        // the row), the refused login is not, and no row names anyone.
+        var history = await db.MemberActivityLogs.AsNoTracking().ToListAsync();
+        var newMemberId = await db.MemberUsers.Where(u => u.UserName == SignupEmail).Select(u => u.MemberId).SingleAsync();
+        Assert.Equal(newMemberId, Assert.Single(history, r => r.Activity == "SignupCompleted").MemberId);
+        Assert.DoesNotContain(history, r => r.MemberId is null || r.Activity == "LoginFailed");
+        foreach (var hidden in secrets.Append(SignupEmail).Append(Tin))
+            Assert.All(history, r => Assert.DoesNotContain(hidden, $"{r.Activity} {r.StoredProcedureName} {r.ActivityJson}"));
 
         secrets.AddRange([pass, token, login.ActivationToken, signedUp.SessionToken, activated.SessionToken]);
         Assert.Contains("Microsoft.EntityFrameworkCore", logs.Categories); // the database's own lines are included

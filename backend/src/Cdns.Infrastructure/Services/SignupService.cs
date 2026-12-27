@@ -23,6 +23,9 @@ public class SignupService : ISignupService
     private readonly SignupPassStore _passes;
     private readonly AuthTicketStore _tickets;
     private readonly ILogger<SignupService> _logger;
+    private readonly IMemberActivityLogger _activity;
+
+    private const string SetPasswordOperation = "SignupService.SetPasswordAsync";
 
     /// <summary>How long set-password stays open after a correct OTP (counted from verification).</summary>
     public static readonly TimeSpan VerifiedLifetime = TimeSpan.FromMinutes(15);
@@ -36,7 +39,8 @@ public class SignupService : ISignupService
         OtpChallengeStore otp,
         SignupPassStore passes,
         AuthTicketStore tickets,
-        ILogger<SignupService> logger)
+        ILogger<SignupService> logger,
+        IMemberActivityLogger activity)
     {
         _dbContext = dbContext;
         _passwordHasher = passwordHasher;
@@ -46,6 +50,7 @@ public class SignupService : ISignupService
         _passes = passes;
         _tickets = tickets;
         _logger = logger;
+        _activity = activity;
     }
 
     private static string NormalizeTin(string? tin) =>
@@ -387,6 +392,10 @@ public class SignupService : ISignupService
         _tickets.Complete(AuthTicketStore.SignupVerified, globalId);
 
         _logger.LogInformation("Member {MemberId} created via signup for {Email}", newMember.MemberId, EmailMask.Mask(memberUser.UserName));
+
+        // After the commit, because the logger uses its own connection and the row needs the member to
+        // exist. Before the session, because the account exists even if signing in then fails.
+        await _activity.LogAsync(newMember.MemberId, MemberActivityEvent.SignupCompleted, SetPasswordOperation);
 
         var sessionToken = await _issuer.IssueAsync(newMember.MemberId, memberUser.UserName);
         return new SignupSetPasswordResult.Success(sessionToken, "Member");

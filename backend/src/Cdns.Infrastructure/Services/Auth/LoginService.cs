@@ -4,6 +4,7 @@ using Cdns.Application.Interfaces;
 using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
+using Cdns.Infrastructure.Services.Activity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cdns.Infrastructure.Services.Auth;
@@ -17,6 +18,7 @@ public class LoginService : ILoginService
     private readonly AuthTicketStore _tickets;
     private readonly IMemberActivityLogger _activity;
     private readonly ILoginLockoutStore _lockout;
+    private readonly RefusedLoginLog _refused;
 
     private const string LoginOperation = "LoginService.LoginAsync";
 
@@ -34,7 +36,8 @@ public class LoginService : ILoginService
         IAuthResultIssuer issuer,
         AuthTicketStore tickets,
         IMemberActivityLogger activity,
-        ILoginLockoutStore lockout)
+        ILoginLockoutStore lockout,
+        RefusedLoginLog refused)
     {
         _db = db;
         _hasher = hasher;
@@ -43,6 +46,7 @@ public class LoginService : ILoginService
         _tickets = tickets;
         _activity = activity;
         _lockout = lockout;
+        _refused = refused;
     }
 
 
@@ -73,6 +77,8 @@ public class LoginService : ILoginService
             || !(needsEreg ? PendingMaster.MayActivate(memberUser) : memberUser.UserStatusType == UserStatusType.Active))
         {
             _hasher.Verify(password, DummyHash, DummySalt);
+            // In memory and the same work for both, so it does not tell them apart by time.
+            _refused.Record(userName, memberUser?.MemberId, memberUser?.UserStatusType);
             return new LoginResult.InvalidCredentials();
         }
 

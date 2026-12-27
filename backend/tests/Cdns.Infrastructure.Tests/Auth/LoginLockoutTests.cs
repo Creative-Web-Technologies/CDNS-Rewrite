@@ -11,6 +11,8 @@ using Cdns.Infrastructure.Services.Auth;
 using Cdns.Infrastructure.Tests.Activity;
 using Cdns.Infrastructure.Tests.AuthLimits;
 using Cdns.Infrastructure.Tests.Email;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cdns.Infrastructure.Tests.Auth;
@@ -189,7 +191,7 @@ public class LoginLockoutTests
         await using var _ = k.Db;
         var otp = new OtpChallengeStore(TestCache.Create(), k.Clock);
         var reset = new PasswordResetService(k.Db, new Pbkdf2PasswordHasher(), new FakeMailService(result: true),
-            otp, NullLogger<PasswordResetService>.Instance, k.Logger);
+            otp, NullLogger<PasswordResetService>.Instance, k.Logger, k.Clock);
         await Fail(k, 5);
         Assert.True(k.Locked);
 
@@ -198,6 +200,128 @@ public class LoginLockoutTests
 
         AssertCounterCleared(k);
         Assert.IsType<LoginResult.Success>(await k.Login.LoginAsync(Email, "NewPass#123"));
+    }
+
+    // ── reset-password: when it records AccountUnlocked ───────────────────────
+
+    private static PasswordResetService Reset(Kit k, OtpChallengeStore otp, CdnsDbContext? db = null) =>
+        new(db ?? k.Db, new Pbkdf2PasswordHasher(), new FakeMailService(result: true),
+            otp, NullLogger<PasswordResetService>.Instance, k.Logger, k.Clock);
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 0)]
+    [InlineData(2, 0)]
+    [InlineData(3, 0)]
+    [InlineData(4, 0)]
+    [InlineData(5, 1)] // the fifth locks the account
+    public async Task ResetPassword_WritesAccountUnlocked_OnlyForALockedAccount(int failures, int rows)
+    {
+        var k = NewKit();
+        await using var _ = k.Db;
+        var otp = new OtpChallengeStore(TestCache.Create(), k.Clock);
+        await Fail(k, failures);
+        Assert.Equal(rows == 1, k.Locked);
+
+        var code = otp.Issue(AuthCacheKeys.ResetOtp(Email));
+        Assert.IsType<ResetPasswordResult.Success>(await Reset(k, otp).ResetPasswordAsync(Email, code.ToString(), "NewPass#123"));
+
+        AssertCounterCleared(k);
+        Assert.Equal(1, k.Rows("PasswordReset"));
+        var unlocked = k.Db.MemberActivityLogs.Where(r => r.Activity == "AccountUnlocked").ToList();
+        Assert.Equal(rows, unlocked.Count);
+        Assert.All(unlocked, r =>
+        {
+            Assert.Equal(MemberId, r.MemberId);
+            Assert.Equal("PasswordResetService.ResetPasswordAsync", r.StoredProcedureName);
+            Assert.Equal("{\"reason\":\"PasswordReset\"}", r.ActivityJson);
+        });
+    }
+
+    [Theory]
+    [InlineData(20 * 60, 1)]     // the last moment of the lock
+    [InlineData(20 * 60 + 1, 0)] // run out, although the flag is still set
+    public async Task ResetPassword_WritesAccountUnlocked_OnlyWhileTheLockIsInForce(int secondsAfterTheLock, int rows)
+    {
+        var k = NewKit();
+        await using var _ = k.Db;
+        var otp = new OtpChallengeStore(TestCache.Create(), k.Clock);
+        await Fail(k, 5);
+        k.Clock.Advance(TimeSpan.FromSeconds(secondsAfterTheLock));
+        Assert.True(k.Locked);
+
+        var code = otp.Issue(AuthCacheKeys.ResetOtp(Email));
+        Assert.IsType<ResetPasswordResult.Success>(await Reset(k, otp).ResetPasswordAsync(Email, code.ToString(), "NewPass#123"));
+
+        AssertCounterCleared(k);
+        Assert.Equal(1, k.Rows("PasswordReset"));
+        Assert.Equal(rows, k.Rows("AccountUnlocked"));
+    }
+
+    [Fact]
+    public async Task VerifyOtpThenResetPassword_WritesAccountUnlockedOnce()
+    {
+        var k = NewKit();
+        await using var _ = k.Db;
+        var otp = new OtpChallengeStore(TestCache.Create(), k.Clock);
+        await Fail(k, 5);
+
+        var code = otp.Issue(AuthCacheKeys.ResetOtp(Email)).ToString();
+        Assert.IsType<VerifyOtpResult.Valid>(await Reset(k, otp).VerifyOtpAsync(Email, code));
+        Assert.IsType<ResetPasswordResult.Success>(await Reset(k, otp).ResetPasswordAsync(Email, code, "NewPass#123"));
+
+        Assert.Contains("ResetOtpVerified", Assert.Single(k.Db.MemberActivityLogs, r => r.Activity == "AccountUnlocked").ActivityJson);
+        Assert.Equal(1, k.Rows("PasswordReset"));
+    }
+
+    [Theory]
+    [InlineData(false, "NewPass#123")] // wrong code
+    [InlineData(true, "weak")]         // right code, weak password
+    public async Task ResetPassword_Refused_KeepsTheLock_AndWritesNoRow(bool rightCode, string newPassword)
+    {
+        var k = NewKit();
+        await using var _ = k.Db;
+        var otp = new OtpChallengeStore(TestCache.Create(), k.Clock);
+        await Fail(k, 5);
+        var rowsBefore = k.Db.MemberActivityLogs.Count();
+
+        var code = otp.Issue(AuthCacheKeys.ResetOtp(Email)).ToString();
+        var typed = rightCode ? code : code == "111111" ? "222222" : "111111";
+        Assert.IsNotType<ResetPasswordResult.Success>(await Reset(k, otp).ResetPasswordAsync(Email, typed, newPassword));
+
+        Assert.True(k.Locked);
+        Assert.Equal(rowsBefore, k.Db.MemberActivityLogs.Count());
+    }
+
+    private sealed class FailingSave : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            throw new DbUpdateException("not saved");
+    }
+
+    [Fact]
+    public async Task ResetPassword_ThatCannotBeSaved_KeepsTheLock_AndWritesNoRow()
+    {
+        var k = NewKit();
+        await using var _ = k.Db;
+        var otp = new OtpChallengeStore(TestCache.Create(), k.Clock);
+        await Fail(k, 5);
+        var rowsBefore = k.Db.MemberActivityLogs.Count();
+        // The same options as the other contexts, or EF Core gives this one its own empty database.
+        await using var failing = new CdnsDbContext(new DbContextOptionsBuilder<CdnsDbContext>()
+            .UseInMemoryDatabase(k.DbName)
+            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
+            .AddInterceptors(new FailingSave()).Options);
+        Assert.True((await failing.MemberUsers.AsNoTracking().SingleAsync()).IsWrongAttempt);
+
+        var code = otp.Issue(AuthCacheKeys.ResetOtp(Email));
+        await Assert.ThrowsAsync<DbUpdateException>(() =>
+            Reset(k, otp, failing).ResetPasswordAsync(Email, code.ToString(), "NewPass#123"));
+
+        await using var check = LockoutTestKit.OpenSameDb(k.DbName);
+        Assert.True(check.MemberUsers.Single().IsWrongAttempt);
+        Assert.Equal(rowsBefore, check.MemberActivityLogs.Count());
     }
 
     [Fact]
@@ -223,7 +347,7 @@ public class LoginLockoutTests
         await using var _ = k.Db;
         var otp = new OtpChallengeStore(TestCache.Create(), k.Clock);
         var reset = new PasswordResetService(k.Db, new Pbkdf2PasswordHasher(), new FakeMailService(result: true),
-            otp, NullLogger<PasswordResetService>.Instance, k.Logger);
+            otp, NullLogger<PasswordResetService>.Instance, k.Logger, k.Clock);
 
         await Fail(k, 5);
         Assert.True(k.Locked);
@@ -234,11 +358,61 @@ public class LoginLockoutTests
         var row = Assert.Single(k.Db.MemberActivityLogs, r => r.Activity == "AccountUnlocked");
         Assert.Contains("ResetOtpVerified", row.ActivityJson);
 
+        // The code still works, but there is no longer a lock to end.
+        Assert.IsType<VerifyOtpResult.Valid>(await reset.VerifyOtpAsync(Email, code.ToString()));
+        Assert.Equal(1, k.Rows("AccountUnlocked"));
+
         // The five failures from before the code no longer count.
         await Fail(k, 4);
         Assert.False(k.Locked);
         await Fail(k, 1);
         Assert.True(k.Locked);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public async Task ResetVerifyOtp_WithoutALock_RestartsTheCount_AndWritesNoAccountUnlocked(int failures)
+    {
+        var k = NewKit();
+        await using var _ = k.Db;
+        var otp = new OtpChallengeStore(TestCache.Create(), k.Clock);
+        var reset = new PasswordResetService(k.Db, new Pbkdf2PasswordHasher(), new FakeMailService(result: true),
+            otp, NullLogger<PasswordResetService>.Instance, k.Logger, k.Clock);
+        await Fail(k, failures);
+        Assert.False(k.Locked);
+
+        var code = otp.Issue(AuthCacheKeys.ResetOtp(Email));
+        Assert.IsType<VerifyOtpResult.Valid>(await reset.VerifyOtpAsync(Email, code.ToString()));
+
+        AssertCounterCleared(k);
+        Assert.Equal(0, k.Rows("AccountUnlocked"));
+        Assert.Equal(failures, k.Db.MemberActivityLogs.Count()); // only the failed logins
+    }
+
+    /// <summary>The flag stays set after the lock has run out, but the member could already log in.</summary>
+    [Theory]
+    [InlineData(20 * 60, 1)]     // the last moment of the lock
+    [InlineData(20 * 60 + 1, 0)] // run out
+    public async Task ResetVerifyOtp_WritesAccountUnlocked_OnlyWhileTheLockIsInForce(int secondsAfterTheLock, int rows)
+    {
+        var k = NewKit();
+        await using var _ = k.Db;
+        var otp = new OtpChallengeStore(TestCache.Create(), k.Clock);
+        var reset = new PasswordResetService(k.Db, new Pbkdf2PasswordHasher(), new FakeMailService(result: true),
+            otp, NullLogger<PasswordResetService>.Instance, k.Logger, k.Clock);
+        await Fail(k, 5);
+        k.Clock.Advance(TimeSpan.FromSeconds(secondsAfterTheLock));
+        Assert.True(k.Locked);
+
+        var code = otp.Issue(AuthCacheKeys.ResetOtp(Email));
+        Assert.IsType<VerifyOtpResult.Valid>(await reset.VerifyOtpAsync(Email, code.ToString()));
+
+        AssertCounterCleared(k);
+        Assert.Equal(rows, k.Rows("AccountUnlocked"));
     }
 
     [Fact]

@@ -14,6 +14,15 @@ public static class LoginLockoutPolicy
     /// a lock lasts.
     /// </summary>
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(20);
+
+    /// <summary>
+    /// Whether a lock is still in force. The flag stays set after the lock has expired, until the
+    /// next login clears it. Must match the rule in <see cref="ILoginLockoutStore.TryReserveAsync"/>.
+    /// </summary>
+    /// <param name="lockFlag">is_wrong_attempt.</param>
+    /// <param name="lockedAt">last_login_attempt_date_time, which holds the lock time while the flag is set.</param>
+    public static bool IsLocked(bool lockFlag, DateTimeOffset? lockedAt, DateTimeOffset now) =>
+        lockFlag && lockedAt >= now - Window;
 }
 
 /// <summary>

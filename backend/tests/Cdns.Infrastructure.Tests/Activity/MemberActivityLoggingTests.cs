@@ -95,7 +95,8 @@ public class MemberActivityEventTests
     private const string Password = "Correct#Pass1";
 
     private static CdnsDbContext SeedMember(
-        string email = Email, MemberType type = MemberType.Member, bool requiredEreg = false)
+        string email = Email, MemberType type = MemberType.Member, bool requiredEreg = false,
+        UserStatusType status = UserStatusType.Active)
     {
         var db = TestHelpers.CreateDb(ActivityTestDoubles.NewDbName());
         var (hash, salt) = new Pbkdf2PasswordHasher().HashNewPassword(Password);
@@ -106,7 +107,7 @@ public class MemberActivityEventTests
             Password = hash,
             PasswordSalt = salt,
             MemberType = type,
-            UserStatusType = UserStatusType.Active,
+            UserStatusType = status,
             RequiredEregVerification = requiredEreg,
             Member = new Member { MemberId = 1, Email = email, FirstName = "Jane", LastName = "Doe" },
         });
@@ -122,7 +123,7 @@ public class MemberActivityEventTests
         var cache = TestCache.Create();
         otp = new OtpChallengeStore(cache, TimeProvider.System);
         return new PasswordResetService(db, new Pbkdf2PasswordHasher(), new FakeMailService(result: true),
-            otp, NullLogger<PasswordResetService>.Instance, logger);
+            otp, NullLogger<PasswordResetService>.Instance, logger, TimeProvider.System);
     }
 
     [Fact]
@@ -154,16 +155,53 @@ public class MemberActivityEventTests
         Assert.DoesNotContain("wrong", row.ActivityJson);
     }
 
-    [Fact]
-    public async Task UnknownUser_WritesNothing()
+    /// <summary>These have no attempt limit, so they go to the application log and never to the table.</summary>
+    [Theory]
+    [InlineData("nobody@x.lk", UserStatusType.Active, "UnknownUser, member none")]
+    [InlineData(Email, UserStatusType.NotActive, "NotActive, member 1")]
+    [InlineData(Email, UserStatusType.Deactivated, "Deactivated, member 1")]
+    [InlineData(Email, UserStatusType.Suspended, "Suspended, member 1")]
+    public async Task UnknownOrInactiveUser_WritesOneLogLine_AndNoRow(string typed, UserStatusType status, string expected)
     {
-        var db = SeedMember();
+        var db = SeedMember(status: status);
         await using var _db = db;
+        var lines = new ListLogger<RefusedLoginLog>();
+        var login = LockoutTestKit.Login(db, ActivityTestDoubles.RealLogger(db), LockoutTestKit.Store(db), refusedLog: lines);
 
-        var result = await Login(db, ActivityTestDoubles.RealLogger(db)).LoginAsync("nobody@x.lk", "anything");
+        var result = await login.LoginAsync(typed, Password);
 
         Assert.IsType<LoginResult.InvalidCredentials>(result);
         Assert.Empty(db.MemberActivityLogs);
+        Assert.Contains(expected, Assert.Single(lines.Lines).Text);
+        Assert.DoesNotContain(typed, lines.All);
+        Assert.DoesNotContain(Password, lines.All);
+    }
+
+    [Fact]
+    public async Task ActiveUser_IsNeverInTheRefusedLoginLog()
+    {
+        var db = SeedMember();
+        await using var _db = db;
+        var lines = new ListLogger<RefusedLoginLog>();
+        var login = LockoutTestKit.Login(db, ActivityTestDoubles.RealLogger(db), LockoutTestKit.Store(db), refusedLog: lines);
+
+        await login.LoginAsync(Email, "wrong");
+        await login.LoginAsync(Email, Password);
+
+        Assert.Empty(lines.Lines);
+    }
+
+    [Theory]
+    [InlineData("nobody@x.lk")]
+    [InlineData(Email)]
+    public async Task RefusedLoginLogFailure_DoesNotChangeTheAnswer(string typed)
+    {
+        var db = SeedMember(status: UserStatusType.Suspended);
+        await using var _db = db;
+        var login = LockoutTestKit.Login(db, ActivityTestDoubles.RealLogger(db), LockoutTestKit.Store(db),
+            refusedLog: new ThrowingLogger<RefusedLoginLog>());
+
+        Assert.IsType<LoginResult.InvalidCredentials>(await login.LoginAsync(typed, Password));
     }
 
     [Fact]

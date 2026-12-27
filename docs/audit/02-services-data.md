@@ -771,7 +771,7 @@ The following DbSet entries have no corresponding service code that queries or m
 | `SystemActivityLog` | Schema exists; no service reads or writes |
 | `SystemErrorLog` | Schema exists; no service reads or writes |
 | `SmtpMailSetting` | Schema exists; no service reads or writes |
-| `MemberActivityLog` | Schema exists; no service writes (entity has no writer) |
+| `MemberActivityLog` | **Corrected 24 Dec 2026:** in use. `MemberActivityLogger` writes account events; `MasterMemberService` reads them |
 | `LoginUserActivity` (AdminPortal) | Schema exists; no service reads or writes |
 | `CustomerSupportTicket` | Schema exists; no service reads or writes |
 | `CusDecReadyToProcessSetting` | Schema exists; no service reads or writes |
@@ -1034,7 +1034,9 @@ All other Company FKs use Restrict or Cascade. `SetNull` on Company delete would
 
 ### SVC-17 — Low — 24 AdminPortal and infrastructure tables have no service reader or writer — CONFIRMED
 
-Listed in Section D2. All are in the DbContext, all have EF configurations; none are accessed by any application service. These include the entire AdminPortal access-control hierarchy (User, Employee, Group, Module, Menu, etc.), `SystemSerial`, `SystemActivityLog`, `SystemErrorLog`, `SmtpMailSetting`, `MemberActivityLog`, `CustomerSupportTicket`, `CusDecReadyToProcessSetting`, `ReadyToProcessConsignee`, `OfficeCode`, `CompanyStatusDetail`, `CusDecInspectionMapping`, `CusDecInspectionSectionTabStatusMapping`. CONFIRMED.
+Listed in Section D2. All are in the DbContext, all have EF configurations; none are accessed by any application service. These include the entire AdminPortal access-control hierarchy (User, Employee, Group, Module, Menu, etc.), `SystemSerial`, `SystemActivityLog`, `SystemErrorLog`, `SmtpMailSetting`, `CustomerSupportTicket`, `CusDecReadyToProcessSetting`, `ReadyToProcessConsignee`, `OfficeCode`, `CompanyStatusDetail`, `CusDecInspectionMapping`, `CusDecInspectionSectionTabStatusMapping`. CONFIRMED.
+
+**Corrected 24 Dec 2026:** `MemberActivityLog` was in this list and in the 24 of the title. It is in use: see Section D2.
 
 ---
 

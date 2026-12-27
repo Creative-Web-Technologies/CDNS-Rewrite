@@ -1,15 +1,18 @@
 using Cdns.Application.Auth;
 using Cdns.Application.Email;
 using Cdns.Application.Features.Signup;
+using Cdns.Application.Interfaces;
 using Cdns.Domain.Entities.MemberLoginTables;
 using Cdns.Domain.Entities.MemberSignupTables;
 using Cdns.Infrastructure.Email;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
 using Cdns.Infrastructure.Services;
+using Cdns.Infrastructure.Services.Activity;
 using Cdns.Infrastructure.Services.Auth;
 using Cdns.Infrastructure.Tests.Activity;
 using Cdns.Infrastructure.Tests.AuthLimits;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Hosting;
@@ -43,9 +46,9 @@ public class AuthEmailFlowTests
 
     private sealed class TinOkSignupService(
         CdnsDbContext db, IMailService mail, OtpChallengeStore otp, SignupPassStore passes, AuthTicketStore tickets,
-        ILogger<SignupService>? log = null)
-        : SignupService(db, new Pbkdf2PasswordHasher(), new LockoutTestKit.StubIssuer(), mail, otp, passes, tickets,
-            log ?? NullLogger<SignupService>.Instance)
+        ILogger<SignupService>? log = null, IAuthResultIssuer? issuer = null, IMemberActivityLogger? activity = null)
+        : SignupService(db, new Pbkdf2PasswordHasher(), issuer ?? new LockoutTestKit.StubIssuer(), mail, otp, passes, tickets,
+            log ?? NullLogger<SignupService>.Instance, activity ?? ActivityTestDoubles.RealLogger(db))
     {
         protected override Task<int> GetTinStatusAsync(string tin) => Task.FromResult(1);
     }
@@ -152,6 +155,49 @@ public class AuthEmailFlowTests
         Assert.Equal(0, user.ActivationCode);
         Assert.True(new Pbkdf2PasswordHasher().Verify(NewPassword, user.Password, user.PasswordSalt));
         Assert.Empty(await db.TemporaryMembers.ToListAsync());
+
+        // One history row for the whole signup, with nothing in it that identifies the person.
+        var row = Assert.Single(await db.MemberActivityLogs.AsNoTracking().ToListAsync());
+        Assert.Equal("SignupCompleted", row.Activity);
+        Assert.Equal(user.MemberId, row.MemberId);
+        Assert.Equal("SignupService.SetPasswordAsync", row.StoredProcedureName);
+        Assert.Equal("{}", row.ActivityJson); // no request here, so no IP or browser, and nothing else
+    }
+
+    private sealed class FailingIssuer : IAuthResultIssuer
+    {
+        public Task<string> IssueAsync(long memberId, string userName, CancellationToken ct = default) =>
+            throw new InvalidOperationException("session not saved");
+    }
+
+    [Fact]
+    public async Task Signup_IsRecorded_EvenWhenTheSessionCannotBeCreated()
+    {
+        using var db = TestHelpers.CreateDb(ActivityTestDoubles.NewDbName());
+        var mail = new FakeMailService(result: true);
+        var service = new TinOkSignupService(db, mail, _otp, _passes, _tickets, issuer: new FailingIssuer());
+        var token = (await service.RegisterAsync(Request())).TempSignupToken;
+        await service.VerifyOtpAsync(Verify(token, mail.Code));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SetPasswordAsync(SetPassword(token)));
+
+        Assert.Single(await db.MemberUsers.AsNoTracking().ToListAsync()); // the account exists
+        Assert.Equal("SignupCompleted", Assert.Single(await db.MemberActivityLogs.AsNoTracking().ToListAsync()).Activity);
+    }
+
+    [Fact]
+    public async Task Signup_WhenTheHistoryCannotBeWritten_StillSucceeds()
+    {
+        using var db = TestHelpers.CreateDb(ActivityTestDoubles.NewDbName());
+        var mail = new FakeMailService(result: true);
+        var broken = new MemberActivityLogger(new ThrowingScopeFactory(), new HttpContextAccessor(),
+            NullLogger<MemberActivityLogger>.Instance, _clock);
+        var service = new TinOkSignupService(db, mail, _otp, _passes, _tickets, activity: broken);
+        var token = (await service.RegisterAsync(Request())).TempSignupToken;
+        await service.VerifyOtpAsync(Verify(token, mail.Code));
+
+        Assert.IsType<SignupSetPasswordResult.Success>(await service.SetPasswordAsync(SetPassword(token)));
+        Assert.Empty(await db.MemberActivityLogs.ToListAsync());
     }
 
     [Theory]
@@ -171,6 +217,7 @@ public class AuthEmailFlowTests
         Assert.IsType<SignupSetPasswordResult.InvalidToken>(await service.SetPasswordAsync(SetPassword(token)));
 
         Assert.Empty(await db.MemberUsers.ToListAsync());
+        Assert.Empty(await db.MemberActivityLogs.ToListAsync());
     }
 
     [Fact]
@@ -315,7 +362,7 @@ public class AuthEmailFlowTests
 
     private PasswordResetService Reset(CdnsDbContext db, IMailService mail) =>
         new(db, new Pbkdf2PasswordHasher(), mail, _otp, NullLogger<PasswordResetService>.Instance,
-            Cdns.Infrastructure.Tests.Activity.ActivityTestDoubles.RealLogger(db));
+            Cdns.Infrastructure.Tests.Activity.ActivityTestDoubles.RealLogger(db), _clock);
 
     [Fact]
     public async Task ForgotPassword_SendFails_StillSent_ReleasesPermit()
