@@ -8,6 +8,7 @@ import Modal from '../../components/ui/Modal';
 import { Button, Pill, PillTabs } from '../../components/ui';
 import { formatDate, formatDatetime, formatDatetimeCompact } from './formatHelpers';
 import { getCusDecDetail, getCusDecTimeline } from './cusdecApi';
+import StatusPill from './StatusPill';
 
 const MODAL_TABS = [
   { key: 'details',  label: 'Details' },
@@ -46,16 +47,11 @@ function channelTone(ch) {
   }
 }
 
-function StatusPill({ item }) {
-  if (!item) return null;
-  const { tab, state, currentStatus } = item;
-  if (tab === 'disclaimed') return <Pill tone="red">Disclaimed</Pill>;
-  if (tab === 'completed') {
-    const tone = currentStatus?.toLowerCase().includes('cancel') ? 'grey' : 'green';
-    return <Pill tone={tone}>{currentStatus || 'Completed'}</Pill>;
-  }
-  if (state === 'new') return <Pill tone="amber">New</Pill>;
-  return <Pill tone="blue">{currentStatus || 'In progress'}</Pill>;
+// Description is the heading; Status is shown under the date, unless it is the same text.
+function timelineText({ status, description }) {
+  const heading = description || status || '—';
+  const same = (status ?? '').trim().toLowerCase() === heading.trim().toLowerCase();
+  return { heading, status: status && !same ? status : null };
 }
 
 export default function CusDecModal({
@@ -66,6 +62,7 @@ export default function CusDecModal({
   busyId,
   onAcknowledge,
   onComplete,
+  onStatusLoaded,
   onClose,
 }) {
   const [lastItem, setLastItem] = useState(null);
@@ -73,12 +70,15 @@ export default function CusDecModal({
   const displayed = item ?? lastItem;
 
   const [activeTab, setActiveTab] = useState(initialTab ?? 'details');
+  // Choose the tab only when the popup opens or shows another CusDec. The same CusDec with
+  // newer data keeps the tab the user is on.
   useEffect(() => {
-    if (!item) return;
-    // If disclaimed, details only
-    const tab = item.tab === 'disclaimed' ? 'details' : (initialTab ?? 'details');
-    setActiveTab(tab);
-  }, [item, initialTab]);
+    if (item?.cusDecId) setActiveTab(initialTab ?? 'details');
+  }, [item?.cusDecId, initialTab]);
+  // If disclaimed, details only
+  useEffect(() => {
+    if (item?.tab === 'disclaimed') setActiveTab('details');
+  }, [item?.cusDecId, item?.tab]);
 
   const shouldReduce = useReducedMotion();
 
@@ -127,6 +127,7 @@ export default function CusDecModal({
       .then((data) => {
         if (ctrl.signal.aborted) return;
         setDetailState({ status: 'success', data });
+        onStatusLoaded(data, displayed.cusDecId);
       })
       .catch((err) => {
         if (ctrl.signal.aborted) return;
@@ -152,6 +153,7 @@ export default function CusDecModal({
       .then((data) => {
         if (ctrl.signal.aborted) return;
         setTimelineState({ status: 'success', data });
+        onStatusLoaded(data, displayed.cusDecId);
       })
       .catch((err) => {
         if (ctrl.signal.aborted) return;
@@ -413,12 +415,12 @@ function StatusShipmentCard({ d, item }) {
           <div className="cdm-stat-tile__value">
             <div className="cdm-stat-tile__pills">
               <StatusPill item={item} />
-              {d.isExited && item.tab === 'tracking' && item.state === 'inprogress' && (
+              {item.isExited && item.tab === 'tracking' && item.state === 'inprogress' && (
                 <Pill tone="green">Exited</Pill>
               )}
             </div>
-            {d.lastUpdate && (
-              <span className="cdm-stat-tile__sub">Last update {formatDatetimeCompact(d.lastUpdate)}</span>
+            {item.lastUpdate && (
+              <span className="cdm-stat-tile__sub">Last update {formatDatetimeCompact(item.lastUpdate)}</span>
             )}
           </div>
         </div>
@@ -796,13 +798,13 @@ function TrackingTab({ item, state, onRetry }) {
       <div className="cdm-tracking-header">
         <div className="cdm-tracking-header__status">
           <StatusPill item={item} />
-          {d.isExited && item.tab === 'tracking' && item.state === 'inprogress' && (
+          {item.isExited && item.tab === 'tracking' && item.state === 'inprogress' && (
             <Pill tone="green">Exited</Pill>
           )}
         </div>
-        {d.lastUpdate && (
+        {item.lastUpdate && (
           <p className="cdm-tracking-header__update">
-            Last update {formatDatetime(d.lastUpdate)}
+            Last update {formatDatetime(item.lastUpdate)}
           </p>
         )}
         {d.truncated && (
@@ -822,6 +824,7 @@ function TrackingTab({ item, state, onRetry }) {
           {entries.map((entry, i) => {
             const isFirst = i === 0;
             const isInspection = entry.kind === 'inspection';
+            const text = timelineText(entry);
             return (
               <li
                 key={i}
@@ -838,13 +841,16 @@ function TrackingTab({ item, state, onRetry }) {
                 </span>
                 <div className="cdm-timeline__body">
                   <span className="cdm-timeline__label">
-                    {entry.label}
+                    {text.heading}
                     {isInspection && (
                       <span className="cdm-timeline__tag">Inspection</span>
                     )}
                   </span>
                   {entry.dateUtc && (
                     <span className="cdm-timeline__date">{formatDatetime(entry.dateUtc)}</span>
+                  )}
+                  {text.status && (
+                    <span className="cdm-timeline__status">{text.status}</span>
                   )}
                 </div>
               </li>

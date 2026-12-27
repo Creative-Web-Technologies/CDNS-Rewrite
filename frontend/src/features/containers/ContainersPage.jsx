@@ -28,11 +28,12 @@ function DestinationDot({ status }) {
   );
 }
 
-function StatusBadge({ status }) {
+function DestinationBadge({ status }) {
   return (
-    <span className="ct-status-badge">
+    <span className="ct-status-badge" title={`Destination: ${status}`}>
+      <span className="cd-visually-hidden">Destination: </span>
       <DestinationDot status={status} />
-      <span className="ct-status-badge__text">{status || '—'}</span>
+      <span className="ct-status-badge__text">{status}</span>
     </span>
   );
 }
@@ -54,7 +55,7 @@ function ContainerRow({ item, onOpen }) {
       </div>
 
       <div className="ct-row__info">
-        {item.currentStatus && <StatusBadge status={item.currentStatus} />}
+        {item.currentStatus && <DestinationBadge status={item.currentStatus} />}
         <div className="ct-row__meta-line">
           {item.location && <span className="ct-row__location">{item.location}</span>}
           {item.location && item.arrivalDate && <span className="ct-meta-sep" aria-hidden="true" />}
@@ -530,7 +531,7 @@ export default function ContainersPage({ portal }) {
                 />
               </div>
               <div className="ct-filter-block ct-filter-block--status">
-                <label htmlFor="ct-status" className="cd-label">Status</label>
+                <label htmlFor="ct-status" className="cd-label">Destination</label>
                 <input
                   id="ct-status"
                   type="search"

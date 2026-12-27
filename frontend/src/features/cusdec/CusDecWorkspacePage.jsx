@@ -531,6 +531,23 @@ export default function CusDecWorkspacePage({ portal }) {
     if (foundItem) setModalTarget({ item: foundItem, tab: modalTab });
   }, [items]);
 
+  // The popup just loaded newer status data: put it on the list row as well, so the row and
+  // the popup always show the same status.
+  const handleStatusLoaded = useCallback((data, cusDecId) => {
+    const { currentStatus, currentDescription, lastUpdate, isExited } = data;
+    const update = (it) => (it.cusDecId === cusDecId
+      ? { ...it, currentStatus, currentDescription, lastUpdate, isExited }
+      : it);
+    setItems((prev) => prev.map(update));
+    setModalTarget((prev) => (prev ? { ...prev, item: update(prev.item) } : prev));
+  }, [setItems]);
+
+  // The popup shows the list row itself. The stored copy is used only when the row has left
+  // the list (for example, acknowledged while the New filter is on).
+  const modalItem = modalTarget
+    ? items.find((it) => it.cusDecId === modalTarget.item.cusDecId) ?? modalTarget.item
+    : null;
+
   // ── Render ──────────────────────────────────────────────────────────────────
 
   if (!subId) return null;
@@ -842,13 +859,14 @@ export default function CusDecWorkspacePage({ portal }) {
 
       {/* CusDec modal — always rendered so exit animation plays */}
       <CusDecModal
-        item={modalTarget?.item ?? null}
+        item={modalItem}
         initialTab={modalTarget?.tab}
         subscriptionType={strip?.subscriptionType}
         subId={subId}
         busyId={busyCardId}
         onAcknowledge={handleAcknowledgeFromModal}
         onComplete={handleCompleteFromModal}
+        onStatusLoaded={handleStatusLoaded}
         onClose={() => setModalTarget(null)}
       />
     </PageTransition>

@@ -951,7 +951,7 @@ public class CusDecServiceTests
     public async Task CurrentStatus_DefaultHiddenButOfficeVisible_IsNotPreFiltered()
     {
         // "PROC" has IsShow=false in the default mapping but IsShow=true in the COL
-        // office-specific mapping. It must NOT be in DefaultHiddenAsycudaCodes, so it
+        // office-specific mapping. The office mapping wins, so the row
         // is not filtered in SQL and resolves to the office-specific CDNS label.
         var h = NewHarness(nameof(CurrentStatus_DefaultHiddenButOfficeVisible_IsNotPreFiltered),
             new FakeCurrentUser(MemberOwner));
@@ -985,7 +985,7 @@ public class CusDecServiceTests
     {
         // A CusDec whose newest 30 status rows are all default-hidden must still return
         // the older visible row as its current status. Before the fix, those 30 hidden
-        // rows would saturate Take(StatusTopK=20) and the visible row would not be loaded.
+        // rows would fill the first read of 20 and the visible row would not be loaded.
         var h = NewHarness(nameof(CurrentStatus_OutlierTopKAllHidden_FallsBackToOlderVisible),
             new FakeCurrentUser(MemberOwner));
         await using var _ = h.Db;
@@ -1948,9 +1948,9 @@ public class CusDecTimelineTests
 
         var r = (await svc.GetCusDecTimelineAsync(SubId, 1)).Value!;
         Assert.Equal(3, r.Items.Count);
-        Assert.Equal("InspNew", r.Items[0].Label);  // newest first
-        Assert.Equal("DocMid",  r.Items[1].Label);
-        Assert.Equal("DocOld",  r.Items[2].Label);
+        Assert.Equal("InspNew", r.Items[0].Status);  // newest first
+        Assert.Equal("DocMid",  r.Items[1].Status);
+        Assert.Equal("DocOld",  r.Items[2].Status);
         Assert.Equal("inspection", r.Items[0].Kind);
         Assert.Equal("document",   r.Items[2].Kind);
     }
@@ -1968,8 +1968,8 @@ public class CusDecTimelineTests
         await db.SaveChangesAsync();
 
         var r = (await svc.GetCusDecTimelineAsync(SubId, 1)).Value!;
-        Assert.Equal("HasDate",  r.Items[0].Label);
-        Assert.Equal("NullDate", r.Items[1].Label);
+        Assert.Equal("HasDate",  r.Items[0].Status);
+        Assert.Equal("NullDate", r.Items[1].Status);
     }
 
     // ── Visibility ────────────────────────────────────────────────────────────
@@ -1988,7 +1988,7 @@ public class CusDecTimelineTests
 
         var r = (await svc.GetCusDecTimelineAsync(SubId, 1)).Value!;
         Assert.Single(r.Items);
-        Assert.Equal("Registered", r.Items[0].Label);
+        Assert.Equal("Registered", r.Items[0].Status);
     }
 
     [Fact]
@@ -2006,7 +2006,7 @@ public class CusDecTimelineTests
 
         var r = (await svc.GetCusDecTimelineAsync(SubId, 1)).Value!;
         Assert.Single(r.Items);
-        Assert.Equal("In Processing", r.Items[0].Label);
+        Assert.Equal("In Processing", r.Items[0].Status);
     }
 
     [Fact]
@@ -2022,7 +2022,7 @@ public class CusDecTimelineTests
         await db.SaveChangesAsync();
 
         var r = (await svc.GetCusDecTimelineAsync(SubId, 1)).Value!;
-        Assert.Equal("Registered (CDNS)", r.Items[0].Label);
+        Assert.Equal("Registered (CDNS)", r.Items[0].Status);
     }
 
     // ── 45 rows, newest 35 all hidden — older 10 all appear ──────────────────
@@ -2049,7 +2049,7 @@ public class CusDecTimelineTests
         var r = (await svc.GetCusDecTimelineAsync(SubId, 1)).Value!;
         Assert.Equal(10, r.Items.Count);
         Assert.False(r.Truncated);
-        Assert.All(r.Items, row => Assert.StartsWith("Visible-", row.Label));
+        Assert.All(r.Items, row => Assert.StartsWith("Visible-", row.Status));
     }
 
     // ── Defensive cap ─────────────────────────────────────────────────────────

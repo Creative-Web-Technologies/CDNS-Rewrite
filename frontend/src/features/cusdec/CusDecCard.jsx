@@ -2,17 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { Check, Ban, Package, FileText, Route, Loader2 } from 'lucide-react';
 import { Pill, Button } from '../../components/ui';
 import { formatDate, formatDatetime } from './formatHelpers';
-
-function StatusPill({ item }) {
-  const { tab, state, currentStatus } = item;
-  if (tab === 'disclaimed') return <Pill tone="red">Disclaimed</Pill>;
-  if (tab === 'completed') {
-    const tone = currentStatus?.toLowerCase().includes('cancel') ? 'grey' : 'green';
-    return <Pill tone={tone}>{currentStatus || 'Completed'}</Pill>;
-  }
-  if (state === 'new') return <Pill tone="amber">New</Pill>;
-  return <Pill tone="blue">{currentStatus || 'In progress'}</Pill>;
-}
+import StatusPill from './StatusPill';
 
 function ContextLine({ item }) {
   const { tab, state, lastUpdate, completedAt, completedByName, disclaimedDate, disclaimedByName } = item;

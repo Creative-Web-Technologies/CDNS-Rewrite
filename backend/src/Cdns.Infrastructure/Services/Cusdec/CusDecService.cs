@@ -210,19 +210,16 @@ public sealed class CusDecService : ICusDecService
                 new CusDecListResponse([], total, page, pageSize, blocked2));
         }
 
-        // ── 4. Batch-load statuses for the page rows only ─────────────────────
-        var pageIds = pageRows.ConvertAll(r => r.CusDecId);
-
+        // ── 4. Current status and completion rules, for the page rows only ─────
         // Completion rule (lookup-driven): IsExited, CanComplete and CanReopen.
         var rules = await CusDecCompletionRuleLoader.LoadRulesAsync(_db, ct);
         var ruleMatches = await CusDecCompletionRuleLoader.EvaluateAsync(
             _db, rules, pageRows.Select(r => (r.CusDecId, r.Office)), ct);
 
-        var resolver = await AsycudaStatusResolver.LoadAsync(_db, ct);
-        var statusMap = await LoadStatusMapAsync(pageIds, resolver.DefaultHiddenAsycudaCodes, ct);
+        var statuses = await LoadCurrentStatusesAsync(pageRows, ct);
 
         // ── 5. Build DTOs ──────────────────────────────────────────────────────
-        var dtos = await BuildDtosAsync(pageRows, tab, statusMap, resolver, ruleMatches, ct);
+        var dtos = await BuildDtosAsync(pageRows, tab, statuses, ruleMatches, ct);
 
         var blocked = IsAcknowledgementOnly(sub.SubscriptionActionTypeEnum);
         return CusDecAccess<CusDecListResponse>.Ok(
@@ -445,9 +442,7 @@ public sealed class CusDecService : ICusDecService
         var tab   = DeriveTab(pageRow);
         string? state = tab == "tracking" ? (claimedById is null ? "new" : "inprogress") : null;
 
-        var resolver  = await AsycudaStatusResolver.LoadAsync(_db, ct);
-        var statusMap = await LoadStatusMapAsync([cusDecId], resolver.DefaultHiddenAsycudaCodes, ct);
-        var (currentStatus, lastUpdate) = ComputeStatus(pageRow, statusMap, resolver);
+        var current = (await LoadCurrentStatusesAsync([pageRow], ct))[cusDecId];
 
         var detailRules = await CusDecCompletionRuleLoader.LoadRulesAsync(_db, ct);
         var detailMatch = (await CusDecCompletionRuleLoader.EvaluateAsync(
@@ -529,8 +524,9 @@ public sealed class CusDecService : ICusDecService
             cusDec.ConsigneeTinNumber,
             tab,
             state,
-            currentStatus,
-            ToDto(lastUpdate),
+            current.Status,
+            current.Description,
+            ToDto(current.At),
             isExited,
             items,
             itemsTruncated,
@@ -563,49 +559,30 @@ public sealed class CusDecService : ICusDecService
         var completedAt = isDeclarant ? cusDec.DeclarantCompletedDateTime : cusDec.ConsigneeCompletedDateTime;
         var state = completedAt is null ? "inprogress" : "completed";
 
-        var resolver = await AsycudaStatusResolver.LoadAsync(_db, ct);
-        var hiddenArr = resolver.DefaultHiddenAsycudaCodes.Count == 0
-            ? Array.Empty<string>()
-            : resolver.DefaultHiddenAsycudaCodes.ToArray();
-
-        // Load all rows from both tables — no Take; SQL pre-filter removes default-hidden codes.
-        var docRows = await _db.CusDecStatuses
-            .Where(s => s.CusDecId == cusDecId)
-            .Where(s => hiddenArr.Length == 0 || s.Status == null || !hiddenArr.Contains(s.Status))
-            .Select(s => new TimelineRow(s.CusDecStatusId, s.Status, s.StatusDateTime, false))
-            .ToListAsync(ct);
-
-        var inspRows = await _db.CusDecInspectStatuses
-            .Where(s => s.CusDecId == cusDecId)
-            .Where(s => hiddenArr.Length == 0 || !hiddenArr.Contains(s.Status))
-            .Select(s => new TimelineRow(s.CusDecInspectStatusId, s.Status, s.StatusDateTime, true))
-            .ToListAsync(ct);
-
-        // Merge, sort: date DESC nulls last, then id DESC.
         var office = cusDec.OfficeCode;
-        var merged = docRows.Concat(inspRows)
-            .OrderBy(r => r.At is null)
-            .ThenByDescending(r => r.At)
-            .ThenByDescending(r => r.Id)
-            .ToList();
+        var labels = await CusDecStatusLabels.LoadAsync(_db, ct);
 
-        // Apply IsHidden in memory per row; cap visible rows at TimelineCap.
-        var visible = new List<CusDecTimelineRowDto>(Math.Min(merged.Count, TimelineCap));
+        // All rows of this one CusDec, both tables, in the shared order.
+        var rows = await CusDecCurrentStatusReader.Documents(_db, cusDecId).ToListAsync(ct);
+        rows.AddRange(await CusDecCurrentStatusReader.Inspections(_db, cusDecId).ToListAsync(ct));
+        rows.Sort(CusDecStatusRow.NewestFirst);
+
+        // Drop hidden rows; cap the visible ones at TimelineCap. The first one is current.
+        var visible = new List<CusDecTimelineRowDto>(Math.Min(rows.Count, TimelineCap));
+        var current = CusDecCurrentStatus.None;
         var total = 0;
-        foreach (var r in merged)
+        foreach (var r in rows)
         {
-            if (resolver.IsHidden(r.Status, office)) continue;
+            if (labels.Resolve(r.Status, r.Description, office) is not { } label) continue;
             total++;
+            if (total == 1) current = new CusDecCurrentStatus(label.Status, label.Description, r.At);
             if (total <= TimelineCap)
                 visible.Add(new CusDecTimelineRowDto(
-                    resolver.ToCdns(r.Status, office),
-                    r.At is null ? null : new DateTimeOffset(DateTime.SpecifyKind(r.At.Value, DateTimeKind.Utc)),
-                    r.IsInspect ? "inspection" : "document"));
+                    label.Status,
+                    label.Description,
+                    ToDto(r.At),
+                    r.IsInspection ? "inspection" : "document"));
         }
-
-        // Current status uses the already-loaded rows (avoid a second DB query).
-        var statusRows = merged.Select(r => new StatusRow(cusDecId, r.Status, r.At));
-        var (currentStatus, lastUpdate) = ResolveCurrentStatus(statusRows, office, resolver);
 
         // Completion rule: exited (newest match counts as exit) and canComplete (any
         // match, claimant only). Both only while the declaration is in progress.
@@ -620,8 +597,9 @@ public sealed class CusDecService : ICusDecService
         return CusDecAccess<CusDecTimelineDto>.Ok(new CusDecTimelineDto(
             visible,
             total > TimelineCap,
-            currentStatus,
-            ToDto(lastUpdate),
+            current.Status,
+            current.Description,
+            ToDto(current.At),
             isExited,
             state,
             canComplete));
@@ -767,77 +745,18 @@ public sealed class CusDecService : ICusDecService
         };
     }
 
-    // ── Status batch loading (page rows only) ─────────────────────────────────
+    // ── Current status (page rows only) ───────────────────────────────────────
 
-    // Load at most this many rows per CusDec per table, ordered newest-first.
-    // A single production declaration has been observed with 34 375 rows; without the
-    // cap every request for a page containing that row loads the whole history.
-    // Per-ID WHERE + ORDER BY + TAKE generates an O(TopK) index-seek on PostgreSQL
-    // and works unchanged with the InMemory test provider.
-    private const int StatusTopK = 20;
-
-    // SQL-level hidden exclusion covers only default-hidden codes (IsShow=false, no OfficeCode).
-    // Office-specific hidden codes are skipped in memory by ComputeStatus via resolver.IsHidden,
-    // because the OfficeCode lives on the parent cus_dec row, not on the status row, making a
-    // correlated SQL join impractical inside a per-ID bounded query.
-    private async Task<Dictionary<long, List<StatusRow>>> LoadStatusMapAsync(
-        List<long> cusDecIds, IReadOnlySet<string> defaultHiddenCodes, CancellationToken ct)
+    // Labels and the current status only. Exit and completion are decided by the
+    // completion-rule lookup (CusDecCompletionRuleLoader), not by status text here.
+    private async Task<Dictionary<long, CusDecCurrentStatus>> LoadCurrentStatusesAsync(
+        List<PageRow> rows, CancellationToken ct)
     {
-        // Materialize to string[] so EF/Npgsql generates = ANY(@p) rather than
-        // attempting to translate an IReadOnlySet<string> interface.
-        var hiddenArr = defaultHiddenCodes.Count == 0
-            ? []
-            : defaultHiddenCodes.ToArray();
-
-        var allRows = new List<StatusRow>(cusDecIds.Count * StatusTopK * 2);
-        foreach (var id in cusDecIds)
-        {
-            var normalRows = await _db.CusDecStatuses
-                .Where(s => s.CusDecId == id && s.StatusDateTime != null)
-                .Where(s => s.Status == null || !hiddenArr.Contains(s.Status))
-                .OrderByDescending(s => s.StatusDateTime)
-                .Take(StatusTopK)
-                .Select(s => new StatusRow(id, s.Status, s.StatusDateTime))
-                .ToListAsync(ct);
-            allRows.AddRange(normalRows);
-
-            var inspectRows = await _db.CusDecInspectStatuses
-                .Where(s => s.CusDecId == id && s.StatusDateTime != null)
-                .Where(s => s.Status == null || !hiddenArr.Contains(s.Status))
-                .OrderByDescending(s => s.StatusDateTime)
-                .Take(StatusTopK)
-                .Select(s => new StatusRow(id, s.Status, s.StatusDateTime))
-                .ToListAsync(ct);
-            allRows.AddRange(inspectRows);
-        }
-
-        return allRows
-            .GroupBy(s => s.CusDecId)
-            .ToDictionary(g => g.Key, g => g.ToList());
-    }
-
-    // Exit and completion are decided by the completion-rule lookup
-    // (CusDecCompletionRuleLoader), not by status text here.
-
-    // Shared helper: pick the newest non-hidden row from a pre-merged list.
-    // Used by both the list page (via ComputeStatus) and the detail/timeline endpoints.
-    private static (string? CurrentStatus, DateTime? LastUpdate) ResolveCurrentStatus(
-        IEnumerable<StatusRow> rows, string? officeCode, AsycudaStatusResolver resolver)
-    {
-        var latest = rows
-            .OrderByDescending(s => s.At ?? DateTime.MinValue)
-            .Where(s => !resolver.IsHidden(s.Status, officeCode))
-            .Select(s => (CdnsStatus: resolver.ToCdns(s.Status, officeCode), s.At))
-            .FirstOrDefault();
-        return (latest.CdnsStatus, latest.At);
-    }
-
-    private static (string? CurrentStatus, DateTime? LastUpdate) ComputeStatus(
-        PageRow row, Dictionary<long, List<StatusRow>> statusMap, AsycudaStatusResolver resolver)
-    {
-        if (!statusMap.TryGetValue(row.CusDecId, out var rows) || rows.Count == 0)
-            return (null, null);
-        return ResolveCurrentStatus(rows, row.Office, resolver);
+        var reader = new CusDecCurrentStatusReader(_db, await CusDecStatusLabels.LoadAsync(_db, ct));
+        var statuses = new Dictionary<long, CusDecCurrentStatus>(rows.Count);
+        foreach (var row in rows)
+            statuses[row.CusDecId] = await reader.ReadAsync(row.CusDecId, row.Office, ct);
+        return statuses;
     }
 
     // ── DTO assembly ──────────────────────────────────────────────────────────
@@ -862,22 +781,20 @@ public sealed class CusDecService : ICusDecService
 
         if (row is null) return null;
 
-        var resolver = await AsycudaStatusResolver.LoadAsync(_db, ct);
-        var statusMap = await LoadStatusMapAsync([row.CusDecId], resolver.DefaultHiddenAsycudaCodes, ct);
+        var statuses = await LoadCurrentStatusesAsync([row], ct);
 
         // Determine tab from column state (the row may have changed since the last list load)
         var tab = DeriveTab(row);
         var singleRules = await CusDecCompletionRuleLoader.LoadRulesAsync(_db, ct);
         var singleMatches = await CusDecCompletionRuleLoader.EvaluateAsync(
             _db, singleRules, [(row.CusDecId, row.Office)], ct);
-        var dtos = await BuildDtosAsync([row], tab, statusMap, resolver, singleMatches, ct);
+        var dtos = await BuildDtosAsync([row], tab, statuses, singleMatches, ct);
         return dtos[0];
     }
 
     private async Task<List<CusDecListItemDto>> BuildDtosAsync(
         List<PageRow> rows, string tab,
-        Dictionary<long, List<StatusRow>> statusMap,
-        AsycudaStatusResolver resolver,
+        Dictionary<long, CusDecCurrentStatus> statuses,
         Dictionary<long, CompletionRuleMatch?> ruleMatches,
         CancellationToken ct)
     {
@@ -901,7 +818,7 @@ public sealed class CusDecService : ICusDecService
 
         return rows.Select(row =>
         {
-            var (currentStatus, lastUpdate) = ComputeStatus(row, statusMap, resolver);
+            var current = statuses[row.CusDecId];
 
             var rowTab   = tab == "auto" ? DeriveTab(row) : tab;
             string? rowState = rowTab == "tracking"
@@ -915,8 +832,9 @@ public sealed class CusDecService : ICusDecService
                 row.Office,
                 row.DeclarantName,
                 row.ConsigneeName,
-                currentStatus,
-                ToDto(lastUpdate),
+                current.Status,
+                current.Description,
+                ToDto(current.At),
                 rowTab,
                 rowState,
                 ToDto(row.ClaimedAt),
@@ -999,10 +917,6 @@ public sealed class CusDecService : ICusDecService
     }
 
     // ── Internal records ──────────────────────────────────────────────────────
-
-    private sealed record StatusRow(long CusDecId, string? Status, DateTime? At);
-
-    private sealed record TimelineRow(long Id, string? Status, DateTime? At, bool IsInspect);
 
     private sealed record PageRow(
         long CusDecId,

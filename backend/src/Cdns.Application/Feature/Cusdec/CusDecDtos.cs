@@ -61,6 +61,7 @@ public sealed record CusDecListItemDto(
     string? DeclarantName,
     string? ConsigneeName,
     string? CurrentStatus,
+    string? CurrentDescription,
     DateTimeOffset? LastUpdate,
     string Tab,                     // "tracking" | "completed" | "disclaimed"
     string? State,                  // "new" | "inprogress" (tracking only; else null)
@@ -147,6 +148,7 @@ public sealed record CusDecDetailDto(
     string Tab,
     string? State,
     string? CurrentStatus,
+    string? CurrentDescription,
     DateTimeOffset? LastUpdate,
     bool IsExited,
     IReadOnlyList<CusDecItemDto> Items,
@@ -157,7 +159,8 @@ public sealed record CusDecDetailDto(
 // ── Timeline (endpoint 10) ────────────────────────────────────────────────────
 
 public sealed record CusDecTimelineRowDto(
-    string? Label,
+    string? Status,
+    string? Description,
     DateTimeOffset? DateUtc,
     string Kind);  // "document" | "inspection"
 
@@ -165,6 +168,7 @@ public sealed record CusDecTimelineDto(
     IReadOnlyList<CusDecTimelineRowDto> Items,
     bool Truncated,
     string? CurrentStatus,
+    string? CurrentDescription,
     DateTimeOffset? LastUpdate,
     bool IsExited,
     string State,   // "inprogress" | "completed"

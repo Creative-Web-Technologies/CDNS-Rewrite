@@ -249,7 +249,8 @@ export default function ContainerModal({ popup, subId, onClose, onGate }) {
 
 function DestinationBadge({ status }) {
   return (
-    <span className="ct-status-badge">
+    <span className="ct-status-badge" title={`Destination: ${status || '—'}`}>
+      <span className="cd-visually-hidden">Destination: </span>
       <span
         className="ct-dest-dot"
         style={{ backgroundColor: getDestinationColor(status) }}
