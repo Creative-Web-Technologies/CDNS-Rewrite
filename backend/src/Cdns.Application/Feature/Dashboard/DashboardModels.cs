@@ -5,6 +5,10 @@ namespace Cdns.Application.Feature.Dashboard;
 
 public sealed record SubscriptionCounts(int Pending, int Active, int Expired);
 
+/// <summary>
+/// The visible declarations by outcome (the shared exited and cancelled rule). Processing is
+/// everything that is neither, so the three always add up to Total.
+/// </summary>
 public sealed record CusDecCounts(int Total, int Processing, int Exited, int Cancelled);
 
 public sealed record MonthlyCompletedPoint(int Month, int Count);
@@ -81,23 +85,6 @@ public sealed record CompanyDashboardSummary(
     PaymentSummary PaymentSummary);
 
 // ── Calculator input views ───────────────────────────────────────────────────
-// The Infrastructure services load EF rows into these plain records (resolving
-// the ASYCUDA→CDNS status mapping first) and hand them to DashboardCalculator,
-// so every count rule is pure and unit-testable without a database.
-
-/// <summary>A single resolved status event on a declaration, in CDNS terms.</summary>
-public sealed record StatusEvent(string? CdnsStatus, DateTime? At, int? Sequence);
-
-/// <summary>A declaration visible to the dashboard, with its resolved status history.</summary>
-/// <remarks>
-/// <see cref="LatestRule"/> is the newest status row matching the completion-rule
-/// lookup (both status tables, hidden rows included). Its <c>CountsAsExit</c>
-/// decides "exited". Null when no row matches.
-/// </remarks>
-public sealed record CusDecView(
-    DateTime? RegisteredAt,
-    IReadOnlyList<StatusEvent> Events,
-    Cdns.Application.Feature.Cusdec.CompletionRuleMatch? LatestRule = null);
 
 /// <summary>A member subscription, reduced to the fields the count rules need.</summary>
 public sealed record SubscriptionView(int StatusEnum, DateTimeOffset? ExpiryDate);

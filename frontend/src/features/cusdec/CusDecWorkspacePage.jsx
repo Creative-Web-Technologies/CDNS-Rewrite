@@ -534,9 +534,9 @@ export default function CusDecWorkspacePage({ portal }) {
   // The popup just loaded newer status data: put it on the list row as well, so the row and
   // the popup always show the same status.
   const handleStatusLoaded = useCallback((data, cusDecId) => {
-    const { currentStatus, currentDescription, lastUpdate, isExited } = data;
+    const { currentStatus, currentDescription, lastUpdate, isExited, isCancelled } = data;
     const update = (it) => (it.cusDecId === cusDecId
-      ? { ...it, currentStatus, currentDescription, lastUpdate, isExited }
+      ? { ...it, currentStatus, currentDescription, lastUpdate, isExited, isCancelled }
       : it);
     setItems((prev) => prev.map(update));
     setModalTarget((prev) => (prev ? { ...prev, item: update(prev.item) } : prev));

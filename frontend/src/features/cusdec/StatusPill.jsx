@@ -4,12 +4,11 @@ import { Pill } from '../../components/ui';
 // It shows the Description, then the Status when there is no Description.
 export default function StatusPill({ item }) {
   if (!item) return null;
-  const { tab, state, currentStatus, currentDescription } = item;
+  const { tab, state, currentStatus, currentDescription, isCancelled } = item;
   const label = currentDescription || currentStatus;
   if (tab === 'disclaimed') return <Pill tone="red">Disclaimed</Pill>;
   if (tab === 'completed') {
-    const tone = currentStatus?.toLowerCase().includes('cancel') ? 'grey' : 'green';
-    return <LabelPill tone={tone} label={label || 'Completed'} />;
+    return <LabelPill tone={isCancelled ? 'grey' : 'green'} label={label || 'Completed'} />;
   }
   if (state === 'new') return <Pill tone="amber">New</Pill>;
   return <LabelPill tone="blue" label={label || 'In progress'} />;

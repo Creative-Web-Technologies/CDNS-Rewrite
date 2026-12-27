@@ -1,5 +1,7 @@
 using Cdns.Application.Feature.Dashboard;
+using Cdns.Domain.Entities.CusdecTables;
 using Cdns.Infrastructure.Persistence;
+using Cdns.Infrastructure.Services.Cusdec;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cdns.Infrastructure.Services.Dashboard;
@@ -72,35 +74,30 @@ internal static class CompanyCompletionQuery
     }
 
     /// <summary>
-    /// Master "Total clearances": the CusDecs in the same completion set as Performance
-    /// annually, all time, with their exit inputs from the shared clearance loader.
+    /// Master "Total clearances": the same completed sides as Performance annually, all time,
+    /// timed by the shared clearance query. The average has one decimal.
     /// </summary>
-    public static async Task<IReadOnlyList<MemberClearanceInput>> ClearanceInputsAsync(
-        CdnsDbContext db, IReadOnlyList<int> companyIds, CancellationToken ct)
-    {
-        if (companyIds.Count == 0)
-            return Array.Empty<MemberClearanceInput>();
-
-        var rows = await AllTimeQuery(db, companyIds).ToListAsync(ct);
-        if (rows.Count == 0)
-            return Array.Empty<MemberClearanceInput>();
-
-        var ids = rows.Select(r => r.CusDecId).ToList();
-        var declarations = db.CusDecs.Where(c => ids.Contains(c.CusDecId));
-        return await MemberClearanceQuery.InputsAsync(db, declarations, ct);
-    }
+    public static async Task<MemberClearanceSummary> ClearancesAsync(
+        CdnsDbContext db, CusDecFinishingRules rules, IReadOnlyList<int> companyIds, CancellationToken ct) =>
+        companyIds.Count == 0
+            ? MemberClearances.Summarise(0, 0)
+            : await MemberClearanceQuery.SummariseAsync(
+                db, rules, CompletedFor(db, companyIds), ct, averageDecimals: 1);
 
     /// <summary>
-    /// The completion set with no time limit: one row per CusDec with its earliest counting
-    /// completion on a company side. Exposed so tests can translate the production query to SQL.
+    /// The CusDecs completed on a side that belongs to one of the companies and is not
+    /// disclaimed. Each is one row, so it counts once even if both sides are completed.
     /// </summary>
-    internal static IQueryable<CompletionRow> AllTimeQuery(CdnsDbContext db, IReadOnlyList<int> companyIds)
-    {
-        // Both bounds are UTC, covering all time, so no completion is cut off.
-        var fromUtc = DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc);
-        var toUtc = DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc);
-        return EarliestCompletions(db, companyIds, fromUtc, toUtc);
-    }
+    internal static IQueryable<CusDec> CompletedFor(CdnsDbContext db, IReadOnlyList<int> companyIds) =>
+        db.CusDecs.Where(c =>
+            (c.DeclarantCompanyId != null
+                && companyIds.Contains(c.DeclarantCompanyId.Value)
+                && c.DeclarantDisclaimedById == null
+                && c.DeclarantCompletedDateTime != null)
+            || (c.ConsigneeCompanyId != null
+                && companyIds.Contains(c.ConsigneeCompanyId.Value)
+                && c.ConsigneeDisclaimedById == null
+                && c.ConsigneeCompletedDateTime != null));
 
     /// <summary>
     /// Shared by the year and weekly queries. The side filters have only an upper bound

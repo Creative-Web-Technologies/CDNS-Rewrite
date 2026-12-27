@@ -372,37 +372,26 @@ public class MasterDeclarationStatusTests
         Assert.Equal(new MasterDeclarationStatusCounts(0, 0, 0, 0), counts);
     }
 
-    // ── Scenario 12: Unmapped status (not 'Cancelled') → not Cancelled ────────
-    // An office-specific mapping overrides the default 'Cancelled' label to
-    // something else → HasCancelledStatus returns false → InProgress.
+    // ── Scenario 12: a mapped label "Cancelled" is not a cancellation ─────────
+    // Only cus_dec_completion_rules decides, from ASYCUDA's own word.
 
     [Fact]
-    public async Task DeclSub_OfficeMappingOverridesDefaultCancelled_NotCancelled()
+    public async Task Master_MappedLabelCancelled_IsNotCancelled()
     {
-        var db = TestHelpers.CreateDb(nameof(DeclSub_OfficeMappingOverridesDefaultCancelled_NotCancelled));
+        var db = TestHelpers.CreateDb(nameof(Master_MappedLabelCancelled_IsNotCancelled));
         EnsureMaster(db);
         MapCompany(db, DeclCompany, Master);
         AddSubRow(db, DeclCompany, SubscriptionType.Declarant);
-        var c = AddCusDec(db, 1, declarantCompanyId: DeclCompany, declarantClaimedBy: 42L);
-        c.OfficeCode = "OFF1";
+        AddCusDec(db, 1, declarantCompanyId: DeclCompany, declarantClaimedBy: 42L);
         AddRawStatus(db, 1, "PROC_X");
-        // Default mapping: PROC_X → Cancelled
         db.CusDecStatusMappings.Add(new CusDecStatusMapping
         {
             CusDecStatusMappingId = 2001,
             AsycudaStatus = "PROC_X", CdnsStatus = "Cancelled",
             OfficeCode = null, IsShow = true,
         });
-        // Office-specific mapping for OFF1: PROC_X → Active (overrides default)
-        db.CusDecStatusMappings.Add(new CusDecStatusMapping
-        {
-            CusDecStatusMappingId = 2002,
-            AsycudaStatus = "PROC_X", CdnsStatus = "Active",
-            OfficeCode = "OFF1", IsShow = true,
-        });
         await db.SaveChangesAsync();
         var counts = await GetStatusAsync(db, [MakeSub(DeclCompany, SubscriptionType.Declarant)]);
-        // Office mapping wins → not cancelled → InProgress (claimed, not completed)
         Assert.Equal(new MasterDeclarationStatusCounts(Cancelled: 0, InProgress: 1, NotYetClaimed: 0, Completed: 0), counts);
     }
 
@@ -557,7 +546,7 @@ public class MasterDeclarationStatusTests
         var declCompanyIds = new List<int> { DeclCompany };
         var consCompanyIds = new List<int> { ConsCompany };
 
-        var query = MasterDeclarationStatusQuery.Build(db, declCompanyIds, consCompanyIds);
+        var query = MasterDeclarationStatusQuery.Build(db, TestHelpers.FinishingRules(), declCompanyIds, consCompanyIds);
 
         var sql = query.ToQueryString();
 

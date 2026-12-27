@@ -224,7 +224,10 @@ public class CusDecCurrentStatusTests
 [Collection(ClaimPostgresCollection.Name)]
 public class CusDecCurrentStatusPostgresTests
 {
-    /// <summary>Keeps the row limit of every read of a status table that sorts by date.</summary>
+    /// <summary>
+    /// Keeps the row limit of every current-status read. The exited and cancelled query also
+    /// sorts status rows, but it starts from cus_decs and returns one row per CusDec.
+    /// </summary>
     private sealed class StatusReads : DbCommandInterceptor
     {
         public List<string> Limits { get; } = [];
@@ -234,7 +237,8 @@ public class CusDecCurrentStatusPostgresTests
             CancellationToken cancellationToken = default)
         {
             var sql = command.CommandText;
-            if (Regex.IsMatch(sql, "FROM cus_dec_(inspect_)?statuses") && sql.Contains("ORDER BY"))
+            if (Regex.IsMatch(sql, "FROM cus_dec_(inspect_)?statuses") && sql.Contains("ORDER BY")
+                && !sql.Contains("FROM cus_decs"))
             {
                 var limit = Regex.Match(sql, @"LIMIT @(\w+)");
                 Limits.Add(limit.Success ? $"{command.Parameters[limit.Groups[1].Value].Value}" : "all");

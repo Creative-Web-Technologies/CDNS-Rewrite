@@ -49,9 +49,10 @@ public sealed record CusDecSubscriptionStripDto(
 /// <summary>
 /// A single declaration row, same shape for Member and Master. "Who" fields carry
 /// the acting member's display name (null when the action has not happened yet).
-/// <see cref="IsExited"/> is only meaningful for In-progress rows; it signals that
-/// at least one of the declaration's visible status rows is a known exit status,
-/// so the user may want to mark it Completed. It is false for all other tabs.
+/// <see cref="IsExited"/> is only meaningful for In-progress rows; it signals that the
+/// declaration's newest finishing row is an exit, so the user may want to mark it
+/// Completed. It is false for all other tabs. <see cref="IsCancelled"/> is true on every
+/// tab when that row is a cancellation; the page uses it for the pill colour.
 /// </summary>
 public sealed record CusDecListItemDto(
     long CusDecId,
@@ -72,6 +73,7 @@ public sealed record CusDecListItemDto(
     DateTimeOffset? CompletedAt,
     string? CompletedByName,
     bool IsExited,
+    bool IsCancelled,
     bool CanComplete,   // in progress, claimed by the caller, and a completion-rule match exists
     bool CanReopen);    // completed, and the caller is the claimant
 
@@ -151,6 +153,7 @@ public sealed record CusDecDetailDto(
     string? CurrentDescription,
     DateTimeOffset? LastUpdate,
     bool IsExited,
+    bool IsCancelled,
     IReadOnlyList<CusDecItemDto> Items,
     bool ItemsTruncated,
     IReadOnlyList<CusDecTaxGroupDto> Taxes,
@@ -171,6 +174,7 @@ public sealed record CusDecTimelineDto(
     string? CurrentDescription,
     DateTimeOffset? LastUpdate,
     bool IsExited,
+    bool IsCancelled,
     string State,   // "inprogress" | "completed"
     bool CanComplete);
 

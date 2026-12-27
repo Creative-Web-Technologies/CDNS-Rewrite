@@ -311,15 +311,16 @@ public class CompanyClearanceCardTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void AllTimeQuery_translates_to_postgres_sql_without_connecting()
+    public void Clearance_query_translates_to_postgres_sql_and_returns_one_row()
     {
         using var db = TestHelpers.CreateNpgsqlContext("Host=placeholder;Database=placeholder");
 
-        var sql = CompanyCompletionQuery.AllTimeQuery(db, [CompanyA, CompanyB]).ToQueryString();
+        var sql = MemberClearanceQuery.TotalsQuery(
+            db, TestHelpers.FinishingRules(), CompanyCompletionQuery.CompletedFor(db, [CompanyA, CompanyB])).ToQueryString();
 
         output.WriteLine(sql);
-        Assert.Contains("UNION ALL", sql, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("MIN(", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("cus_dec_inspect_statuses", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("SUM(", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("declarant_company_id", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("consignee_company_id", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("declarant_disclaimed_by_id", sql, StringComparison.OrdinalIgnoreCase);

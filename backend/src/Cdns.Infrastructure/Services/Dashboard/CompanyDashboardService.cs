@@ -4,6 +4,7 @@ using Cdns.Application.Interfaces;
 using Cdns.Domain.Entities.Company;
 using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Persistence;
+using Cdns.Infrastructure.Services.Cusdec;
 using Cdns.Infrastructure.Services.Subscriptions;
 using Microsoft.EntityFrameworkCore;
 
@@ -88,13 +89,14 @@ public sealed class CompanyDashboardService : ICompanyDashboardService
             .Distinct()
             .ToList();
 
+        // The one exited and cancelled rule, for the counts, the status card and clearance time.
+        var rules = await CusDecFinishingRules.LoadAsync(_db, ct);
         var declarationStatus = declCompanyIds.Count == 0 && consCompanyIds.Count == 0
             ? new MasterDeclarationStatusCounts(0, 0, 0, 0)
-            : await MasterDeclarationStatusQuery.Build(_db, declCompanyIds, consCompanyIds)
+            : await MasterDeclarationStatusQuery.Build(_db, rules, declCompanyIds, consCompanyIds)
                 .FirstOrDefaultAsync(ct)
                 ?? new MasterDeclarationStatusCounts(0, 0, 0, 0);
 
-        var visible = await DashboardSupport.LoadVisibleCusDecsAsync(_db, scopes, ct);
         var nowColombo = SriLankaTime.ToColombo(now.UtcDateTime);
         var weekly = await CompanyCompletionQuery.WeeklyAsync(
             _db, companyIds, DateOnly.FromDateTime(nowColombo), ct);
@@ -102,13 +104,12 @@ public sealed class CompanyDashboardService : ICompanyDashboardService
         return new CompanyDashboardSummary(
             Subscriptions: DashboardCalculator.SubscriptionCounts(
                 requestStatuses, tileActive.Count, tileExpired.Count),
-            CusDecs: DashboardCalculator.CountCusDecs(visible),
+            CusDecs: await DashboardSupport.CountVisibleCusDecsAsync(_db, rules, scopes, ct),
             DeclarationStatus: declarationStatus,
             MonthlyCompleted: await CompanyCompletionQuery.MonthlyAsync(_db, companyIds, nowColombo.Year, ct),
             Weekly: weekly,
             WeeklyAverage: DashboardCalculator.WeeklyAverage(weekly),
-            Clearances: MemberClearances.Build(
-                await CompanyCompletionQuery.ClearanceInputsAsync(_db, companyIds, ct), averageDecimals: 1),
+            Clearances: await CompanyCompletionQuery.ClearancesAsync(_db, rules, companyIds, ct),
             RecentNotifications: await DashboardSupport.LoadRecentNotificationsAsync(_db, masterId, ct),
             PaymentSummary: await LoadPaymentSummaryAsync(companyKeys, ct));
     }

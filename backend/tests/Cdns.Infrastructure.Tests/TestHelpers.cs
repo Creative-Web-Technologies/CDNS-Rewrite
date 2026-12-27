@@ -31,13 +31,20 @@ internal static class TestHelpers
     public static void SeedCompletionRules(CdnsDbContext db)
     {
         if (db.CusDecCompletionRules.Any()) return;
-        db.CusDecCompletionRules.AddRange(
-            new Cdns.Domain.Entities.CusdecTables.CusDecCompletionRule { StatusValue = "700", OfficeCode = "", CountsAsExit = true },
-            new Cdns.Domain.Entities.CusdecTables.CusDecCompletionRule { StatusValue = "Totally exited", OfficeCode = "", CountsAsExit = true },
-            new Cdns.Domain.Entities.CusdecTables.CusDecCompletionRule { StatusValue = "900", OfficeCode = "", CountsAsExit = false },
-            new Cdns.Domain.Entities.CusdecTables.CusDecCompletionRule { StatusValue = "Cancelled", OfficeCode = "", CountsAsExit = false });
+        db.CusDecCompletionRules.AddRange(CompletionRules());
         db.SaveChanges();
     }
+
+    /// <summary>The same four rules, for tests that only build SQL.</summary>
+    public static CusDecFinishingRules FinishingRules() => new(CompletionRules());
+
+    private static Cdns.Domain.Entities.CusdecTables.CusDecCompletionRule[] CompletionRules() =>
+    [
+        new() { StatusValue = "700", OfficeCode = "", CountsAsExit = true },
+        new() { StatusValue = "Totally exited", OfficeCode = "", CountsAsExit = true },
+        new() { StatusValue = "900", OfficeCode = "", CountsAsExit = false },
+        new() { StatusValue = "Cancelled", OfficeCode = "", CountsAsExit = false },
+    ];
 
     /// <summary>A real SubscriptionAccessService over the given context.</summary>
     public static SubscriptionAccessService AccessService(

@@ -24,8 +24,8 @@ namespace Cdns.Infrastructure.Services.Cusdec;
 ///   Disclaimed = disclaimed
 ///
 /// Tab filtering, counts, sorting and paging all happen in SQL via EF. Status
-/// labels (and the IsExited hint) are computed in memory from the page rows'
-/// status rows only — never from the whole table.
+/// labels are computed in memory from the page rows' status rows only — never from
+/// the whole table. Exited and cancelled come from <see cref="CusDecOutcomes"/>.
 /// </summary>
 public sealed class CusDecService : ICusDecService
 {
@@ -210,16 +210,12 @@ public sealed class CusDecService : ICusDecService
                 new CusDecListResponse([], total, page, pageSize, blocked2));
         }
 
-        // ── 4. Current status and completion rules, for the page rows only ─────
-        // Completion rule (lookup-driven): IsExited, CanComplete and CanReopen.
-        var rules = await CusDecCompletionRuleLoader.LoadRulesAsync(_db, ct);
-        var ruleMatches = await CusDecCompletionRuleLoader.EvaluateAsync(
-            _db, rules, pageRows.Select(r => (r.CusDecId, r.Office)), ct);
-
+        // ── 4. Current status and outcome, for the page rows only ──────────────
+        var outcomes = await CusDecOutcomes.LoadAsync(_db, pageRows.Select(r => r.CusDecId), ct);
         var statuses = await LoadCurrentStatusesAsync(pageRows, ct);
 
         // ── 5. Build DTOs ──────────────────────────────────────────────────────
-        var dtos = await BuildDtosAsync(pageRows, tab, statuses, ruleMatches, ct);
+        var dtos = await BuildDtosAsync(pageRows, tab, statuses, outcomes, ct);
 
         var blocked = IsAcknowledgementOnly(sub.SubscriptionActionTypeEnum);
         return CusDecAccess<CusDecListResponse>.Ok(
@@ -362,10 +358,8 @@ public sealed class CusDecService : ICusDecService
         if (completedAt is null) // idempotent
         {
             // Completion guard: a status history row must match the lookup (both tables).
-            var completeRules = await CusDecCompletionRuleLoader.LoadRulesAsync(_db, ct);
-            var completeMatch = (await CusDecCompletionRuleLoader.EvaluateAsync(
-                _db, completeRules, [(cusDecId, cusDec.OfficeCode)], ct))[cusDecId];
-            if (completeMatch is null) return CusDecActionResponse.Of(CusDecActionStatus.NotReadyToComplete);
+            if (await CusDecOutcomes.LoadAsync(_db, cusDecId, ct) == CusDecOutcome.None)
+                return CusDecActionResponse.Of(CusDecActionStatus.NotReadyToComplete);
 
             var now = _clock.Now().UtcDateTime;
             var me = _currentUser.MemberId;
@@ -444,10 +438,8 @@ public sealed class CusDecService : ICusDecService
 
         var current = (await LoadCurrentStatusesAsync([pageRow], ct))[cusDecId];
 
-        var detailRules = await CusDecCompletionRuleLoader.LoadRulesAsync(_db, ct);
-        var detailMatch = (await CusDecCompletionRuleLoader.EvaluateAsync(
-            _db, detailRules, [(cusDecId, cusDec.OfficeCode)], ct))[cusDecId];
-        var isExited = tab == "tracking" && claimedById is not null && detailMatch is { CountsAsExit: true };
+        var outcome = await CusDecOutcomes.LoadAsync(_db, cusDecId, ct);
+        var isExited = tab == "tracking" && claimedById is not null && outcome == CusDecOutcome.Exited;
 
         // Items — cap at 1 000, flag if more exist
         var rawItems = await _db.CusDecItems
@@ -528,6 +520,7 @@ public sealed class CusDecService : ICusDecService
             current.Description,
             ToDto(current.At),
             isExited,
+            outcome == CusDecOutcome.Cancelled,
             items,
             itemsTruncated,
             taxes,
@@ -584,15 +577,13 @@ public sealed class CusDecService : ICusDecService
                     r.IsInspection ? "inspection" : "document"));
         }
 
-        // Completion rule: exited (newest match counts as exit) and canComplete (any
-        // match, claimant only). Both only while the declaration is in progress.
-        var timelineRules = await CusDecCompletionRuleLoader.LoadRulesAsync(_db, ct);
-        var timelineMatch = (await CusDecCompletionRuleLoader.EvaluateAsync(
-            _db, timelineRules, [(cusDecId, office)], ct))[cusDecId];
-        var isExited = state == "inprogress" && timelineMatch is { CountsAsExit: true };
+        // Exited, and canComplete (any finishing row, claimant only). Both only while the
+        // declaration is in progress.
+        var outcome = await CusDecOutcomes.LoadAsync(_db, cusDecId, ct);
+        var isExited = state == "inprogress" && outcome == CusDecOutcome.Exited;
         var canComplete = state == "inprogress"
             && claimedById == _currentUser.MemberId
-            && timelineMatch is not null;
+            && outcome != CusDecOutcome.None;
 
         return CusDecAccess<CusDecTimelineDto>.Ok(new CusDecTimelineDto(
             visible,
@@ -601,6 +592,7 @@ public sealed class CusDecService : ICusDecService
             current.Description,
             ToDto(current.At),
             isExited,
+            outcome == CusDecOutcome.Cancelled,
             state,
             canComplete));
     }
@@ -785,17 +777,15 @@ public sealed class CusDecService : ICusDecService
 
         // Determine tab from column state (the row may have changed since the last list load)
         var tab = DeriveTab(row);
-        var singleRules = await CusDecCompletionRuleLoader.LoadRulesAsync(_db, ct);
-        var singleMatches = await CusDecCompletionRuleLoader.EvaluateAsync(
-            _db, singleRules, [(row.CusDecId, row.Office)], ct);
-        var dtos = await BuildDtosAsync([row], tab, statuses, singleMatches, ct);
+        var outcomes = await CusDecOutcomes.LoadAsync(_db, [row.CusDecId], ct);
+        var dtos = await BuildDtosAsync([row], tab, statuses, outcomes, ct);
         return dtos[0];
     }
 
     private async Task<List<CusDecListItemDto>> BuildDtosAsync(
         List<PageRow> rows, string tab,
         Dictionary<long, CusDecCurrentStatus> statuses,
-        Dictionary<long, CompletionRuleMatch?> ruleMatches,
+        Dictionary<long, CusDecOutcome> outcomes,
         CancellationToken ct)
     {
         var memberIds = rows
@@ -819,6 +809,7 @@ public sealed class CusDecService : ICusDecService
         return rows.Select(row =>
         {
             var current = statuses[row.CusDecId];
+            var outcome = outcomes.GetValueOrDefault(row.CusDecId);
 
             var rowTab   = tab == "auto" ? DeriveTab(row) : tab;
             string? rowState = rowTab == "tracking"
@@ -843,13 +834,13 @@ public sealed class CusDecService : ICusDecService
                 row.DisclaimedById is { } did ? names.GetValueOrDefault(did) : null,
                 ToDto(row.CompletedAt),
                 row.CompletedById is { } pid ? names.GetValueOrDefault(pid) : null,
-                // IsExited: newest completion-rule match counts as exit (in progress only).
-                rowTab == "tracking" && rowState == "inprogress"
-                    && ruleMatches.GetValueOrDefault(row.CusDecId) is { CountsAsExit: true },
-                // CanComplete: any rule match, and only the claimant may complete.
+                // IsExited: in progress only.
+                rowTab == "tracking" && rowState == "inprogress" && outcome == CusDecOutcome.Exited,
+                outcome == CusDecOutcome.Cancelled,
+                // CanComplete: any finishing row, and only the claimant may complete.
                 rowTab == "tracking" && rowState == "inprogress"
                     && row.ClaimedById == _currentUser.MemberId
-                    && ruleMatches.GetValueOrDefault(row.CusDecId) is not null,
+                    && outcome != CusDecOutcome.None,
                 // CanReopen: only the claimant may reopen.
                 rowTab == "completed" && row.ClaimedById == _currentUser.MemberId);
         }).ToList();

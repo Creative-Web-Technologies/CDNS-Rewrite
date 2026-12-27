@@ -1,19 +1,15 @@
 using Cdns.Application.Feature.Dashboard;
 using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Persistence;
-using Cdns.Application.Feature.Cusdec;
-using Cdns.Infrastructure.Services;
 using Cdns.Infrastructure.Services.Cusdec;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cdns.Infrastructure.Services.Dashboard;
 
 /// <summary>
-/// Shared data-loading for both dashboard services. Resolves which declarations
-/// are visible under a set of active subscriptions (TIN first-9 match, keyed to
-/// the subscription side) and translates each declaration's ASYCUDA status
-/// history into CDNS terms before handing plain views to
-/// <see cref="DashboardCalculator"/>.
+/// Shared data-loading for both dashboard services: the counts of the declarations
+/// visible under a set of active subscriptions (TIN first-9 match, keyed to the
+/// subscription side), and the member's notifications.
 /// </summary>
 internal static class DashboardSupport
 {
@@ -28,13 +24,13 @@ internal static class DashboardSupport
     internal readonly record struct Scope(string TinKey, SubscriptionType Side);
 
     /// <summary>
-    /// Loads declarations visible under <paramref name="scopes"/>, with their
-    /// status history already resolved to CDNS status names. A declaration is
-    /// visible when its declarant TIN (for declarant subscriptions) or consignee
-    /// TIN (for consignee subscriptions) matches a scope on the first 9 chars.
+    /// Counts the declarations visible under <paramref name="scopes"/> by outcome, in the
+    /// database. A declaration is visible when its declarant TIN (for declarant
+    /// subscriptions) or consignee TIN (for consignee subscriptions) matches a scope on the
+    /// first 9 chars.
     /// </summary>
-    internal static async Task<List<CusDecView>> LoadVisibleCusDecsAsync(
-        CdnsDbContext db, IReadOnlyCollection<Scope> scopes, CancellationToken ct)
+    internal static async Task<CusDecCounts> CountVisibleCusDecsAsync(
+        CdnsDbContext db, CusDecFinishingRules rules, IReadOnlyCollection<Scope> scopes, CancellationToken ct)
     {
         var declKeys = scopes.Where(s => s.Side == SubscriptionType.Declarant)
             .Select(s => s.TinKey).Distinct().ToList();
@@ -42,46 +38,28 @@ internal static class DashboardSupport
             .Select(s => s.TinKey).Distinct().ToList();
 
         if (declKeys.Count == 0 && consKeys.Count == 0)
-            return [];
+            return new CusDecCounts(0, 0, 0, 0);
 
+        var counts = await CountsQuery(db, rules, declKeys, consKeys).ToListAsync(ct);
+        int Of(bool? countsAsExit) => counts.SingleOrDefault(c => c.CountsAsExit == countsAsExit)?.Count ?? 0;
+        return new CusDecCounts(
+            Total: counts.Sum(c => c.Count), Processing: Of(null), Exited: Of(true), Cancelled: Of(false));
+    }
+
+    internal sealed record OutcomeCount(bool? CountsAsExit, int Count);
+
+    /// <summary>At most three rows: exited, cancelled and neither.</summary>
+    internal static IQueryable<OutcomeCount> CountsQuery(
+        CdnsDbContext db, CusDecFinishingRules rules, IReadOnlyList<string> declKeys, IReadOnlyList<string> consKeys)
+    {
         // Substring(0,9) maps to SQL substring(... from 1 for 9); null-safe in SQL.
-        var rows = await db.CusDecs
-            .Where(c =>
-                (c.DeclarantTinNumber != null && declKeys.Contains(c.DeclarantTinNumber.Substring(0, 9))) ||
-                (c.ConsigneeTinNumber != null && consKeys.Contains(c.ConsigneeTinNumber.Substring(0, 9))))
-            .Select(c => new
-            {
-                c.CusDecId,
-                c.OfficeCode,
-                c.RegistrationDate,
-                Statuses = db.CusDecStatuses
-                    .Where(s => s.CusDecId == c.CusDecId)
-                    .Select(s => new { s.Status, s.StatusDateTime, s.CusDecStatusNumber })
-                    .ToList(),
-                InspectStatuses = db.CusDecInspectStatuses
-                    .Where(s => s.CusDecId == c.CusDecId)
-                    .Select(s => new { s.Status, s.StatusDateTime })
-                    .ToList(),
-            })
-            .ToListAsync(ct);
+        var visible = db.CusDecs.Where(c =>
+            (c.DeclarantTinNumber != null && declKeys.Contains(c.DeclarantTinNumber.Substring(0, 9))) ||
+            (c.ConsigneeTinNumber != null && consKeys.Contains(c.ConsigneeTinNumber.Substring(0, 9))));
 
-        var resolver = await AsycudaStatusResolver.LoadAsync(db, ct);
-        var rules = await CusDecCompletionRuleLoader.LoadRulesAsync(db, ct);
-
-        // "Exited" is decided by the completion-rule lookup (newest match, both
-        // status tables, hidden rows included). The status labels above are only
-        // used for the current-status logic, which is unchanged.
-        return rows.Select(c => new CusDecView(
-            c.RegistrationDate,
-            c.Statuses
-                .Select(s => new StatusEvent(
-                    resolver.ToCdns(s.Status, c.OfficeCode), s.StatusDateTime, s.CusDecStatusNumber))
-                .ToList(),
-            rules.Evaluate(
-                c.Statuses.Select(s => (s.Status, s.StatusDateTime))
-                    .Concat(c.InspectStatuses.Select(s => (s.Status, s.StatusDateTime))),
-                c.OfficeCode)))
-            .ToList();
+        return CusDecOutcomes.For(db, rules, visible)
+            .GroupBy(x => x.CountsAsExit)
+            .Select(g => new OutcomeCount(g.Key, g.Count()));
     }
 
     /// <summary>Top-5 most recent, non-deleted notifications for a member.</summary>
