@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
-  User, Mail, Phone, IdCard, Briefcase, AtSign, ShieldCheck,
+  Mail, Phone, IdCard, Briefcase, AtSign, ShieldCheck,
   Camera, Trash2, AlertCircle, RefreshCw, Check, Pencil,
 } from 'lucide-react';
-import { Button, Card, PageTransition, Pill } from '../../../components/ui';
+import { Button, Card, Modal, PageTransition, Pill, PillTabs } from '../../../components/ui';
 import { useToast } from '../../../components/ui/Toast';
 import { usePortalData } from '../../../components/portal/portalChrome';
 import { useAuth } from '../../../contexts/useAuth';
@@ -39,10 +40,65 @@ const CHANGE_PW_ERRORS = {
   AccountLocked: 'Too many incorrect attempts. Try again in 20 minutes.',
 };
 
+const TABS = [
+  { key: 'profile', label: 'Profile' },
+  { key: 'security', label: 'Security' },
+  { key: 'preferences', label: 'Preferences' },
+];
+
+// The open tab lives in the address (?tab=), so Refresh and Back keep it. Leaving the
+// Profile tab with unsaved edits asks first, whether by a click or by Back and Forward.
+function useSettingsTab() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const inLink = searchParams.get('tab');
+  const linkTab = TABS.some((t) => t.key === inLink) ? inLink : 'profile';
+
+  const [dirty, setDirty] = useState(false);
+  const [clickedTab, setClickedTab] = useState(null); // clicked while there are unsaved edits
+
+  // Edits that were saved or cancelled leave nothing to ask about.
+  const onDirtyChange = useCallback((next) => {
+    setDirty(next);
+    if (!next) setClickedTab(null);
+  }, []);
+
+  function open(key) {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('tab', key);
+      return next;
+    });
+  }
+
+  // Back and Forward change the address before the page can ask, so the Profile tab stays
+  // on screen until the question is answered.
+  const linkedAway = linkTab === 'profile' ? null : linkTab;
+  const leavingTo = dirty ? (clickedTab ?? linkedAway) : null;
+
+  return {
+    tab: dirty ? 'profile' : linkTab,
+    changeTab(key) {
+      if (dirty && key !== 'profile') setClickedTab(key);
+      else if (key !== linkTab) open(key);
+    },
+    asking: leavingTo !== null,
+    keepEditing() {
+      setClickedTab(null);
+      if (linkedAway) open('profile');
+    },
+    discard() {
+      onDirtyChange(false);
+      if (leavingTo !== linkTab) open(leavingTo);
+    },
+    onDirtyChange,
+  };
+}
+
 export default function ProfilePage({ portal = 'member' }) {
   const { addToast } = useToast();
   const { photoVersion, bumpPhotoVersion } = usePortalData();
   const base = `/api/${portal}/profile`;
+  const { tab, changeTab, asking, keepEditing, discard, onDirtyChange } = useSettingsTab();
 
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -62,19 +118,15 @@ export default function ProfilePage({ portal = 'member' }) {
 
   useEffect(() => { load(); }, [load]);
 
-  if (loading) {
-    return (
-      <PageTransition>
-        <div className="profile-grid">
-          {[0, 1, 2].map((i) => <div key={i} className="profile-card-skeleton" />)}
-        </div>
-      </PageTransition>
-    );
-  }
+  function renderPanel(key) {
+    if (loading) {
+      return key === 'profile'
+        ? <div className="profile-card-skeleton profile-card-skeleton--tall" />
+        : <div className="profile-pair">{[0, 1].map((i) => <div key={i} className="profile-card-skeleton" />)}</div>;
+    }
 
-  if (error || !profile) {
-    return (
-      <PageTransition>
+    if (error || !profile) {
+      return (
         <Card>
           <div className="profile-state">
             <AlertCircle size={28} aria-hidden="true" />
@@ -82,25 +134,75 @@ export default function ProfilePage({ portal = 'member' }) {
             <Button variant="secondary" size="sm" icon={RefreshCw} onClick={load}>Retry</Button>
           </div>
         </Card>
-      </PageTransition>
+      );
+    }
+
+    const shared = { profile, setProfile, addToast, base };
+    if (key === 'security') {
+      return (
+        <div className="profile-pair">
+          <SecurityCard addToast={addToast} base={base} />
+          <SignInCodeCard {...shared} />
+        </div>
+      );
+    }
+    if (key === 'preferences') {
+      return (
+        <div className="profile-pair">
+          <AutoCompleteCard {...shared} />
+          <NotificationEmailCard {...shared} />
+        </div>
+      );
+    }
+    // Closed with its tab, so that discarded edits are gone when the tab is opened again.
+    return tab === 'profile' && (
+      <ProfileCard {...shared} photoVersion={photoVersion} onChanged={load} bumpPhotoVersion={bumpPhotoVersion} onDirtyChange={onDirtyChange} />
     );
   }
 
   return (
     <PageTransition>
-      <div className="profile-grid">
-        <ProfileCard profile={profile} setProfile={setProfile} photoVersion={photoVersion} onChanged={load} bumpPhotoVersion={bumpPhotoVersion} addToast={addToast} base={base} />
-        <SecurityCard addToast={addToast} base={base} />
-        <SignInCodeCard profile={profile} setProfile={setProfile} addToast={addToast} base={base} />
-        <AutoCompleteCard profile={profile} setProfile={setProfile} addToast={addToast} base={base} />
-        <NotificationEmailCard profile={profile} setProfile={setProfile} addToast={addToast} base={base} />
+      <div className="profile-stack">
+        <PillTabs idPrefix="settings" label="Settings" tabs={TABS} value={tab} onChange={changeTab} />
+
+        {/* Security and Preferences stay mounted while hidden, so changing tab does not
+            lose a sign-in code step or an address that is being typed. */}
+        {TABS.map(({ key }) => (
+          <div
+            key={key}
+            id={`settings-tabpanel-${key}`}
+            role="tabpanel"
+            aria-labelledby={`settings-tab-${key}`}
+            aria-busy={loading}
+            hidden={key !== tab}
+          >
+            {renderPanel(key)}
+          </div>
+        ))}
       </div>
+
+      <Modal
+        open={asking}
+        onClose={keepEditing}
+        title="Discard your changes?"
+        size="sm"
+        footer={(
+          <div className="profile-dialog__actions">
+            <Button variant="secondary" onClick={keepEditing}>Keep editing</Button>
+            <Button variant="danger" onClick={discard}>Discard changes</Button>
+          </div>
+        )}
+      >
+        <p className="profile-dialog__body">
+          You have edits to your profile that are not saved. If you leave this tab now, they will be lost.
+        </p>
+      </Modal>
     </PageTransition>
   );
 }
 
 // ── Profile details + photo ──────────────────────────────────────────────────
-function ProfileCard({ profile, setProfile, photoVersion, onChanged, bumpPhotoVersion, addToast, base }) {
+function ProfileCard({ profile, setProfile, photoVersion, onChanged, bumpPhotoVersion, onDirtyChange, addToast, base }) {
   const fileRef = useRef(null);
   const [busy, setBusy] = useState(false);
   // Remember which cache-buster version failed so a newer one is retried
@@ -180,9 +282,9 @@ function ProfileCard({ profile, setProfile, photoVersion, onChanged, bumpPhotoVe
   // A photo change reloads the page's data, which would throw away unsaved details.
   const photoLocked = busy || editing;
 
-  // While editing, the form holds the editable rows and the list keeps the read-only ones.
+  // The full name is beside the photo. While editing, the form holds the editable rows
+  // and the list keeps the read-only ones.
   const rows = [
-    { Icon: User, label: 'Full name', value: profile.fullName, editable: true },
     { Icon: AtSign, label: 'Username', value: profile.userName },
     { Icon: Mail, label: 'Email', value: profile.email },
     { Icon: Phone, label: 'Mobile', value: profile.mobile, editable: true },
@@ -209,27 +311,32 @@ function ProfileCard({ profile, setProfile, photoVersion, onChanged, bumpPhotoVe
             <span className="profile-photo__initials">{initialsOf(profile)}</span>
           )}
         </div>
-        <div className="profile-photo__actions">
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            className="profile-visually-hidden"
-            onChange={onPick}
-          />
-          <Button variant="secondary" size="sm" icon={Camera} disabled={photoLocked} onClick={() => fileRef.current?.click()}>
-            {profile.hasProfileImage ? 'Change photo' : 'Upload photo'}
-          </Button>
-          {profile.hasProfileImage && (
-            <Button variant="ghost" size="sm" icon={Trash2} disabled={photoLocked} onClick={onRemove}>
-              Remove
+        <div className="profile-photo__main">
+          <p className="profile-photo__name">{profile.fullName || '—'}</p>
+          <div className="profile-photo__actions">
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="profile-visually-hidden"
+              aria-label="Profile photo"
+              tabIndex={-1}
+              onChange={onPick}
+            />
+            <Button variant="secondary" size="sm" icon={Camera} disabled={photoLocked} onClick={() => fileRef.current?.click()}>
+              {profile.hasProfileImage ? 'Change photo' : 'Upload photo'}
             </Button>
-          )}
+            {profile.hasProfileImage && (
+              <Button variant="ghost" size="sm" icon={Trash2} disabled={photoLocked} onClick={onRemove}>
+                Remove
+              </Button>
+            )}
+          </div>
           <p className="profile-photo__hint">JPG, PNG or WebP · up to 2 MB</p>
         </div>
       </div>
 
-      {editing && <DetailsForm profile={profile} base={base} onSaved={onSaved} onCancel={closeForm} />}
+      {editing && <DetailsForm profile={profile} base={base} onSaved={onSaved} onCancel={closeForm} onDirtyChange={onDirtyChange} />}
 
       <dl className="profile-details">
         {rows.map(({ Icon, label, value }) => (
@@ -251,13 +358,18 @@ const DETAIL_INPUTS = {
   designation: { label: 'Designation', autoComplete: 'organization-title' },
 };
 
-function DetailsForm({ profile, base, onSaved, onCancel }) {
+function DetailsForm({ profile, base, onSaved, onCancel, onDirtyChange }) {
   const formRef = useRef(null);
   const [values, setValues] = useState(() =>
     Object.fromEntries(DETAIL_FIELDS.map((f) => [f, profile[f] ?? ''])));
   const [errors, setErrors] = useState({}); // { field: message }
   const [saveError, setSaveError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  // Tells the page whether there is anything to lose; a closed form has nothing.
+  const dirty = DETAIL_FIELDS.some((f) => values[f] !== (profile[f] ?? ''));
+  useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
 
   const focusField = (name) => formRef.current?.elements[name]?.focus();
   useEffect(() => { focusField(DETAIL_FIELDS[0]); }, []);
