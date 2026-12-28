@@ -13,6 +13,7 @@ using Cdns.Infrastructure.Tests.Activity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cdns.Infrastructure.Tests;
 
@@ -165,7 +166,7 @@ internal sealed class AutoCompleteWorld
     public async Task<List<(string Category, string Action, string? Detail)>> ActivityAsync(long masterId, long memberId)
     {
         await using var db = Open();
-        var page = await new MasterMemberService(db, new FakeMasterUser(masterId), Clock).GetActivityAsync(memberId, 1, 100);
+        var page = await new MasterMemberService(db, new FakeMasterUser(masterId), Clock, NullLogger<MasterMemberService>.Instance).GetActivityAsync(memberId, 1, 100);
         Assert.Equal(page!.TotalCount, page.Items.Count);
         return page.Items.Select(i => (i.Category, i.Action, i.Detail)).ToList();
     }

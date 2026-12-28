@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Linq.Expressions;
+using System.Text.Json;
 using Cdns.Application.Feature.Members;
 using Cdns.Application.Feature.Subscriptions;
 using Cdns.Application.Interfaces;
@@ -11,18 +13,21 @@ using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Services.Cusdec;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Cdns.Infrastructure.Services.Members;
 
 /// <summary>
 /// Master view of the members connected to the Master's companies. Every query is scoped by
 /// company id (never TIN). Activity and logins are shown only for members with a subscription
-/// under those companies. Plain EF Core LINQ; paging happens in the database.
+/// under those companies. Plain EF Core LINQ; paging happens in the database. The only write is
+/// <see cref="ReleaseClaimsAsync"/>.
 /// </summary>
 public sealed class MasterMemberService(
     CdnsDbContext db,
     ICurrentUser currentUser,
-    IBusinessClock clock) : IMasterMemberService
+    IBusinessClock clock,
+    ILogger<MasterMemberService> logger) : IMasterMemberService
 {
     private const int DefaultLoginPageSize = 10;
     private const int MaxPageSize = 100;
@@ -31,11 +36,14 @@ public sealed class MasterMemberService(
 
     private const string LoginFailed = nameof(MemberActivityEvent.LoginFailed);
     private const string AccountLocked = nameof(MemberActivityEvent.AccountLocked);
+    private const string CusDecReleased = nameof(MemberActivityEvent.CusDecReleased);
+    private const string ReleaseOperation = "MasterMemberService.ReleaseClaimsAsync";
     // An automatic completion belongs to one company, so it is not an account event: listing it here
     // would show it to the Masters of the member's other companies. GetActivityAsync shows it on the
-    // CusDec's own row instead, which is limited to the Master's companies.
+    // CusDec's own row instead, which is limited to the Master's companies. A release belongs to one
+    // company too, and has its own source (ReleasedSource).
     private static readonly string[] AccountEvents = Enum.GetNames<MemberActivityEvent>()
-        .Where(e => e != nameof(MemberActivityEvent.CusDecAutoCompleted)).ToArray();
+        .Where(e => e is not (nameof(MemberActivityEvent.CusDecAutoCompleted) or CusDecReleased)).ToArray();
 
     // ── Members list and detail ───────────────────────────────────────────────
 
@@ -233,6 +241,16 @@ public sealed class MasterMemberService(
                 : "System",
             r.Comment)));
 
+        // Rank 11: unfinished CusDecs that a Master of these companies released.
+        var releasedPage = await NewestAsync(ReleasedSource(db, memberId, companyIds), take, ct);
+        total += releasedPage.Total;
+        rows.AddRange(releasedPage.Items.Select(r =>
+        {
+            var details = JsonSerializer.Deserialize<ReleaseDetails>(r.Json, JsonSerializerOptions.Web)!;
+            return new ActivityRow(
+                r.At, RankReleased, r.Id, "CusDec", "Released", details.ReleasedById, "Master", ReleaseDetail(details));
+        }));
+
         var pageRows = rows
             .OrderByDescending(r => r.At)
             .ThenBy(r => r.Rank)
@@ -281,6 +299,157 @@ public sealed class MasterMemberService(
             .Where(r => history.Contains((r.At, CusDecAutoCompleteService.HistoryDetails(
                 r.Id, r.Rank == RankDeclarantCompleted ? CusDecSide.Declarant : CusDecSide.Consignee))))
             .Select(r => (r.Rank, r.Id)).ToHashSet();
+    }
+
+    // ── Unfinished CusDecs: list and release ──────────────────────────────────
+
+    public async Task<MemberClaimListDto?> GetClaimsAsync(long memberId, CancellationToken ct = default)
+    {
+        var companyIds = await MasterCompanyIdsAsync(ct);
+        if (!await ActivityVisibleAsync(memberId, companyIds, ct)) return null;
+
+        var declarant = CusDecCompletion.OpenFor(
+            CusDecsOf(CusDecSide.Declarant, companyIds), CusDecSide.Declarant, memberId);
+        var consignee = CusDecCompletion.OpenFor(
+            CusDecsOf(CusDecSide.Consignee, companyIds), CusDecSide.Consignee, memberId);
+
+        var total = await declarant.CountAsync(ct) + await consignee.CountAsync(ct);
+
+        // The oldest rows of each side are enough to pick the oldest of both.
+        var rows = await declarant
+            .OrderBy(c => c.DeclarantClaimedDateTime).ThenBy(c => c.CusDecId).Take(MemberClaims.MaxRows)
+            .Select(c => new ClaimRow(c.CusDecId, c.CusDecNumber, MemberClaims.Declarant,
+                c.DeclarantCompanyId!.Value, c.DeclarantClaimedDateTime))
+            .ToListAsync(ct);
+        rows.AddRange(await consignee
+            .OrderBy(c => c.ConsigneeClaimedDateTime).ThenBy(c => c.CusDecId).Take(MemberClaims.MaxRows)
+            .Select(c => new ClaimRow(c.CusDecId, c.CusDecNumber, MemberClaims.Consignee,
+                c.ConsigneeCompanyId!.Value, c.ConsigneeClaimedDateTime))
+            .ToListAsync(ct));
+        rows = rows.OrderBy(r => r.ClaimedAt ?? DateTime.MaxValue).ThenBy(r => r.CusDecId)
+            .Take(MemberClaims.MaxRows).ToList();
+
+        var outcomes = await CusDecOutcomes.LoadAsync(db, rows.Select(r => r.CusDecId), ct);
+        var companies = await CompanyNamesAsync(rows.Select(r => r.CompanyId), ct);
+
+        return new MemberClaimListDto(rows.Select(r => new MemberClaimDto(
+            r.CusDecId, r.Number, r.Side, companies.GetValueOrDefault(r.CompanyId) ?? "—",
+            r.ClaimedAt is { } at ? ToUtc(at) : null,
+            outcomes.GetValueOrDefault(r.CusDecId) switch
+            {
+                CusDecOutcome.Exited => "Exited",
+                CusDecOutcome.Cancelled => "Cancelled",
+                _ => null,
+            })).ToList(), total);
+    }
+
+    public async Task<ReleaseClaimsResult?> ReleaseClaimsAsync(
+        long memberId, IReadOnlyList<ReleaseClaimItem> items, CancellationToken ct = default)
+    {
+        var companyIds = await MasterCompanyIdsAsync(ct);
+        if (!await ActivityVisibleAsync(memberId, companyIds, ct)) return null;
+
+        var released = new List<ReleaseDetails>();
+        try
+        {
+            foreach (var item in items)
+                if (await ReleaseOneAsync(memberId, item, companyIds, ct) is { } done)
+                    released.Add(done);
+        }
+        finally
+        {
+            // Also when it stops early: these are released, so the member is told.
+            await NotifyReleasedAsync(memberId, released);
+        }
+
+        return new ReleaseClaimsResult(released.Count, items.Count - released.Count);
+    }
+
+    /// <summary>
+    /// One conditional UPDATE and its history row, in one transaction per CusDec, so no request
+    /// holds more than one CusDec at a time. Null when the UPDATE matched nothing.
+    /// </summary>
+    private async Task<ReleaseDetails?> ReleaseOneAsync(
+        long memberId, ReleaseClaimItem item, List<int> companyIds, CancellationToken ct)
+    {
+        var side = item.Side == MemberClaims.Declarant ? CusDecSide.Declarant : CusDecSide.Consignee;
+        var claimedAt = item.ClaimedAt?.UtcDateTime;
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var changed = await CusDecCompletion.ReleaseAsync(
+            CusDecsOf(side, companyIds).Where(c => c.CusDecId == item.CusDecId), side, memberId, claimedAt, ct);
+        if (changed == 0) return null;
+
+        // The row is locked by the UPDATE, so this is the company it was released for.
+        var cusDec = await db.CusDecs
+            .Where(c => c.CusDecId == item.CusDecId)
+            .Select(c => new { c.CusDecNumber, c.DeclarantCompanyId, c.ConsigneeCompanyId })
+            .SingleAsync(ct);
+        var companyId = side == CusDecSide.Declarant ? cusDec.DeclarantCompanyId : cusDec.ConsigneeCompanyId;
+
+        var details = new ReleaseDetails(
+            companyId!.Value, item.CusDecId, side.ToString(), cusDec.CusDecNumber, currentUser.MemberId, claimedAt);
+        db.MemberActivityLogs.Add(new MemberActivityLog
+        {
+            MemberId = memberId,
+            Activity = CusDecReleased,
+            ActivityJson = JsonSerializer.Serialize(details, JsonSerializerOptions.Web),
+            StoredProcedureName = ReleaseOperation,
+            LogDateTime = clock.Now(),
+        });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return details;
+    }
+
+    /// <summary>One in-app notification per company. No email. A failure does not undo the release.</summary>
+    private async Task NotifyReleasedAsync(long memberId, List<ReleaseDetails> released)
+    {
+        if (released.Count == 0) return;
+        try
+        {
+            db.ChangeTracker.Clear(); // a history row that could not be saved must not be saved here
+            var companies = await CompanyNamesAsync(released.Select(r => r.CompanyId), CancellationToken.None);
+            foreach (var group in released.GroupBy(r => r.CompanyId))
+            {
+                var company = companies.GetValueOrDefault(group.Key) ?? "Your company";
+                var cusDecs = group.DistinctBy(r => r.CusDecId).ToList(); // both sides are one CusDec
+                var one = cusDecs.Count == 1;
+                db.MemberNotifications.Add(new MemberNotification
+                {
+                    MemberId = memberId,
+                    Title = one ? "CusDec released" : "CusDecs released",
+                    Message = one
+                        ? $"{company} released {CusDecLabel(cusDecs[0].CusDecId, cusDecs[0].Number)}. It is back in New, so another member can acknowledge it."
+                        : $"{company} released {cusDecs.Count} CusDecs you had acknowledged. They are back in New, so other members can acknowledge them.",
+                    NotificationDateTime = clock.Now(),
+                    CusDecId = one ? cusDecs[0].CusDecId : null,
+                    IsSeen = false,
+                    ShowOnHome = true,
+                    IsDeleted = false,
+                    NotificationType = NotificationType.Info,
+                });
+            }
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            db.ChangeTracker.Clear();
+            logger.LogError(ex, "Releasing CusDecs could not notify member {MemberId}.", memberId);
+        }
+    }
+
+    /// <summary>The CusDecs whose given side belongs to one of these companies.</summary>
+    private IQueryable<CusDec> CusDecsOf(CusDecSide side, List<int> companyIds) =>
+        side == CusDecSide.Declarant
+            ? db.CusDecs.Where(c => c.DeclarantCompanyId != null && companyIds.Contains(c.DeclarantCompanyId.Value))
+            : db.CusDecs.Where(c => c.ConsigneeCompanyId != null && companyIds.Contains(c.ConsigneeCompanyId.Value));
+
+    private async Task<Dictionary<int, string>> CompanyNamesAsync(IEnumerable<int> companyIds, CancellationToken ct)
+    {
+        var ids = companyIds.Distinct().ToList();
+        return await db.Companies.Where(c => ids.Contains(c.CompanyId))
+            .ToDictionaryAsync(c => c.CompanyId, c => c.CompanyName, ct);
     }
 
     // ── Scope and status helpers ──────────────────────────────────────────────
@@ -459,10 +628,18 @@ public sealed class MasterMemberService(
         return result;
     }
 
-    private static string CusDecDetail(string side, CusDecRow r)
+    private static string CusDecLabel(long id, string? number) =>
+        string.IsNullOrWhiteSpace(number) ? $"CusDec #{id}" : $"CusDec {number}";
+
+    private static string CusDecDetail(string side, CusDecRow r) => $"{side} side · {CusDecLabel(r.Id, r.Number)}";
+
+    // The release cleared the claim, so its "Acknowledged" row is gone from the feed. This keeps the date.
+    private static string ReleaseDetail(ReleaseDetails r)
     {
-        var number = string.IsNullOrWhiteSpace(r.Number) ? $"CusDec #{r.Id}" : $"CusDec {r.Number}";
-        return $"{side} side · {number}";
+        var detail = $"{r.Side} side · {CusDecLabel(r.CusDecId, r.Number)}";
+        return r.ClaimedAt is { } at
+            ? $"{detail} · acknowledged {TimeZoneInfo.ConvertTime(ToUtc(at), SriLankaTime.Zone).ToString("d MMM yyyy", CultureInfo.InvariantCulture)}"
+            : detail;
     }
 
     private static string LatestSubscriptionLabel(List<SubRow> subs, DateTimeOffset today)
@@ -630,6 +807,23 @@ public sealed class MasterMemberService(
             h => new DeactivatedRow(
                 h.CreatedDateTime, h.MasterMemberId, h.EmployeeId, h.Comment, h.MemberSubscriptionStatusHistoryId));
 
+    /// <summary>
+    /// Rank 11: releases of this member's CusDecs, for these companies only. The company is the
+    /// first value in the stored details, see <see cref="ReleaseDetails"/>.
+    /// </summary>
+    internal static NewestSource<MemberActivityLog, DateTimeOffset, ReleasedRow> ReleasedSource(
+        CdnsDbContext db, long memberId, List<int> companyIds)
+    {
+        var starts = companyIds.Select(ReleaseDetails.StartFor).ToList();
+        return new(db.MemberActivityLogs
+                .Where(a => a.MemberId == memberId && a.LogDateTime != null && a.Activity == CusDecReleased
+                            && a.ActivityJson != null
+                            && starts.Contains(a.ActivityJson.Substring(0, a.ActivityJson.IndexOf(",") + 1))),
+            a => a.LogDateTime!.Value,
+            a => a.MemberActivityLogId,
+            a => new ReleasedRow(a.LogDateTime!.Value, a.ActivityJson!, a.MemberActivityLogId));
+    }
+
     private static DateTimeOffset ToUtc(DateTime value)
         => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
@@ -649,12 +843,25 @@ public sealed class MasterMemberService(
     private sealed record TimedRow(long MemberId, DateTimeOffset At);
     private sealed record SubscriptionRow(
         long Id, string? Number, string Name, int TypeEnum, DateTimeOffset StartDate, DateTimeOffset? ExpiryDate, int StatusEnum);
+    private sealed record ClaimRow(long CusDecId, string? Number, string Side, int CompanyId, DateTime? ClaimedAt);
+
+    /// <summary>
+    /// ActivityJson of a CusDecReleased row. CompanyId must stay first: the feed finds a company's
+    /// releases by the text up to the first comma.
+    /// </summary>
+    internal sealed record ReleaseDetails(
+        int CompanyId, long CusDecId, string Side, string? Number, long ReleasedById, DateTime? ClaimedAt)
+    {
+        public static string StartFor(int companyId) => $"{{\"companyId\":{companyId},";
+    }
+
     // Internal: the activity source builders (and the tests that translate them) return these.
     internal sealed record AccountRow(DateTimeOffset At, string Activity, long Id);
     internal sealed record CusDecRow(DateTime At, long Id, string? Number);
     internal sealed record RequestedRow(DateTimeOffset At, string? Number, long Id);
     internal sealed record RespondedRow(DateTimeOffset At, long ResponderId, int Status, string? Number, long Id);
     internal sealed record DeactivatedRow(DateTimeOffset At, long? MasterMemberId, long? EmployeeId, string? Comment, long Id);
+    internal sealed record ReleasedRow(DateTimeOffset At, string Json, long Id);
     // Source ranks fix the order of sources that share a timestamp (see GetActivityAsync).
     private const int RankAccount = 1;
     private const int RankDeclarantCompleted = 4;
@@ -662,6 +869,7 @@ public sealed class MasterMemberService(
     private const int RankRequested = 8;
     private const int RankResponded = 9;
     private const int RankDeactivated = 10;
+    private const int RankReleased = 11;
 
     private sealed record ActivityRow(
         DateTimeOffset At, int Rank, long Id, string Category, string Action, long? ActorId, string ActorFallback, string? Detail);

@@ -13,9 +13,10 @@ internal enum CusDecSide
 }
 
 /// <summary>
-/// Completing and reopening one side of a CusDec, shared by the Complete and Reopen buttons and
-/// by automatic completion. Every write is one conditional UPDATE. PostgreSQL checks the
-/// conditions again under the row lock, so when two writers race for a side only one matches.
+/// Completing, reopening and releasing one side of a CusDec, shared by the Complete and Reopen
+/// buttons, by automatic completion and by a Master releasing a member's claims. Every write is one
+/// conditional UPDATE. PostgreSQL checks the conditions again under the row lock, so when two
+/// writers race for a side only one matches.
 /// </summary>
 internal static class CusDecCompletion
 {
@@ -73,6 +74,27 @@ internal static class CusDecCompletion
                     .SetProperty(c => c.ConsigneeCompletedById, (long?)null)
                     .SetProperty(c => c.ConsigneeCompletedDateTime, (DateTime?)null)
                     .SetProperty(c => c.ConsigneeAutoCompleteBlocked, true), ct);
+
+    /// <summary>
+    /// Puts an open side back to New. It matches only the claim made at <paramref name="claimedAt"/>,
+    /// so an old page cannot release a newer claim. The same UPDATE clears the automatic completion
+    /// block, which belonged to the released claim. The caller limits the CusDecs to its companies.
+    /// </summary>
+    public static Task<int> ReleaseAsync(
+        IQueryable<CusDec> cusDecs, CusDecSide side, long memberId, DateTime? claimedAt, CancellationToken ct) =>
+        side == CusDecSide.Declarant
+            ? OpenFor(cusDecs, side, memberId)
+                .Where(c => c.DeclarantClaimedDateTime == claimedAt)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(c => c.DeclarantClaimedById, (long?)null)
+                    .SetProperty(c => c.DeclarantClaimedDateTime, (DateTime?)null)
+                    .SetProperty(c => c.DeclarantAutoCompleteBlocked, false), ct)
+            : OpenFor(cusDecs, side, memberId)
+                .Where(c => c.ConsigneeClaimedDateTime == claimedAt)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(c => c.ConsigneeClaimedById, (long?)null)
+                    .SetProperty(c => c.ConsigneeClaimedDateTime, (DateTime?)null)
+                    .SetProperty(c => c.ConsigneeAutoCompleteBlocked, false), ct);
 
     /// <summary>Keeps automatic completion away from these sides. The Complete button still works.</summary>
     public static Task<int> BlockAsync(IQueryable<CusDec> cusDecs, CusDecSide side, CancellationToken ct) =>

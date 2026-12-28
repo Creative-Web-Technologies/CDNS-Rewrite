@@ -8,6 +8,7 @@ import { apiGet } from '../../../lib/api';
 import { colomboDateTime } from '../../../lib/colomboTime';
 import { useNumericIdParam } from '../../../lib/useNumericIdParam';
 import { statusTone, flaggedRules, describeRule, FLAG_RULES, HIDDEN_REASON } from './memberFormat';
+import UnfinishedCusDecsTab from './UnfinishedCusDecsTab';
 import './members.css';
 
 
@@ -362,6 +363,7 @@ export default function MasterMemberDetailPage() {
                 { key: 'subscriptions', label: 'Subscriptions', count: member.subscriptionCount },
                 { key: 'logins', label: 'Logins', count: member.activityVisible ? member.loginCount : null },
                 { key: 'activity', label: 'Activity' },
+                { key: 'unfinished', label: 'Unfinished CusDecs' },
               ]}
             />
 
@@ -372,6 +374,13 @@ export default function MasterMemberDetailPage() {
                     {tab === 'subscriptions' && <SubscriptionsTab memberId={member.memberId} />}
                     {tab === 'logins' && <LoginsTab memberId={member.memberId} activityVisible={member.activityVisible} />}
                     {tab === 'activity' && <ActivityTab memberId={member.memberId} activityVisible={member.activityVisible} />}
+                    {tab === 'unfinished' && (
+                      <UnfinishedCusDecsTab
+                        memberId={member.memberId}
+                        memberName={member.name}
+                        activityVisible={member.activityVisible}
+                      />
+                    )}
                   </Card>
                 </motion.div>
               </AnimatePresence>

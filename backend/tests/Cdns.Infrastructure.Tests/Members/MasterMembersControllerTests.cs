@@ -1,6 +1,7 @@
 using Cdns.Api.Controllers;
 using Cdns.Infrastructure.Services.Members;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cdns.Infrastructure.Tests.Members;
 
@@ -8,7 +9,7 @@ namespace Cdns.Infrastructure.Tests.Members;
 public class MasterMembersControllerTests
 {
     private static MasterMembersController ControllerFor(Cdns.Infrastructure.Persistence.CdnsDbContext db, long masterId)
-        => new(new MasterMemberService(db, new FakeMasterUser(masterId), new FakeBusinessClock(MasterMemberSeed.Now)));
+        => new(new MasterMemberService(db, new FakeMasterUser(masterId), new FakeBusinessClock(MasterMemberSeed.Now), NullLogger<MasterMemberService>.Instance));
 
     [Fact]
     public async Task Member_OfAnotherCompany_Returns404()

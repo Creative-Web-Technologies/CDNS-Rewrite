@@ -6,13 +6,15 @@ using Cdns.Domain.Entities.MemberLoginTables;
 using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Services.Members;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cdns.Infrastructure.Tests.Members;
 
 public class MasterMemberServiceTests
 {
     private static MasterMemberService ServiceFor(Cdns.Infrastructure.Persistence.CdnsDbContext db, long masterId)
-        => new(db, new FakeMasterUser(masterId), new FakeBusinessClock(MasterMemberSeed.Now));
+        => new(db, new FakeMasterUser(masterId), new FakeBusinessClock(MasterMemberSeed.Now),
+            NullLogger<MasterMemberService>.Instance);
 
     // ── Scope: who is listed and who is reachable ─────────────────────────────
 
@@ -282,8 +284,9 @@ public class MasterMemberServiceTests
         var labels = (await ServiceFor(db, MasterMemberSeed.MasterA).GetActivityAsync(MasterMemberSeed.Alice, 1, 100))!
             .Items.Where(i => i.Category == "Account").Select(i => i.Action).ToList();
 
-        // Every event but CusDecAutoCompleted, which belongs to one company (CusDecAutoCompleteTests).
-        Assert.Equal(Enum.GetValues<MemberActivityEvent>().Length - 1, labels.Count);
+        // Every event but CusDecAutoCompleted and CusDecReleased, which belong to one company
+        // (CusDecAutoCompleteTests and CusDecReleasePostgresTests).
+        Assert.Equal(Enum.GetValues<MemberActivityEvent>().Length - 2, labels.Count);
         Assert.Contains("Master account activated", labels);
         Assert.Contains("Signed up", labels);
         Assert.Contains("Sign-in code turned on", labels);

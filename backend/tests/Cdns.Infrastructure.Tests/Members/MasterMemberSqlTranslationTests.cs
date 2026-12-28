@@ -30,11 +30,12 @@ public class MasterMemberSqlTranslationTests
             MasterMemberService.RequestedSource(db, memberId, companyIds).Newest(take).ToQueryString(),
             MasterMemberService.RespondedSource(db, memberId, companyIds).Newest(take).ToQueryString(),
             MasterMemberService.DeactivatedSource(db, memberId, companyIds).Newest(take).ToQueryString(),
+            MasterMemberService.ReleasedSource(db, memberId, companyIds).Newest(take).ToQueryString(),
         };
         statements.AddRange(MasterMemberService.CusDecSources(db, memberId, companyIds)
             .Select(s => s.Source.Newest(take).ToQueryString()));
 
-        Assert.Equal(10, statements.Count);
+        Assert.Equal(11, statements.Count);
         foreach (var sql in statements)
         {
             Assert.Contains("ORDER BY", sql);

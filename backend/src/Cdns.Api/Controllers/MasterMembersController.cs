@@ -6,9 +6,10 @@ using Microsoft.AspNetCore.Mvc;
 namespace Cdns.Api.Controllers;
 
 /// <summary>
-/// Master-only, read-only view of members connected to the Master's companies.
+/// Master-only view of members connected to the Master's companies. Read-only, except for
+/// releasing a member's unfinished CusDecs.
 /// Members outside those companies (or Masters, or deleted members) return 404.
-/// Activity and logins return 404 for members without a subscription under those companies.
+/// Activity, logins and unfinished CusDecs return 404 for members without a subscription under those companies.
 /// </summary>
 [ApiController]
 [Route("api/master/members")]
@@ -75,4 +76,30 @@ public class MasterMembersController : ControllerBase
         var result = await _members.GetActivityAsync(memberId, page, pageSize, ct);
         return result is null ? NotFound() : Ok(result);
     }
+
+    // GET /api/master/members/{memberId}/claims   (oldest first, at most 200, with the total)
+    [HttpGet("{memberId:long}/claims")]
+    public async Task<IActionResult> GetClaims(long memberId, CancellationToken ct = default)
+    {
+        var result = await _members.GetClaimsAsync(memberId, ct);
+        return result is null ? NotFound() : Ok(result);
+    }
+
+    // POST /api/master/members/{memberId}/claims/release
+    [HttpPost("{memberId:long}/claims/release")]
+    public async Task<IActionResult> ReleaseClaims(
+        long memberId, [FromBody] ReleaseClaimsBody body, CancellationToken ct = default)
+    {
+        if (body.Items is not { Count: > 0 })
+            return BadRequest(new { code = "NothingSelected", field = "items" });
+        if (body.Items.Count > MemberClaims.MaxRows)
+            return BadRequest(new { code = "TooManySelected", field = "items" });
+        if (body.Items.Any(i => i?.Side is not (MemberClaims.Declarant or MemberClaims.Consignee)))
+            return BadRequest(new { code = "InvalidSide", field = "items" });
+
+        var result = await _members.ReleaseClaimsAsync(memberId, body.Items, ct);
+        return result is null ? NotFound() : Ok(result);
+    }
 }
+
+public record ReleaseClaimsBody(IReadOnlyList<ReleaseClaimItem>? Items);

@@ -39,6 +39,12 @@ public enum MemberActivityEvent
     /// changed, never the values.
     /// </summary>
     PersonalDetailsChanged,
+    /// <summary>
+    /// A Master released one side of a CusDec the member had acknowledged. ActivityJson holds the
+    /// company, CusDec, side, Master and the original claim time. Belongs to one company, so it is
+    /// never listed as an account event.
+    /// </summary>
+    CusDecReleased,
 }
 
 /// <summary>

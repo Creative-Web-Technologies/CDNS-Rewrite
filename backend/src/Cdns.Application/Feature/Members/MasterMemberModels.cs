@@ -81,3 +81,33 @@ public sealed record MemberActivityItemDto(
     DateTimeOffset OccurredAt,
     string Actor,
     string? Detail);
+
+/// <summary>Names and limits for a member's unfinished CusDecs, as a Master sees and releases them.</summary>
+public static class MemberClaims
+{
+    /// <summary>The most rows listed at once, and the most released by one request.</summary>
+    public const int MaxRows = 200;
+
+    public const string Declarant = "Declarant";
+    public const string Consignee = "Consignee";
+}
+
+/// <summary>One side of a CusDec that the member acknowledged and has not completed.</summary>
+/// <param name="Outcome">"Exited", "Cancelled", or null when the CusDec is not finished yet.</param>
+public sealed record MemberClaimDto(
+    long CusDecId,
+    string? CusDecNumber,
+    string Side,
+    string CompanyName,
+    DateTimeOffset? ClaimedAt,
+    string? Outcome);
+
+/// <param name="Items">The oldest claims first, at most <see cref="MemberClaims.MaxRows"/>.</param>
+/// <param name="TotalCount">All of them, also those not in Items.</param>
+public sealed record MemberClaimListDto(IReadOnlyList<MemberClaimDto> Items, int TotalCount);
+
+/// <param name="ClaimedAt">The claim time the Master saw. A newer claim is not released.</param>
+public sealed record ReleaseClaimItem(long CusDecId, string? Side, DateTimeOffset? ClaimedAt);
+
+/// <param name="NotReleased">Items left as they were: changed since the list was read, or not the Master's to release.</param>
+public sealed record ReleaseClaimsResult(int Released, int NotReleased);

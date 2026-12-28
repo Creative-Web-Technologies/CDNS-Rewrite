@@ -71,6 +71,22 @@
 .mm-flag__label { font-weight: 500; color: var(--ink); font-size: 14px; }
 .mm-flag__rule, .mm-flag__meta { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
 
+/* Unfinished CusDecs: rows wrap instead of scrolling sideways */
+.mm-claims__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding-bottom: 12px; }
+.mm-claims__bar .ui-btn { margin-left: auto; }
+.mm-claims__all { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink); cursor: pointer; }
+.mm-check { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--primary); cursor: pointer; }
+.mm-check:disabled { cursor: not-allowed; }
+.mm-claims { list-style: none; margin: 0; padding: 0; }
+.mm-claim {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 12px 0; border-top: 1px solid var(--line); cursor: pointer;
+}
+.mm-claim__text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.mm-claim__number { font-size: 14px; font-weight: 500; color: var(--ink); }
+.mm-claims__note { margin: 0; font-size: 14px; line-height: 1.6; color: var(--muted); }
+.mm-claims__actions { display: flex; justify-content: flex-end; gap: 10px; }
+
 /* 760px and up: the filter row and the facts grid can sit side by side */
 @media (min-width: 760px) {
   .mm-filter-actions { padding-bottom: 0; }

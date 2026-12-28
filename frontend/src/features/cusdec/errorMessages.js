@@ -34,7 +34,8 @@ const CUSDEC_MESSAGES = {
   CusDecNotFound:    'This declaration could not be found.',
   AlreadyDisclaimed: ALREADY_HANDLED,
   AlreadyClaimed:    ALREADY_HANDLED,
-  NotClaimed:        'This declaration has not been acknowledged yet.',
+  // Complete is offered only to the member who acknowledged it, so the claim was removed since.
+  NotClaimed:        'This declaration is not acknowledged. It may have been released by your company administrator.',
   NotClaimant:       'Only the member who acknowledged this declaration can complete or reopen it.',
   NotReadyToComplete: 'This declaration has not reached a status that allows completion yet.',
 };
