@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 
-// Desktop (>= 769px): the page size is the number of whole cards that fit the
-// list area. At 768px and below the page scrolls normally with a fixed size.
-const FIT_QUERY = '(min-width: 769px)';
+// Wide and tall screens: the page size is the number of whole cards that fit the
+// list area. On phones and short screens the page scrolls normally with a fixed size.
+// Keep this identical to the fit layout's @media condition in cusdec.css, which
+// explains the heights.
+const FIT_QUERY = '(min-width: 1280px) and (min-height: 600px), '
+  + '(min-width: 900px) and (min-height: 650px), '
+  + '(min-width: 769px) and (min-height: 680px)';
 export const MOBILE_PAGE_SIZE = 10;
+
+// Used when the first measurement gives no height, so the list always loads.
+// The list area scrolls, so this many cards can be reached at any height.
+const FALLBACK_PAGE_SIZE = 4;
 
 // Must match the `gap` of `.cd-list` in cusdec.css.
 const LIST_GAP = 14;
@@ -14,7 +22,8 @@ const RESIZE_DEBOUNCE_MS = 150;
  * Returns the CusDec list page size and a `measureCards` callback.
  *
  * - `pageSize` is `null` until the first measurement. The list must not fetch
- *   while it is null, so the first request is sent with the real size.
+ *   while it is null, so the first request is sent with the real size. If that
+ *   measurement gives no height, FALLBACK_PAGE_SIZE is used until one does.
  * - Window/container resizes (`trigger 'resize'`) may grow or shrink the size.
  *   `onSizeChange(prevSize, nextSize)` is called so the caller can keep the
  *   first visible card on screen.
@@ -55,8 +64,12 @@ export function useFitPageSize({ listEl, tab, onSizeChange }) {
     listEl.querySelectorAll('.cd-row').forEach((el) => {
       cardH = Math.max(cardH, el.offsetHeight);
     });
-    // No measurable card yet (e.g. empty state): nothing to decide.
-    if (!height || !cardH) return;
+    // Nothing to measure (no height, or no card as in the empty state): keep the
+    // current size, or start with the fallback so the list still loads.
+    if (!height || !cardH) {
+      if (sizeRef.current == null) commit(FALLBACK_PAGE_SIZE, false);
+      return;
+    }
 
     const candidate = Math.max(1, Math.floor((height + LIST_GAP) / (cardH + LIST_GAP)));
     const current = sizeRef.current;
@@ -80,17 +93,17 @@ export function useFitPageSize({ listEl, tab, onSizeChange }) {
 
   const measureCards = useCallback(() => measure('cards'), [measure]);
 
-  // Mobile: fixed size. Leaving mobile remaps the page like a resize does.
+  // Scrolling layout: fixed size. Leaving it remaps the page like a resize does.
   useEffect(() => {
     if (!fit) commit(MOBILE_PAGE_SIZE, true);
   }, [fit, commit]);
 
-  // Desktop: first measurement when the list area mounts or becomes fit.
+  // Fit layout: first measurement when the list area mounts or becomes fit.
   useEffect(() => {
     if (fit && listEl) measure(sizeRef.current == null ? 'initial' : 'resize');
   }, [fit, listEl, measure]);
 
-  // Desktop: debounced re-measure on any change to the list area size.
+  // Fit layout: debounced re-measure on any change to the list area size.
   useEffect(() => {
     if (!fit || !listEl || typeof ResizeObserver === 'undefined') return undefined;
     const ro = new ResizeObserver(() => {

@@ -14,7 +14,8 @@
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-height: 88vh;
+  max-height: 88vh; /* fallback for browsers without dvh */
+  max-height: 88dvh; /* visible height, so a browser toolbar cannot hide the header */
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -80,6 +81,7 @@
 /* Fixed-height variant — caller opts in with fixedHeight prop */
 .ui-modal--fixed-height {
   height: min(88vh, 880px);
+  height: min(88dvh, 880px);
 }
 
 /* Near full-screen on small viewports */
@@ -90,11 +92,13 @@
   }
   .ui-modal {
     max-height: 94vh;
+    max-height: 94dvh;
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     max-width: 100% !important;
   }
   .ui-modal--fixed-height {
     height: 94vh;
+    height: 94dvh;
   }
   /* 44x44 touch target on small screens. Icon stays 18px and centered; the
      extra margin-top offset keeps it optically aligned with the title after the

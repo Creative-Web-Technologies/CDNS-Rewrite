@@ -271,6 +271,12 @@
   z-index: 10;
   animation: pl-nav-in 0.16s ease-out;
 }
+/* Member and Master only: Admin uses .pl-mobile-nav too, but not .pl-shell. dvh keeps
+   Log out above the browser toolbar; the vh line is the fallback. */
+.pl-shell .pl-mobile-nav {
+  max-height: calc(100vh - 76px);
+  max-height: calc(100dvh - 76px);
+}
 @keyframes pl-nav-in {
   from { opacity: 0; transform: translateY(-6px); }
   to   { opacity: 1; transform: translateY(0); }

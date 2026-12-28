@@ -1896,8 +1896,16 @@
 /* ── Desktop fit layout: list fills the viewport, pager pinned at the bottom ─ */
 /* Only the CusDec list page renders .cd-fit-list, so :has() limits every rule */
 /* here to that page. Dashboard, Containers and the rest keep normal scrolling. */
-/* At 768px and below the page scrolls normally with 10 cards per page.        */
-@media (min-width: 769px) {
+/* Anywhere else (phones, short screens) the page scrolls with 10 cards a page. */
+/* Keep this condition identical to FIT_QUERY in useFitPageSize.js.            */
+/* Each height fits the whole page with one full card, and keeps the pager on  */
+/* screen with More filters open and one row of filter chips:                  */
+/*   >= 1280px: one filter row, 80px cards         → 600px                     */
+/*   >= 900px:  two filter rows, 134px cards       → 650px                     */
+/*   >= 769px:  two filter rows, about 185px cards → 680px                     */
+@media (min-width: 1280px) and (min-height: 600px),
+  (min-width: 900px) and (min-height: 650px),
+  (min-width: 769px) and (min-height: 680px) {
   .pl-shell:has(.cd-fit-list) {
     height: 100dvh;
     min-height: 0;
