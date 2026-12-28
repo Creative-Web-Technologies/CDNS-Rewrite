@@ -25,11 +25,24 @@ public static class SubscriptionUsability
 {
     // ── Shared building blocks (each defined once) ────────────────────────────
 
-    /// <summary>The owning company is Active and not soft-deleted.</summary>
-    private static Expression<Func<MemberSubscription, bool>> CompanyUsable() =>
-        s => s.Company != null
-             && s.Company.CompanyStatusEnum == (int)CompanyStatusEnum.Active
-             && !s.Company.IsDeleted;
+    /// <summary>The company is Active and not soft-deleted. For queries on companies.</summary>
+    public static Expression<Func<Company, bool>> ActiveCompany { get; } =
+        c => c.CompanyStatusEnum == (int)CompanyStatusEnum.Active && !c.IsDeleted;
+
+    /// <summary>The owning company passes <see cref="ActiveCompany"/>.</summary>
+    private static Expression<Func<MemberSubscription, bool>> CompanyUsable()
+    {
+        Expression<Func<MemberSubscription, Company?>> owner = s => s.Company;
+        var active = new ParameterReplacer(ActiveCompany.Parameters[0], owner.Body).Visit(ActiveCompany.Body)!;
+        var exists = Expression.NotEqual(owner.Body, Expression.Constant(null, typeof(Company)));
+        return Expression.Lambda<Func<MemberSubscription, bool>>(
+            Expression.AndAlso(exists, active), owner.Parameters);
+    }
+
+    private sealed class ParameterReplacer(ParameterExpression from, Expression to) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node) => node == from ? to : node;
+    }
 
     /// <summary>Status Activate and the end date is today or later.</summary>
     private static Expression<Func<MemberSubscription, bool>> ActiveStatusAndCurrentEnd(DateTimeOffset today) =>

@@ -40,16 +40,11 @@ public sealed class CompanyDashboardService : ICompanyDashboardService
         var today = _clock.StartOfToday();
 
         // Companies this master administers.
-        var companies = await _db.CompanyMemberMappings
+        var companyIds = await _db.CompanyMemberMappings
             .Where(m => m.MemberId == masterId && !m.IsDeleted)
-            .Join(_db.Companies, m => m.CompanyId, c => c.CompanyId,
-                (m, c) => new { c.CompanyId, c.TinNumber })
+            .Join(_db.Companies, m => m.CompanyId, c => c.CompanyId, (m, c) => c.CompanyId)
+            .Distinct()
             .ToListAsync(ct);
-
-        var companyIds = companies.Select(c => c.CompanyId).Distinct().ToList();
-        var companyKeys = companies
-            .Select(c => DashboardSupport.Key(c.TinNumber))
-            .Where(k => k is not null).Select(k => k!).Distinct().ToList();
 
         // Pending excludes the master's own requests.
         var requestStatuses = await _db.SubscriptionRequests
@@ -111,15 +106,26 @@ public sealed class CompanyDashboardService : ICompanyDashboardService
             WeeklyAverage: DashboardCalculator.WeeklyAverage(weekly),
             Clearances: await CompanyCompletionQuery.ClearancesAsync(_db, rules, companyIds, ct),
             RecentNotifications: await DashboardSupport.LoadRecentNotificationsAsync(_db, masterId, ct),
-            PaymentSummary: await LoadPaymentSummaryAsync(companyKeys, ct));
+            PaymentSummary: await LoadPaymentSummaryAsync(masterId, ct));
     }
 
     public Task<int> GetUnreadNotificationCountAsync(CancellationToken ct = default) =>
         DashboardSupport.UnreadNotificationCountAsync(_db, _currentUser.MemberId, ct);
 
-    private async Task<PaymentSummary> LoadPaymentSummaryAsync(
-        List<string> companyKeys, CancellationToken ct)
+    /// <summary>
+    /// All-time payment totals of the master's active companies. The table holds only TINs, so a row
+    /// matches on the first nine characters of either one. Each row is counted once, even when both
+    /// TINs match or two companies share the same nine characters.
+    /// </summary>
+    private async Task<PaymentSummary> LoadPaymentSummaryAsync(long masterId, CancellationToken ct)
     {
+        var tins = await _db.CompanyMemberMappings
+            .Where(m => m.MemberId == masterId && !m.IsDeleted)
+            .Join(_db.Companies.Where(SubscriptionUsability.ActiveCompany),
+                m => m.CompanyId, c => c.CompanyId, (m, c) => c.TinNumber)
+            .ToListAsync(ct);
+        var companyKeys = tins.Select(DashboardSupport.Key).OfType<string>().Distinct().ToList();
+
         if (companyKeys.Count == 0)
             return new PaymentSummary(0, 0, 0);
 

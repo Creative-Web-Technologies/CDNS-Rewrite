@@ -36,7 +36,7 @@ export default function TotalClearances({ clearances, loading }) {
           <span className="dash-clear__num">{avg}</span>
           <span className="dash-clear__label">Average clearance time</span>
           <p className="dash-clear__sub">
-            {hoursFormat.format(totalHours)} h in total across {formatNumber(declarations)} declarations
+            {hoursFormat.format(totalHours)} h in total across {formatNumber(declarations)} {declarations === 1 ? 'declaration' : 'declarations'}
           </p>
         </div>
       )}
