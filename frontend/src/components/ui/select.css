@@ -49,6 +49,15 @@ html:not([data-area="admin"]) select {
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
+/* Touch screens: 16px text in every Member, Master and sign-in field, because iPhone
+   Safari zooms the page when a focused field is smaller. Code and TIN boxes are already larger. */
+@media (pointer: coarse) {
+  html:not([data-area="admin"]) :is(select, textarea,
+    input:not([type="checkbox"], [type="radio"], .auth-input--otp, .auth-input--tin)) {
+    --field-font-size: 16px;
+    font-size: 16px;
+  }
+}
 html:not([data-area="admin"]) select:focus,
 html:not([data-area="admin"]) select:focus-visible {
   border-color: var(--primary);

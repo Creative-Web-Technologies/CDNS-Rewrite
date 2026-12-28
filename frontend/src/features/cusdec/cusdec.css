@@ -190,6 +190,15 @@
 
 .cd-select--sm { --field-height: 32px; --field-font-size: 12px; --field-pad-x: 8px; }
 
+/* Touch fields use 16px text (select.css). Less side padding makes up for the wider text,
+   so dates show as much as before and the sort bar stays on one row on tablets. */
+@media (pointer: coarse) {
+  .cd-input--date { --field-pad-x: 6px; }
+}
+@media (pointer: coarse) and (min-width: 769px) {
+  .cd-subbar .cd-state-btn { padding: 8px 10px; }
+}
+
 /* Tab panel wrapper — layout only */
 .cd-tabpanel-wrapper {
   display: flex;

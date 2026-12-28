@@ -148,6 +148,8 @@ function RequestList() {
                 <input
                   id="mr-email"
                   type="text"
+                  inputMode="email"
+                  autoCapitalize="none"
                   className="mr-input"
                   placeholder="member@example.com"
                   value={memberEmail}

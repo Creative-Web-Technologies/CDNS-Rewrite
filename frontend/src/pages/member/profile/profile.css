@@ -76,6 +76,10 @@
   color: var(--ink);
   font-size: 14px;
 }
+/* Touch fields use 16px text (select.css). A set height keeps them as tall as at 14px. */
+@media (pointer: coarse) {
+  .profile-field input { height: 39.4px; padding-top: 0; padding-bottom: 0; }
+}
 .profile-field input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .profile-field input[aria-invalid="true"] { border-color: var(--pill-red-fg); }
 /* Scoped under .profile-field to outrank `.profile-field > span` (the label). */

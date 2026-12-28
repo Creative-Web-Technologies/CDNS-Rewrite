@@ -154,6 +154,8 @@ function SubscriptionList() {
                 <input
                   id="ms-email"
                   type="text"
+                  inputMode="email"
+                  autoCapitalize="none"
                   className="ms-input"
                   placeholder="member@example.com"
                   value={memberEmail}

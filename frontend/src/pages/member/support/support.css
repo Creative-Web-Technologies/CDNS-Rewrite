@@ -16,6 +16,10 @@
   color: var(--ink);
   font-size: 14px;
 }
+/* Touch fields use 16px text (select.css). A set height keeps it as tall as at 14px. */
+@media (pointer: coarse) {
+  .support-search__input { height: 41.4px; padding-top: 0; padding-bottom: 0; }
+}
 .support-search__input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .support-search__clear {
   position: absolute;

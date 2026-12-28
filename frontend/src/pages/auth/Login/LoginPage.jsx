@@ -537,6 +537,9 @@ export default function LoginPage() {
                   onChange={e => { setUsername(e.target.value); if (loginError) setLoginError(null); }}
                   placeholder="name@company.lk"
                   autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   aria-invalid={loginError === 'empty-username' || loginError === 'invalid'}
                 />
                 {loginError === 'empty-username' && (
@@ -731,6 +734,9 @@ export default function LoginPage() {
                   value={forgotUsername}
                   onChange={e => { setForgotUsername(e.target.value); setForgotError(null); }}
                   autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   aria-invalid={!!forgotError}
                 />
                 {/* Inline error only for empty-field case (#10 — no banner duplication) */}

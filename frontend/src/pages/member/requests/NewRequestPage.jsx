@@ -75,6 +75,7 @@ export default function NewRequestPage() {
                     <input
                       id="nr-tin"
                       type="text"
+                      inputMode="numeric"
                       className="nr-input"
                       placeholder="123456789"
                       maxLength={12}
