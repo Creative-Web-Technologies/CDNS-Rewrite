@@ -1,18 +1,22 @@
-import { BarChart, Bar, XAxis, ResponsiveContainer } from 'recharts';
+import { useMemo } from 'react';
+import { BarChart, Bar, LabelList, XAxis, ResponsiveContainer } from 'recharts';
 import { Card, EmptyState } from '../ui';
 import Skeleton from './Skeleton';
-import { COLORS, monthInitial, formatNumber } from './format';
+import { CHART_HEIGHT, CHART_LABEL, COLORS, monthInitial, formatNumber } from './format';
+
+// The number above each bar. A month with none shows nothing.
+const barLabel = (count) => (count ? formatNumber(count) : '');
 
 // Wording per metric. 'member' (Member portal, default) keeps the existing text.
 // 'company' (Master portal) says the counts are completions by the company's members.
 const METRIC_TEXT = {
   member: {
     caption: 'Total this year',
-    message: 'Completed declarations will appear here once they exit.',
+    message: 'CusDecs you complete this year will appear here.',
   },
   company: {
     caption: 'Completed this year',
-    message: 'Completed declarations will appear here once a member completes them.',
+    message: 'CusDecs completed for your companies this year will appear here.',
   },
 };
 
@@ -22,16 +26,20 @@ export default function PerformanceAnnually({ data, loading, metric = 'member' }
   const text = METRIC_TEXT[metric] ?? METRIC_TEXT.member;
   const months = data ?? [];
   const total = months.reduce((sum, m) => sum + (m.count ?? 0), 0);
-  const chartData = months.map((m) => ({ label: monthInitial(m.month), count: m.count ?? 0 }));
+  // Memoised: new data restarts the chart animation, which hides the labels while it runs.
+  const chartData = useMemo(
+    () => (data ?? []).map((m) => ({ label: monthInitial(m.month), count: m.count ?? 0 })),
+    [data],
+  );
 
   return (
-    <Card eyebrow="Activity" title="Performance annually">
+    <Card title="Performance annually">
       {loading ? (
-        <Skeleton h={180} radius={8} />
+        <Skeleton h={CHART_HEIGHT} radius={8} />
       ) : total === 0 ? (
         <div className="dash-chart-empty">
           <EmptyState
-            title="No completed declarations yet"
+            title="No completed CusDecs yet"
             message={text.message}
             className="dash-empty--compact"
           />
@@ -43,8 +51,8 @@ export default function PerformanceAnnually({ data, loading, metric = 'member' }
           aria-label={`Bar chart of declarations completed in each month this year. Total of ${total} completed.`}
         >
           <div className="dash-figure__chart">
-            <ResponsiveContainer width="100%" height={180}>
-              <BarChart data={chartData} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
+            <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
+              <BarChart data={chartData} margin={{ top: 20, right: 4, bottom: 0, left: 0 }}>
                 <XAxis
                   dataKey="label"
                   interval={0}
@@ -52,7 +60,9 @@ export default function PerformanceAnnually({ data, loading, metric = 'member' }
                   axisLine={false}
                   tick={{ fontSize: 11, fill: COLORS.muted }}
                 />
-                <Bar dataKey="count" radius={[4, 4, 0, 0]} fill={COLORS.chart} maxBarSize={22} />
+                <Bar dataKey="count" radius={[4, 4, 0, 0]} fill={COLORS.chart} maxBarSize={22}>
+                  <LabelList dataKey="count" position="top" formatter={barLabel} {...CHART_LABEL} />
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>

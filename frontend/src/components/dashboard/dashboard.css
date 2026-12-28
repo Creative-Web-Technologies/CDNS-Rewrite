@@ -134,174 +134,228 @@
   display: grid;
   gap: 18px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: start;
+  /* Cards in a row share the height of the tallest one. */
+  align-items: stretch;
 }
 @media (max-width: 1080px) { .dash-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 680px)  { .dash-row { grid-template-columns: 1fr; } }
 
 /* Tablet (681–1080px): two columns. A row of three leaves its third card alone
-   in the first column, so that card spans both columns instead. Cards in a row
-   stretch to the same height. Its content is laid out wide: status counts and
-   payment lines sit side by side. Desktop and phone are unchanged. */
+   in the first column, so that card spans both columns instead, at the height its
+   content needs. Status rows use both columns, so a number stays near its name. */
 @media (min-width: 681px) and (max-width: 1080px) {
-  .dash-row { align-items: stretch; }
-  .dash-row > :last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .dash-row > :last-child:nth-child(odd) .dash-status,
-  .dash-row > :last-child:nth-child(odd) .dash-pay {
+  .dash-row > .ui-card:last-child:nth-child(odd) { grid-column: 1 / -1; min-height: 0; }
+  .dash-row > :last-child:nth-child(odd) .dash-status {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 18px 24px;
-  }
-  .dash-row > :last-child:nth-child(odd) .dash-status { flex: initial; }
-  .dash-row > :last-child:nth-child(odd) .dash-pay__row {
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: flex-start;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 40px;
   }
 }
 
-/* Compact consistent height; cards grow beyond this only when real data demands it. */
-.dash-row .ui-card { min-height: 300px; }
-@media (max-width: 680px) { .dash-row .ui-card { min-height: 240px; } }
+/* Content starts directly under the title, at the same height in every card. */
+.dash-stack .ui-card__header { padding: 14px 18px 4px; }
+.dash-stack .ui-card__header + .ui-card__body { padding: 4px 18px 14px; }
 
-.dash-stack { display: flex; flex-direction: column; gap: 18px; }
+/* Every row is this height. The content of each card is sized to fit it (about 204px under
+   the title), so a card grows only when its text needs more, such as larger letters.
+   On phones the cards are stacked, and each takes only the height it needs. */
+.dash-row .ui-card { min-height: 260px; }
+@media (max-width: 680px) { .dash-row .ui-card { min-height: 0; } }
+
+/* The link at the bottom of a card. */
+.dash-foot { margin-top: auto; padding-top: 8px; line-height: 18px; }
+.dash-foot__link {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 13px; font-weight: 600; color: var(--primary); text-decoration: none;
+}
+.dash-foot__link:hover { text-decoration: underline; }
+/* Phones: a 44px tall link, for an easy tap. */
+@media (max-width: 680px) {
+  .dash-foot { padding-top: 0; margin-bottom: -8px; }
+  .dash-foot__link { min-height: 44px; }
+}
+.dash-foot__link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
+
+.dash-skel-list { display: flex; flex-direction: column; gap: 12px; }
+
+.dash-stack {
+  /* Status colours of the dashboard only: the dots and the bar. Each has at least 3:1
+     contrast on the white card. Status badges elsewhere keep the --pill-* tokens. */
+  --dash-status-blue: #2F7DD1;
+  --dash-status-green: #2E9E6B;
+  --dash-status-grey: #7C8B99;
+  --dash-status-amber: #B7791F;
+
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* Master's subscription tiles: three across, one column on phones. */
+.dash-substats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.dash-substats a { text-decoration: none; border-radius: var(--radius-md); }
+.dash-substats a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media (max-width: 680px) { .dash-substats { grid-template-columns: minmax(0, 1fr); } }
 
 /* ── Chart figure ─────────────────────────────────────────────────────────── */
-.dash-figure { margin: 0; }
+/* The caption or legend sits at the bottom, so it lines up across a stretched row. */
+.dash-figure { margin: 0; flex: 1; display: flex; flex-direction: column; }
 .dash-figure__chart { width: 100%; }
 .dash-figure__caption {
-  margin-top: 10px;
+  margin-top: auto;
+  padding-top: 8px;
   font-size: 13px;
+  line-height: 18px;
   color: var(--muted);
 }
 .dash-figure__caption strong { color: var(--ink); font-weight: 700; }
 
-/* Flex-fill centering shell for empty states inside chart cards. */
-.dash-chart-empty { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
-
-/* Flex-fill centering shell for empty states in non-chart card bodies. */
-.dash-card-empty { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+/* Empty states: centred across the card, starting at the same height as other content. */
+.dash-chart-empty,
+.dash-card-empty { display: flex; justify-content: center; }
 
 /* Compact empty-state variant for dashboard cards. */
-.dash-empty--compact { padding: 16px 12px; gap: 4px; }
+.dash-empty--compact { padding: 0 12px; gap: 4px; }
+.dash-empty--compact .ui-empty__action { margin-top: 6px; }
 .dash-empty--compact .ui-empty__icon { width: 32px; height: 32px; border-radius: 10px; margin-bottom: 2px; }
 .dash-empty--compact .ui-empty__icon svg { width: 16px; height: 16px; }
 .dash-empty--compact .ui-empty__title { font-size: 14px; }
 .dash-empty--compact .ui-empty__text { font-size: 13px; text-wrap: balance; max-width: 32ch; }
 
-.dash-legend { display: flex; gap: 16px; margin-top: 10px; flex-wrap: wrap; }
+.dash-legend { display: flex; gap: 4px 16px; margin-top: auto; padding-top: 8px; line-height: 18px; flex-wrap: wrap; }
 .dash-legend__item { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .dash-legend__swatch { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
 .dash-legend__swatch--dash { background: repeating-linear-gradient(90deg, var(--muted) 0 4px, transparent 4px 7px); }
 
 /* ── Status card ──────────────────────────────────────────────────────────── */
-/* Rows evenly spaced and vertically centred; each row stacks an uppercase label
-   above a large number with the pill directly beside the number. */
-.dash-status {
+/* The total, a bar split by status, then one row per status down to the bottom. */
+.dash-status__total { margin: 0; font-size: 16px; line-height: 20px; font-weight: 600; color: var(--ink); }
+.dash-status__bar {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 18px;
-  flex: 1;
+  gap: 3px;
+  flex-shrink: 0;
+  height: 14px;
+  margin: 10px 0 6px;
+  border-radius: 999px;
+  overflow: hidden;
 }
-.dash-status__row { display: flex; flex-direction: column; gap: 6px; }
-.dash-status__label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--muted);
+/* flex-grow is the count; the minimum keeps a small count visible. */
+.dash-status__bar > span { flex: 0 1 0; min-width: 8px; }
+/* Grows in from the left once, when the card first shows its numbers. */
+@media (prefers-reduced-motion: no-preference) {
+  .dash-status__bar { animation: dash-bar-grow 700ms cubic-bezier(0.16, 1, 0.3, 1) both; }
 }
-.dash-status__value { display: flex; align-items: center; gap: 12px; }
-.dash-status__num { font-size: 30px; font-weight: 700; color: var(--ink); line-height: 1; }
-
-/* ── Total clearances ─────────────────────────────────────────────────────── */
-.dash-clear {
+@keyframes dash-bar-grow {
+  from { clip-path: inset(0 100% 0 0 round 999px); }
+  to   { clip-path: inset(0 0 0 0 round 999px); }
+}
+.dash-status { display: flex; flex-direction: column; flex: 1; margin: 0; }
+.dash-status__row {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.dash-clear__num { font-size: 44px; font-weight: 700; color: var(--ink); line-height: 1; }
-.dash-clear__label { font-size: 13px; color: var(--muted); }
-.dash-clear__sub { margin-top: 10px; font-size: 13px; color: var(--muted); }
-.dash-clear__sub strong { color: var(--ink); }
-
-/* ── Priority stream ──────────────────────────────────────────────────────── */
-.dash-stream { display: flex; flex-direction: column; }
-.dash-stream__item {
-  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  padding: 12px 4px;
+  flex: 1 0 auto;
+  min-height: 34px;
   border-bottom: 1px solid var(--line);
 }
-.dash-stream__item:last-child { border-bottom: none; }
-.dash-stream__item--unseen { background: var(--primary-soft); border-radius: var(--radius-sm); padding-left: 12px; padding-right: 12px; }
-.dash-stream__dot {
-  width: 8px; height: 8px; border-radius: 50%;
-  margin-top: 6px; flex-shrink: 0;
-  background: var(--line);
+.dash-status__row:last-child { border-bottom: none; }
+.dash-status__label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 14px;
+  color: var(--ink);
 }
-.dash-stream__item--unseen .dash-stream__dot { background: var(--primary); }
-.dash-stream__body { min-width: 0; flex: 1; }
-.dash-stream__title { font-size: 13px; font-weight: 600; color: var(--ink); }
-.dash-stream__msg { font-size: 12px; color: var(--muted); margin-top: 2px; }
-.dash-stream__time { font-size: 11px; color: var(--muted); margin-top: 3px; }
-.dash-stream__footer { padding: 12px 4px 2px; }
-.dash-stream__link {
-  font-size: 13px; font-weight: 600; color: var(--primary);
-  text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
-}
-.dash-stream__link:hover { text-decoration: underline; }
+.dash-status__dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+.dash-status__value { margin: 0; display: flex; align-items: baseline; gap: 8px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.dash-status__share { min-width: 34px; font-size: 12px; color: var(--muted); text-align: right; }
+.dash-status__num { font-size: 20px; font-weight: 700; color: var(--ink); line-height: 1; }
 
-/* ── Subscription quota ───────────────────────────────────────────────────── */
+/* Status colours, shared by the dots and the bar. */
+.dash-tone--amber { background: var(--dash-status-amber); }
+.dash-tone--blue { background: var(--dash-status-blue); }
+.dash-tone--green { background: var(--dash-status-green); }
+.dash-tone--grey { background: var(--dash-status-grey); }
+
+/* ── Average clearance time ───────────────────────────────────────────────── */
+/* Two equal parts, the average and the total, so the card is filled evenly. */
+.dash-clear { display: flex; flex-direction: column; flex: 1; }
+.dash-clear__part { flex: 1 0 auto; display: flex; flex-direction: column; gap: 6px; }
+.dash-clear__part--total {
+  justify-content: center;
+  gap: 4px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.dash-clear__num { margin: 0; font-size: 38px; font-weight: 700; color: var(--ink); line-height: 1; }
+.dash-clear__basis { margin: 0; font-size: 13px; line-height: 18px; color: var(--muted); }
+.dash-clear__total { margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700; color: var(--ink); }
+
+/* ── Recent notifications ─────────────────────────────────────────────────── */
+.dash-notes { list-style: none; margin: 0; padding: 0; }
+.dash-notes__item { position: relative; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.dash-notes__item:first-child { padding-top: 0; }
+.dash-notes__item:last-child { border-bottom: none; }
+.dash-notes__head { display: flex; align-items: center; gap: 8px; }
+.dash-notes__dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--primary); }
+/* One line each, cut with "…". The full text is in the page and shows on hover. */
+.dash-notes__title,
+.dash-notes__msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-notes__title { flex: 1; min-width: 0; font-size: 13px; line-height: 18px; font-weight: 400; color: var(--ink); }
+.dash-notes__item--unread .dash-notes__title { font-weight: 700; }
+.dash-notes__msg { margin: 2px 0 0; font-size: 12px; line-height: 17px; color: var(--muted); }
+.dash-notes__time { flex-shrink: 0; font-size: 12px; line-height: 18px; color: var(--muted); white-space: nowrap; }
+
+/* ── Subscriptions ────────────────────────────────────────────────────────── */
 /* Tiles sit at the top of the card body. */
-.dash-quota__tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+.dash-quota__tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
 .dash-quota__tile {
   text-align: center;
-  padding: 10px 6px;
+  padding: 3px 4px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg);
 }
-.dash-quota__tile-num { font-size: 20px; font-weight: 700; color: var(--ink); }
-.dash-quota__tile-label { font-size: 11px; color: var(--muted); margin-top: 2px; }
-/* Active subscription list (max 3 rows). */
-.dash-quota__sub-list { display: flex; flex-direction: column; gap: 6px; }
+.dash-quota__tile-num { font-size: 16px; line-height: 18px; font-weight: 700; color: var(--ink); }
+.dash-quota__tile-label { font-size: 12px; line-height: 15px; color: var(--muted); }
+/* Active subscriptions (max 2 rows): company and type on the left, expiry on the right. */
+.dash-quota__sub-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .dash-quota__sub-item {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg);
 }
-.dash-quota__sub-company { font-size: 13px; font-weight: 600; color: var(--ink); }
-.dash-quota__sub-expiry { font-size: 12px; color: var(--muted); }
-.dash-quota__viewall { margin-top: 10px; }
-.dash-quota__link { font-size: 13px; font-weight: 600; color: var(--primary); text-decoration: none; }
-.dash-quota__link:hover { text-decoration: underline; }
-/* Pending-only message row. */
-.dash-quota__pending-msg {
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  font-size: 13px;
-  color: var(--muted);
-  background: var(--bg);
-  line-height: 1.5;
+.dash-quota__sub-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dash-quota__sub-company {
+  font-size: 13px; line-height: 18px; font-weight: 600; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.dash-quota__sub-meta { font-size: 12px; line-height: 16px; color: var(--muted); white-space: nowrap; }
+.dash-quota__sub-end { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex-shrink: 0; }
+.dash-quota__sub-end .ui-pill { padding: 0 8px; line-height: 18px; }
+.dash-quota__more { margin: 4px 0 0; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted); }
+.dash-quota__error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--muted); }
+.dash-quota__error svg { flex-shrink: 0; }
 
 /* ── Payment summary ──────────────────────────────────────────────────────── */
-.dash-pay { display: flex; flex-direction: column; gap: 14px; }
-.dash-pay__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+/* Three lines spread evenly over the card, with the amounts lined up on the right. */
+.dash-pay { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; flex: 1; }
+.dash-pay__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; }
 .dash-pay__label { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
 .dash-pay__icon {
   display: inline-flex; align-items: center; justify-content: center;
   width: 34px; height: 34px; border-radius: 10px;
   background: var(--primary-soft); color: var(--primary); flex-shrink: 0;
 }
-.dash-pay__value { font-size: 17px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+.dash-pay__value { font-size: 17px; font-weight: 700; color: var(--ink); white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ── Skeletons ────────────────────────────────────────────────────────────── */
 .dash-skel {

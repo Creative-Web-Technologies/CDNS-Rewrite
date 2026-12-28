@@ -1,7 +1,8 @@
-import { AreaChart, Area, XAxis, ReferenceLine, ResponsiveContainer } from 'recharts';
+import { useMemo } from 'react';
+import { AreaChart, Area, LabelList, XAxis, ReferenceLine, ResponsiveContainer } from 'recharts';
 import { Card, EmptyState } from '../ui';
 import Skeleton from './Skeleton';
-import { COLORS, formatWeekStart } from './format';
+import { CHART_HEIGHT, CHART_LABEL, COLORS, formatNumber, formatWeekStart } from './format';
 
 // Wording per metric. 'registered' (Master, by registration date) is the default;
 // 'completed' (Member, by the member's own completions) changes only the words.
@@ -14,8 +15,8 @@ const METRIC_TEXT = {
   },
   completed: {
     legend: 'Completed',
-    empty: 'No declarations completed in the last 4 weeks',
-    message: 'Weekly completions will appear here as you complete declarations.',
+    empty: 'No completed CusDecs in the last 4 weeks',
+    message: 'Weekly completions will appear here once CusDecs are completed.',
     aria: 'declarations completed',
   },
 };
@@ -26,13 +27,17 @@ export default function WeeklyComparison({ data, average, loading, metric = 'reg
   const text = METRIC_TEXT[metric] ?? METRIC_TEXT.registered;
   const weeks = data ?? [];
   const avg = average ?? 0;
-  const chartData = weeks.map((w) => ({ label: formatWeekStart(w.weekStart), registered: w.registered ?? 0 }));
+  // Memoised: new data restarts the chart animation, which hides the labels while it runs.
+  const chartData = useMemo(
+    () => (data ?? []).map((w) => ({ label: formatWeekStart(w.weekStart), registered: w.registered ?? 0 })),
+    [data],
+  );
   const hasData = weeks.some((w) => (w.registered ?? 0) > 0);
 
   return (
-    <Card eyebrow="Efficiency" title="Weekly comparison">
+    <Card title="Weekly comparison">
       {loading ? (
-        <Skeleton h={180} radius={8} />
+        <Skeleton h={CHART_HEIGHT} radius={8} />
       ) : !hasData ? (
         <div className="dash-chart-empty">
           <EmptyState
@@ -48,8 +53,8 @@ export default function WeeklyComparison({ data, average, loading, metric = 'reg
           aria-label={`Area chart of ${text.aria} over the last ${weeks.length} weeks. Weekly average ${avg}.`}
         >
           <div className="dash-figure__chart">
-            <ResponsiveContainer width="100%" height={180}>
-              <AreaChart data={chartData} margin={{ top: 6, right: 6, bottom: 0, left: 20 }}>
+            <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
+              <AreaChart data={chartData} margin={{ top: 22, right: 20, bottom: 0, left: 20 }}>
                 <defs>
                   <linearGradient id="weeklyFill" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor={COLORS.chart} stopOpacity={0.28} />
@@ -69,7 +74,11 @@ export default function WeeklyComparison({ data, average, loading, metric = 'reg
                   stroke={COLORS.primary}
                   strokeWidth={2}
                   fill="url(#weeklyFill)"
-                />
+                  dot={{ r: 3, fill: COLORS.primary, fillOpacity: 1, strokeWidth: 0 }}
+                  animationDuration={400}
+                >
+                  <LabelList dataKey="registered" position="top" offset={8} formatter={formatNumber} {...CHART_LABEL} />
+                </Area>
               </AreaChart>
             </ResponsiveContainer>
           </div>
