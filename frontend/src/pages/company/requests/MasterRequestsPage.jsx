@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Search, X, ClipboardList, AlertCircle, RefreshCw } from 'lucide-react';
 import { Button, Card, DataTable, EmptyState, PageTransition, Pill } from '../../../components/ui';
 import { apiGet } from '../../../lib/api';
+import { useLinkStatus, useVisitKey } from '../../../lib/useLinkStatus';
 import './master-requests.css';
 
 const STATUS_OPTIONS = [
@@ -27,7 +28,12 @@ function formatDate(iso) {
 }
 
 export default function MasterRequestsPage() {
-  const [status, setStatus] = useState('');
+  return <RequestList key={useVisitKey()} />;
+}
+
+function RequestList() {
+  const [linkStatus, saveStatus] = useLinkStatus(STATUS_OPTIONS);
+  const [status, setStatus] = useState(linkStatus);
   const [requestNumber, setRequestNumber] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
   const [search, setSearch] = useState('');
@@ -35,7 +41,7 @@ export default function MasterRequestsPage() {
   const [toDate, setToDate] = useState('');
 
   const [appliedFilters, setAppliedFilters] = useState({
-    status: '', requestNumber: '', memberEmail: '', search: '', fromDate: '', toDate: '',
+    status: linkStatus, requestNumber: '', memberEmail: '', search: '', fromDate: '', toDate: '',
   });
   const [page, setPage] = useState(1);
   const pageSize = 20;
@@ -70,6 +76,7 @@ export default function MasterRequestsPage() {
   function handleSearch() {
     setAppliedFilters({ status, requestNumber, memberEmail, search, fromDate, toDate });
     setPage(1);
+    saveStatus(status);
   }
 
   function handleReset() {
@@ -81,6 +88,7 @@ export default function MasterRequestsPage() {
     setToDate('');
     setAppliedFilters({ status: '', requestNumber: '', memberEmail: '', search: '', fromDate: '', toDate: '' });
     setPage(1);
+    saveStatus('');
   }
 
   const rows = data?.items ?? [];

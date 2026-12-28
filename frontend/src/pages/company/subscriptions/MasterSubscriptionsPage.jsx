@@ -4,6 +4,7 @@ import { Search, X, BadgeCheck, AlertCircle, RefreshCw } from 'lucide-react';
 import { Button, Card, DataTable, EmptyState, PageTransition, Pill } from '../../../components/ui';
 import { usePortalChrome } from '../../../components/portal/portalChrome';
 import { apiGet } from '../../../lib/api';
+import { useLinkStatus, useVisitKey } from '../../../lib/useLinkStatus';
 import './master-subscriptions.css';
 
 const STATUS_OPTIONS = [
@@ -29,7 +30,12 @@ function formatDate(iso) {
 }
 
 export default function MasterSubscriptionsPage() {
-  const [status, setStatus] = useState('');
+  return <SubscriptionList key={useVisitKey()} />;
+}
+
+function SubscriptionList() {
+  const [linkStatus, saveStatus] = useLinkStatus(STATUS_OPTIONS);
+  const [status, setStatus] = useState(linkStatus);
   const [subscriptionNumber, setSubscriptionNumber] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
   const [search, setSearch] = useState('');
@@ -37,7 +43,7 @@ export default function MasterSubscriptionsPage() {
   const [toDate, setToDate] = useState('');
 
   const [appliedFilters, setAppliedFilters] = useState({
-    status: '', subscriptionNumber: '', memberEmail: '', search: '', fromDate: '', toDate: '',
+    status: linkStatus, subscriptionNumber: '', memberEmail: '', search: '', fromDate: '', toDate: '',
   });
   const [page, setPage] = useState(1);
   const pageSize = 20;
@@ -74,6 +80,7 @@ export default function MasterSubscriptionsPage() {
   function handleSearch() {
     setAppliedFilters({ status, subscriptionNumber, memberEmail, search, fromDate, toDate });
     setPage(1);
+    saveStatus(status);
   }
 
   function handleReset() {
@@ -85,6 +92,7 @@ export default function MasterSubscriptionsPage() {
     setToDate('');
     setAppliedFilters({ status: '', subscriptionNumber: '', memberEmail: '', search: '', fromDate: '', toDate: '' });
     setPage(1);
+    saveStatus('');
   }
 
   const rows = data?.items ?? [];
