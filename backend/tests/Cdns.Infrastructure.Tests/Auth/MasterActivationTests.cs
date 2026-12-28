@@ -112,6 +112,21 @@ public class MasterActivationTests
         Assert.False(tickets.TryPeek(AuthTicketStore.MasterActivation, ticket, out _)); // must sign in again
     }
 
+    [Theory]
+    [InlineData("Dir\0ector")]
+    [InlineData("Managing\tDirector")]
+    public async Task Profile_DesignationWithAControlCharacter_IsRefused_AndNothingIsSaved(string designation)
+    {
+        await using var db = SeedMaster(UserStatusType.NotActive);
+        var tickets = Tickets();
+
+        var result = await Activation(db, tickets, new RecordingActivityLogger())
+            .CompleteProfileAsync(Issue(tickets), Profile with { Designation = designation });
+
+        Assert.Equal(new CompleteProfileResult.ValidationError("InvalidDesignation", "designation"), result);
+        Assert.Equal("Old", db.Members.AsNoTracking().Single().FirstName);
+    }
+
     // ── eReg unavailable ──────────────────────────────────────────────────────
 
     [Fact]

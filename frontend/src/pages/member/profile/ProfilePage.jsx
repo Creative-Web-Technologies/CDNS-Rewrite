@@ -1,13 +1,15 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   User, Mail, Phone, IdCard, Briefcase, AtSign, ShieldCheck,
-  Camera, Trash2, AlertCircle, RefreshCw, Check,
+  Camera, Trash2, AlertCircle, RefreshCw, Check, Pencil,
 } from 'lucide-react';
 import { Button, Card, PageTransition, Pill } from '../../../components/ui';
 import { useToast } from '../../../components/ui/Toast';
 import { usePortalData } from '../../../components/portal/portalChrome';
+import { useAuth } from '../../../contexts/useAuth';
 import { apiGet, apiPost, apiPut, apiDelete, apiUpload } from '../../../lib/api';
 import { formatCountdown, useCountdown, waitText } from '../../../lib/useCountdown';
+import { cleanDetails, DETAIL_FIELDS, DETAIL_MESSAGES, validateDetails } from '../../../utils/personalDetails';
 import './profile.css';
 
 const ACCEPTED = ['image/png', 'image/jpeg', 'image/webp'];
@@ -87,7 +89,7 @@ export default function ProfilePage({ portal = 'member' }) {
   return (
     <PageTransition>
       <div className="profile-grid">
-        <ProfileCard profile={profile} photoVersion={photoVersion} onChanged={load} bumpPhotoVersion={bumpPhotoVersion} addToast={addToast} base={base} />
+        <ProfileCard profile={profile} setProfile={setProfile} photoVersion={photoVersion} onChanged={load} bumpPhotoVersion={bumpPhotoVersion} addToast={addToast} base={base} />
         <SecurityCard addToast={addToast} base={base} />
         <SignInCodeCard profile={profile} setProfile={setProfile} addToast={addToast} base={base} />
         <AutoCompleteCard profile={profile} setProfile={setProfile} addToast={addToast} base={base} />
@@ -98,13 +100,36 @@ export default function ProfilePage({ portal = 'member' }) {
 }
 
 // ── Profile details + photo ──────────────────────────────────────────────────
-function ProfileCard({ profile, photoVersion, onChanged, bumpPhotoVersion, addToast, base }) {
+function ProfileCard({ profile, setProfile, photoVersion, onChanged, bumpPhotoVersion, addToast, base }) {
   const fileRef = useRef(null);
   const [busy, setBusy] = useState(false);
   // Remember which cache-buster version failed so a newer one is retried
   // (derived — avoids a setState-in-effect on photoVersion change).
   const [failedVersion, setFailedVersion] = useState(null);
   const imgOk = failedVersion !== photoVersion;
+
+  const { updateUser } = useAuth();
+  const [editing, setEditing] = useState(false);
+  // Closing the form gives keyboard focus back to the Edit button that opened it.
+  const editRef = useRef(null);
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (editing || !returnFocus.current) return;
+    returnFocus.current = false;
+    editRef.current?.focus();
+  }, [editing]);
+
+  function closeForm() {
+    returnFocus.current = true;
+    setEditing(false);
+  }
+
+  function onSaved(saved) {
+    setProfile((p) => ({ ...p, ...saved }));
+    updateUser({ firstName: saved.firstName, lastName: saved.lastName }); // sidebar and greeting
+    closeForm();
+    addToast({ type: 'success', message: 'Your details have been updated.' });
+  }
 
   async function onPick(e) {
     const file = e.target.files?.[0];
@@ -152,17 +177,26 @@ function ProfileCard({ profile, photoVersion, onChanged, bumpPhotoVersion, addTo
     }
   }
 
+  // A photo change reloads the page's data, which would throw away unsaved details.
+  const photoLocked = busy || editing;
+
+  // While editing, the form holds the editable rows and the list keeps the read-only ones.
   const rows = [
-    { Icon: User, label: 'Full name', value: profile.fullName },
+    { Icon: User, label: 'Full name', value: profile.fullName, editable: true },
     { Icon: AtSign, label: 'Username', value: profile.userName },
     { Icon: Mail, label: 'Email', value: profile.email },
-    { Icon: Phone, label: 'Mobile', value: profile.mobile },
+    { Icon: Phone, label: 'Mobile', value: profile.mobile, editable: true },
     { Icon: IdCard, label: 'NIC', value: profile.nic },
-    { Icon: Briefcase, label: 'Designation', value: profile.designation },
-  ];
+    { Icon: Briefcase, label: 'Designation', value: profile.designation, editable: true },
+  ].filter((row) => !editing || !row.editable);
 
   return (
-    <Card eyebrow="Account" title="Profile" className="profile-card">
+    <Card eyebrow="Account" title="Profile" className="profile-card"
+      actions={!editing && (
+        <Button ref={editRef} variant="secondary" size="sm" icon={Pencil} disabled={busy} onClick={() => setEditing(true)}>
+          Edit
+        </Button>
+      )}>
       <div className="profile-photo">
         <div className="profile-photo__avatar">
           {imgOk && profile.hasProfileImage ? (
@@ -183,17 +217,19 @@ function ProfileCard({ profile, photoVersion, onChanged, bumpPhotoVersion, addTo
             className="profile-visually-hidden"
             onChange={onPick}
           />
-          <Button variant="secondary" size="sm" icon={Camera} disabled={busy} onClick={() => fileRef.current?.click()}>
+          <Button variant="secondary" size="sm" icon={Camera} disabled={photoLocked} onClick={() => fileRef.current?.click()}>
             {profile.hasProfileImage ? 'Change photo' : 'Upload photo'}
           </Button>
           {profile.hasProfileImage && (
-            <Button variant="ghost" size="sm" icon={Trash2} disabled={busy} onClick={onRemove}>
+            <Button variant="ghost" size="sm" icon={Trash2} disabled={photoLocked} onClick={onRemove}>
               Remove
             </Button>
           )}
           <p className="profile-photo__hint">JPG, PNG or WebP · up to 2 MB</p>
         </div>
       </div>
+
+      {editing && <DetailsForm profile={profile} base={base} onSaved={onSaved} onCancel={closeForm} />}
 
       <dl className="profile-details">
         {rows.map(({ Icon, label, value }) => (
@@ -204,6 +240,98 @@ function ProfileCard({ profile, photoVersion, onChanged, bumpPhotoVersion, addTo
         ))}
       </dl>
     </Card>
+  );
+}
+
+// ── Edit own details (inside the Profile card) ───────────────────────────────
+const DETAIL_INPUTS = {
+  firstName: { label: 'First name', autoComplete: 'given-name' },
+  lastName: { label: 'Last name', autoComplete: 'family-name' },
+  mobile: { label: 'Mobile', type: 'tel', autoComplete: 'tel' },
+  designation: { label: 'Designation', autoComplete: 'organization-title' },
+};
+
+function DetailsForm({ profile, base, onSaved, onCancel }) {
+  const formRef = useRef(null);
+  const [values, setValues] = useState(() =>
+    Object.fromEntries(DETAIL_FIELDS.map((f) => [f, profile[f] ?? ''])));
+  const [errors, setErrors] = useState({}); // { field: message }
+  const [saveError, setSaveError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const focusField = (name) => formRef.current?.elements[name]?.focus();
+  useEffect(() => { focusField(DETAIL_FIELDS[0]); }, []);
+
+  function showErrors(next) {
+    setErrors(next);
+    focusField(DETAIL_FIELDS.find((f) => next[f]));
+  }
+
+  function onChange(e) {
+    const { name, value } = e.target;
+    setValues((v) => ({ ...v, [name]: value }));
+    setErrors((prev) => ({ ...prev, [name]: undefined }));
+    setSaveError('');
+  }
+
+  async function onSubmit(e) {
+    e.preventDefault();
+    if (busy) return;
+
+    const details = cleanDetails(values);
+    const invalid = validateDetails(details);
+    setSaveError('');
+    if (Object.keys(invalid).length > 0) {
+      showErrors(invalid);
+      return;
+    }
+
+    setErrors({});
+    setBusy(true);
+    try {
+      onSaved(await apiPut(`${base}/details`, details));
+    } catch (err) {
+      // What was typed stays in the form.
+      if (DETAIL_MESSAGES[err.field]) showErrors({ [err.field]: DETAIL_MESSAGES[err.field] });
+      else setSaveError('Could not save your details. Please try again.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form ref={formRef} className="profile-form profile-form--details" onSubmit={onSubmit} noValidate aria-label="Edit your details">
+      <div className="profile-form__grid">
+        {DETAIL_FIELDS.map((name) => {
+          const { label, type = 'text', autoComplete } = DETAIL_INPUTS[name];
+          const id = `profile-${name}`;
+          return (
+            <div key={name} className="profile-field">
+              <label htmlFor={id}>{label}</label>
+              <input
+                id={id}
+                name={name}
+                type={type}
+                autoComplete={autoComplete}
+                required
+                readOnly={busy}
+                value={values[name]}
+                aria-invalid={errors[name] ? 'true' : undefined}
+                aria-describedby={errors[name] ? `${id}-error` : undefined}
+                onChange={onChange}
+              />
+              {errors[name] && <span id={`${id}-error`} className="profile-field__error" role="alert">{errors[name]}</span>}
+            </div>
+          );
+        })}
+      </div>
+
+      {saveError && <p className="profile-form__error" role="alert">{saveError}</p>}
+
+      <div className="profile-form__actions">
+        <Button type="submit" size="sm" icon={Check} disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button>
+        <Button variant="ghost" size="sm" disabled={busy} onClick={onCancel}>Cancel</Button>
+      </div>
+    </form>
   );
 }
 

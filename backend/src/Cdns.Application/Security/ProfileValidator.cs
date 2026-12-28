@@ -37,8 +37,17 @@ public static class ProfileValidator
     private static (string Code, string Field)? CheckDesignation(string? value)
     {
         var v = (value ?? "").Trim();
-        return v.Length is 0 or > 100 ? ("InvalidDesignation", "designation") : null;
+        // Free text, but no control characters: PostgreSQL cannot store a null character.
+        return v.Length is 0 or > 100 || v.Any(char.IsControl) ? ("InvalidDesignation", "designation") : null;
     }
+
+    // Used by Settings: only the fields people may change themselves.
+    public static (string Code, string Field)? ValidateDetails(
+        string firstName, string lastName, string mobile, string designation) =>
+        CheckName(firstName, "firstName") ??
+        CheckName(lastName, "lastName")   ??
+        CheckMobile(mobile)               ??
+        CheckDesignation(designation);
 
     // Used by master-activation profile fill (no email, no terms).
     public static (string Code, string Field)? ValidateProfile(

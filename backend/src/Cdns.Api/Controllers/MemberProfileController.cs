@@ -26,6 +26,16 @@ public sealed class MemberProfileController : ControllerBase
     public async Task<IActionResult> GetProfile(CancellationToken ct)
         => Ok(await _profile.GetProfileAsync(ct));
 
+    // PUT /api/member/profile/details  (own name, mobile and designation; the account is the session's)
+    [HttpPut("details")]
+    public async Task<IActionResult> UpdateDetails([FromBody] UpdateDetailsRequest body, CancellationToken ct)
+        => await _profile.UpdateDetailsAsync(body, ct) switch
+        {
+            UpdateDetailsResult.Success s => Ok(s),
+            UpdateDetailsResult.ValidationError e => BadRequest(new { code = e.Code, field = e.Field }),
+            _ => StatusCode(500),
+        };
+
     // POST /api/member/profile/change-password
     [HttpPost("change-password")]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordBody body, CancellationToken ct)

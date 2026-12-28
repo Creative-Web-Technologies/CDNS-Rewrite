@@ -31,6 +31,7 @@ public sealed class ProfileService : IProfileService
     private readonly OtpChallengeStore _otp;
     private readonly EmailedCodeSender _codes;
 
+    private const string UpdateDetailsOperation = "ProfileService.UpdateDetailsAsync";
     private const string ChangePasswordOperation = "ProfileService.ChangePasswordAsync";
     private const string ChangeEmailOperation = "ProfileService.ChangeNotificationEmailAsync";
 
@@ -95,6 +96,42 @@ public sealed class ProfileService : IProfileService
             mu.IsActiveOtp,
             PasswordResetService.ResolveRecipient(m.Email, mu.UserName),
             m.AutoCompleteEnabledAt is not null);
+    }
+
+    public async Task<UpdateDetailsResult> UpdateDetailsAsync(UpdateDetailsRequest request, CancellationToken ct = default)
+    {
+        // Cleaned the same way as signup and Master activation.
+        var firstName   = (request.FirstName ?? "").Trim();
+        var lastName    = (request.LastName ?? "").Trim();
+        var mobile      = (request.Mobile ?? "").Replace(" ", "");
+        var designation = (request.Designation ?? "").Trim();
+
+        if (ProfileValidator.ValidateDetails(firstName, lastName, mobile, designation) is { } invalid)
+            return new UpdateDetailsResult.ValidationError(invalid.Code, invalid.Field);
+
+        var mu = await LoadMemberUserAsync(ct);
+        var m = mu.Member;
+
+        var changed = new List<string>();
+        if (m.FirstName != firstName)     changed.Add("firstName");
+        if (m.LastName != lastName)       changed.Add("lastName");
+        if (m.Mobile != mobile)           changed.Add("mobile");
+        if (m.Designation != designation) changed.Add("designation");
+
+        if (changed.Count > 0)
+        {
+            m.FirstName   = firstName;
+            m.LastName    = lastName;
+            m.Mobile      = mobile;
+            m.Designation = designation;
+            await _db.SaveChangesAsync(ct);
+
+            // Which fields changed, never the old or new values.
+            await _activity.LogAsync(
+                mu.MemberId, MemberActivityEvent.PersonalDetailsChanged, UpdateDetailsOperation, string.Join(",", changed));
+        }
+
+        return new UpdateDetailsResult.Success(firstName, lastName, $"{firstName} {lastName}", mobile, designation);
     }
 
     /// <summary>

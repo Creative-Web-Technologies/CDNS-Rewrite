@@ -505,6 +505,7 @@ public sealed class MasterMemberService(
         nameof(MemberActivityEvent.LoginOtpChangeFailed) => "Failed sign-in code change",
         nameof(MemberActivityEvent.AutoCompleteEnabled) => "Auto-complete turned on",
         nameof(MemberActivityEvent.AutoCompleteDisabled) => "Auto-complete turned off",
+        nameof(MemberActivityEvent.PersonalDetailsChanged) => "Personal details changed",
         _ => activity ?? "Unknown",
     };
 

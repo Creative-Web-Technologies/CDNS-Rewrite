@@ -127,6 +127,24 @@ public class AuthEmailFlowTests
         Assert.False(_otp.TryRecordSend(AuthCacheKeys.SignupSends(Email)).Allowed);
     }
 
+    [Theory]
+    [InlineData("Cle\0rk")]
+    [InlineData("Senior\tClerk")]
+    public async Task Signup_DesignationWithAControlCharacter_IsRefused_AndNothingIsSavedOrSent(string designation)
+    {
+        using var db = TestHelpers.CreateDb(ActivityTestDoubles.NewDbName());
+        var mail = new FakeMailService(result: true);
+        var request = Request();
+        request.Designation = designation;
+
+        var response = await new TinOkSignupService(db, mail, _otp, _passes, _tickets).RegisterAsync(request);
+
+        Assert.False(response.Success);
+        Assert.Equal(("InvalidDesignation", "designation"), (response.Code, response.Field));
+        Assert.Empty(db.TemporaryMembers);
+        Assert.Empty(mail.Sent);
+    }
+
     // ── Signup: verify the code, then set the password ───────────────────
 
     private const string NewPassword = "NewPass#123";

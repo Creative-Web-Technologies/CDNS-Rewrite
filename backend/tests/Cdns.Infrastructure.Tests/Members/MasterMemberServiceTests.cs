@@ -289,6 +289,7 @@ public class MasterMemberServiceTests
         Assert.Contains("Sign-in code turned on", labels);
         Assert.Contains("Auto-complete turned on", labels);
         Assert.Contains("Auto-complete turned off", labels);
+        Assert.Contains("Personal details changed", labels);
         Assert.Empty(labels.Intersect(Enum.GetNames<MemberActivityEvent>())); // no raw event name is shown
     }
 

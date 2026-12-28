@@ -34,6 +34,11 @@ public enum MemberActivityEvent
     /// side. Belongs to one company, so it is never listed as an account event.
     /// </summary>
     CusDecAutoCompleted,
+    /// <summary>
+    /// The member changed their own name, mobile or designation. The reason lists which fields
+    /// changed, never the values.
+    /// </summary>
+    PersonalDetailsChanged,
 }
 
 /// <summary>

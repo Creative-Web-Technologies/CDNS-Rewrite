@@ -36,6 +36,12 @@ export function AuthProvider({ children }) {
     refreshUser().finally(() => setLoading(false));
   }, [refreshUser]);
 
+  // Applies a change the server has already saved (e.g. a new name). No request, so a
+  // network failure cannot sign the user out the way a failed refreshUser() does.
+  const updateUser = useCallback((patch) => {
+    setUser((u) => (u ? { ...u, ...patch } : u));
+  }, []);
+
   const logout = useCallback(async () => {
     try { await apiPost('/api/auth/logout', {}); } catch { /* best-effort */ }
     clearAuthToken();
@@ -43,7 +49,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, logout, refreshUser, updateUser }}>
       {children}
     </AuthContext.Provider>
   );

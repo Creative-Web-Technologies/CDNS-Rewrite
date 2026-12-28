@@ -9,6 +9,9 @@ public interface IProfileService
 {
     Task<ProfileDto> GetProfileAsync(CancellationToken ct = default);
 
+    /// <summary>Changes the member's own name, mobile and designation, with the same rules as signup.</summary>
+    Task<UpdateDetailsResult> UpdateDetailsAsync(UpdateDetailsRequest request, CancellationToken ct = default);
+
     Task<ChangePasswordResult> ChangePasswordAsync(string currentPassword, string newPassword, CancellationToken ct = default);
 
     /// <summary>Sets the notification email; a null/blank value clears it (falls back to the account email).</summary>
