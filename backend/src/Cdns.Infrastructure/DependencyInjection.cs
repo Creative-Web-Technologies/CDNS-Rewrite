@@ -95,6 +95,7 @@ public static class DependencyInjection
         services.AddScoped<IMasterMemberService, MasterMemberService>();
         services.AddScoped<CusDecSubscriptionScope>();
         services.AddScoped<ICusDecService, CusDecService>();
+        services.AddScoped<ICusDecAutoCompleteService, CusDecAutoCompleteService>();
         services.AddScoped<IContainerService, ContainerService>();
 
         // Member-portal "other sections": notifications, support, settings.

@@ -282,10 +282,13 @@ public class MasterMemberServiceTests
         var labels = (await ServiceFor(db, MasterMemberSeed.MasterA).GetActivityAsync(MasterMemberSeed.Alice, 1, 100))!
             .Items.Where(i => i.Category == "Account").Select(i => i.Action).ToList();
 
-        Assert.Equal(Enum.GetValues<MemberActivityEvent>().Length, labels.Count);
+        // Every event but CusDecAutoCompleted, which belongs to one company (CusDecAutoCompleteTests).
+        Assert.Equal(Enum.GetValues<MemberActivityEvent>().Length - 1, labels.Count);
         Assert.Contains("Master account activated", labels);
         Assert.Contains("Signed up", labels);
         Assert.Contains("Sign-in code turned on", labels);
+        Assert.Contains("Auto-complete turned on", labels);
+        Assert.Contains("Auto-complete turned off", labels);
         Assert.Empty(labels.Intersect(Enum.GetNames<MemberActivityEvent>())); // no raw event name is shown
     }
 

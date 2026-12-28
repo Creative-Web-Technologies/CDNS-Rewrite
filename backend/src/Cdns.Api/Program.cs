@@ -202,11 +202,10 @@ if (app.Environment.IsDevelopment())
     await MemberPortalSeedData.SeedAsync(db);
 
     app.MapOpenApi();
-
-    // Development-only maintenance endpoints (e.g. subscription key backfill).
-    // Not registered at all outside Development.
-    app.MapDevSubscriptionEndpoints();
 }
+
+// Development-only maintenance and testing endpoints. Maps nothing outside Development.
+app.MapDevEndpoints();
 
 app.MapHealthChecks("/health");
 app.MapAuthEndpoints();

@@ -227,7 +227,8 @@ public sealed class CusDecService : ICusDecService
     // One conditional UPDATE claims this side only while it is still unclaimed and not
     // disclaimed. The database checks that condition under the row lock, so two requests
     // racing for the same side cannot both match. A request that changes nothing reads the
-    // side again to say why. Nothing runs after the write: no notification, email or log.
+    // side again to say why. The same UPDATE blocks automatic completion when the member has
+    // it on and the CusDec is already finished: those are left for the member to complete.
     public async Task<CusDecActionResponse> AcknowledgeAsync(
         long memberSubscriptionId, long cusDecId, CancellationToken ct = default)
     {
@@ -237,20 +238,30 @@ public sealed class CusDecService : ICusDecService
         var isDeclarant = IsDeclarant(sub);
         var me = _currentUser.MemberId;
         var now = _clock.Now().UtcDateTime;
+        var finished = CusDecOutcomes.Finished(
+            _db, await CusDecFinishingRules.LoadAsync(_db, ct), _db.CusDecs.Where(c => c.CusDecId == cusDecId));
 
-        var claimed = isDeclarant
-            ? await SideScoped(sub)
-                .Where(c => c.CusDecId == cusDecId
-                    && c.DeclarantClaimedById == null && c.DeclarantDisclaimedById == null)
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(c => c.DeclarantClaimedById, (long?)me)
-                    .SetProperty(c => c.DeclarantClaimedDateTime, (DateTime?)now), ct)
-            : await SideScoped(sub)
-                .Where(c => c.CusDecId == cusDecId
-                    && c.ConsigneeClaimedById == null && c.ConsigneeDisclaimedById == null)
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(c => c.ConsigneeClaimedById, (long?)me)
-                    .SetProperty(c => c.ConsigneeClaimedDateTime, (DateTime?)now), ct);
+        int claimed;
+        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
+        {
+            var autoComplete = await CusDecCompletion.LockSettingAsync(_db, me, ct);
+            claimed = isDeclarant
+                ? await SideScoped(sub)
+                    .Where(c => c.CusDecId == cusDecId
+                        && c.DeclarantClaimedById == null && c.DeclarantDisclaimedById == null)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(c => c.DeclarantClaimedById, (long?)me)
+                        .SetProperty(c => c.DeclarantClaimedDateTime, (DateTime?)now)
+                        .SetProperty(c => c.DeclarantAutoCompleteBlocked, c => autoComplete && finished.Any()), ct)
+                : await SideScoped(sub)
+                    .Where(c => c.CusDecId == cusDecId
+                        && c.ConsigneeClaimedById == null && c.ConsigneeDisclaimedById == null)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(c => c.ConsigneeClaimedById, (long?)me)
+                        .SetProperty(c => c.ConsigneeClaimedDateTime, (DateTime?)now)
+                        .SetProperty(c => c.ConsigneeAutoCompleteBlocked, c => autoComplete && finished.Any()), ct);
+            await tx.CommitAsync(ct);
+        }
 
         if (claimed == 1)
             return await OutcomeAsync(CusDecActionStatus.Ok, sub, cusDecId, ct);
@@ -270,8 +281,8 @@ public sealed class CusDecService : ICusDecService
         return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
     }
 
-    // Claim and disclaim columns for one side, read fresh as a projection (no tracked entity).
-    private sealed record SideState(long? ClaimedById, long? DisclaimedById);
+    // One side's columns, read fresh as a projection (no tracked entity).
+    private sealed record SideState(long? ClaimedById, long? DisclaimedById, DateTime? CompletedAt);
 
     private Task<SideState?> ReadSideAsync(MemberSubscription sub, long cusDecId, CancellationToken ct)
     {
@@ -280,7 +291,8 @@ public sealed class CusDecService : ICusDecService
             .Where(c => c.CusDecId == cusDecId)
             .Select(c => new SideState(
                 isDeclarant ? c.DeclarantClaimedById : c.ConsigneeClaimedById,
-                isDeclarant ? c.DeclarantDisclaimedById : c.ConsigneeDisclaimedById))
+                isDeclarant ? c.DeclarantDisclaimedById : c.ConsigneeDisclaimedById,
+                isDeclarant ? c.DeclarantCompletedDateTime : c.ConsigneeCompletedDateTime))
             .FirstOrDefaultAsync(ct);
     }
 
@@ -335,40 +347,32 @@ public sealed class CusDecService : ICusDecService
 
     // ── Endpoint 6: complete ──────────────────────────────────────────────────
 
+    // One conditional UPDATE, as in acknowledge: it matches only a side that this member
+    // acknowledged, that is still open and that is finished (exited or cancelled). Automatic
+    // completion may get there first; the answer is then Ok, as for any completed side.
     public async Task<CusDecActionResponse> CompleteAsync(
         long memberSubscriptionId, long cusDecId, CancellationToken ct = default)
     {
         var access = await ResolveSubscriptionAsync(memberSubscriptionId, ct);
         if (!access.IsOk) return CusDecActionResponse.Denied(access.Code);
         var sub = access.Value!;
-        var isDeclarant = IsDeclarant(sub);
+        var me = _currentUser.MemberId;
 
-        var cusDec = await SideScoped(sub).FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
-        if (cusDec is null || !BelongsToSubscription(cusDec, sub, isDeclarant))
-            return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
+        var rules = await CusDecFinishingRules.LoadAsync(_db, ct);
+        var open = CusDecCompletion.OpenFor(SideScoped(sub).Where(c => c.CusDecId == cusDecId), SideOf(sub), me);
+        var completed = await CusDecCompletion.CompleteAsync(
+            CusDecOutcomes.Finished(_db, rules, open), SideOf(sub), me, _clock.Now().UtcDateTime, ct);
+        if (completed == 1)
+            return await OutcomeAsync(CusDecActionStatus.Ok, sub, cusDecId, ct);
 
-        var claimedBy    = isDeclarant ? cusDec.DeclarantClaimedById    : cusDec.ConsigneeClaimedById;
-        var disclaimedBy = isDeclarant ? cusDec.DeclarantDisclaimedById : cusDec.ConsigneeDisclaimedById;
-        var completedAt  = isDeclarant ? cusDec.DeclarantCompletedDateTime : cusDec.ConsigneeCompletedDateTime;
-
-        if (disclaimedBy is not null) return CusDecActionResponse.Of(CusDecActionStatus.AlreadyDisclaimed);
-        if (claimedBy is null)        return CusDecActionResponse.Of(CusDecActionStatus.NotClaimed);
-        if (claimedBy != _currentUser.MemberId) return CusDecActionResponse.Of(CusDecActionStatus.NotClaimant);
-
-        if (completedAt is null) // idempotent
-        {
-            // Completion guard: a status history row must match the lookup (both tables).
-            if (await CusDecOutcomes.LoadAsync(_db, cusDecId, ct) == CusDecOutcome.None)
-                return CusDecActionResponse.Of(CusDecActionStatus.NotReadyToComplete);
-
-            var now = _clock.Now().UtcDateTime;
-            var me = _currentUser.MemberId;
-            if (isDeclarant) { cusDec.DeclarantCompletedById = me; cusDec.DeclarantCompletedDateTime = now; }
-            else             { cusDec.ConsigneeCompletedById = me; cusDec.ConsigneeCompletedDateTime = now; }
-            await _db.SaveChangesAsync(ct);
-        }
-
-        return CusDecActionResponse.Of(CusDecActionStatus.Ok, await BuildSingleItemAsync(sub, cusDecId, ct));
+        // Nothing changed: say why, from a fresh read of this side.
+        var side = await ReadSideAsync(sub, cusDecId, ct);
+        if (side is null) return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
+        if (side.DisclaimedById is not null) return CusDecActionResponse.Of(CusDecActionStatus.AlreadyDisclaimed);
+        if (side.ClaimedById is null) return CusDecActionResponse.Of(CusDecActionStatus.NotClaimed);
+        if (side.ClaimedById != me) return CusDecActionResponse.Of(CusDecActionStatus.NotClaimant);
+        if (side.CompletedAt is null) return CusDecActionResponse.Of(CusDecActionStatus.NotReadyToComplete);
+        return await OutcomeAsync(CusDecActionStatus.Ok, sub, cusDecId, ct); // already completed
     }
 
     // ── Endpoint 7: reopen ────────────────────────────────────────────────────
@@ -379,26 +383,20 @@ public sealed class CusDecService : ICusDecService
         var access = await ResolveSubscriptionAsync(memberSubscriptionId, ct);
         if (!access.IsOk) return CusDecActionResponse.Denied(access.Code);
         var sub = access.Value!;
-        var isDeclarant = IsDeclarant(sub);
+        var me = _currentUser.MemberId;
 
-        var cusDec = await SideScoped(sub).FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
-        if (cusDec is null || !BelongsToSubscription(cusDec, sub, isDeclarant))
-            return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
-
-        var completedAt = isDeclarant ? cusDec.DeclarantCompletedDateTime : cusDec.ConsigneeCompletedDateTime;
-        // Only the claimant may reopen (also refused when nobody has claimed it).
-        var reopenClaimedBy = isDeclarant ? cusDec.DeclarantClaimedById : cusDec.ConsigneeClaimedById;
-        if (reopenClaimedBy != _currentUser.MemberId)
-            return CusDecActionResponse.Of(CusDecActionStatus.NotClaimant);
-
-        if (completedAt is not null) // no-op if not completed
+        var reopened = await CusDecCompletion.ReopenAsync(
+            SideScoped(sub).Where(c => c.CusDecId == cusDecId), SideOf(sub), me, ct);
+        if (reopened == 0)
         {
-            if (isDeclarant) { cusDec.DeclarantCompletedById = null; cusDec.DeclarantCompletedDateTime = null; }
-            else             { cusDec.ConsigneeCompletedById = null; cusDec.ConsigneeCompletedDateTime = null; }
-            await _db.SaveChangesAsync(ct);
+            var side = await ReadSideAsync(sub, cusDecId, ct);
+            if (side is null) return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
+            // Only the claimant may reopen (also refused when nobody has claimed it).
+            if (side.ClaimedById != me) return CusDecActionResponse.Of(CusDecActionStatus.NotClaimant);
+            // Otherwise it was not completed: nothing to do.
         }
 
-        return CusDecActionResponse.Of(CusDecActionStatus.Ok, await BuildSingleItemAsync(sub, cusDecId, ct));
+        return await OutcomeAsync(CusDecActionStatus.Ok, sub, cusDecId, ct);
     }
 
     // ── Endpoint 9: detail ───────────────────────────────────────────────────
@@ -739,8 +737,8 @@ public sealed class CusDecService : ICusDecService
 
     // ── Current status (page rows only) ───────────────────────────────────────
 
-    // Labels and the current status only. Exit and completion are decided by the
-    // completion-rule lookup (CusDecCompletionRuleLoader), not by status text here.
+    // Labels and the current status only. Exited, cancelled and whether a CusDec can be
+    // completed are decided by CusDecOutcomes, not by status text here.
     private async Task<Dictionary<long, CusDecCurrentStatus>> LoadCurrentStatusesAsync(
         List<PageRow> rows, CancellationToken ct)
     {
@@ -855,14 +853,11 @@ public sealed class CusDecService : ICusDecService
         return "tracking";
     }
 
-    private static bool BelongsToSubscription(CusDec c, MemberSubscription sub, bool isDeclarant)
-    {
-        var sideCompanyId = isDeclarant ? c.DeclarantCompanyId : c.ConsigneeCompanyId;
-        return sideCompanyId == sub.CompanyId;
-    }
-
     private static bool IsDeclarant(MemberSubscription sub) =>
         sub.SubscriptionTypeEnum == (int)SubscriptionTypeEnum.Declarant;
+
+    private static CusDecSide SideOf(MemberSubscription sub) =>
+        IsDeclarant(sub) ? CusDecSide.Declarant : CusDecSide.Consignee;
 
     private static bool IsAcknowledgementOnly(int actionType) =>
         actionType == (int)SubscriptionActionTypeEnum.OnlyForAcknowledgement;

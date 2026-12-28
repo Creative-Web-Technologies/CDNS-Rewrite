@@ -18,7 +18,8 @@ public sealed record ProfileDto(
     bool HasProfileImage,
     int MemberType,
     bool LoginOtpEnabled,
-    string LoginOtpEmail);
+    string LoginOtpEmail,
+    bool AutoCompleteEnabled);
 
 /// <summary>A profile image ready to stream to the authenticated owner.</summary>
 public sealed record ProfilePhoto(byte[] Content, string ContentType);

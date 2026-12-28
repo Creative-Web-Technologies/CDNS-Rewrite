@@ -328,22 +328,6 @@ public class CusDecMemberVisibilityTests
         Assert.False(colleagueDone.CanReopen);
     }
 
-    [Fact]
-    public async Task Member_CompleteAndReopen_ColleagueRows_ReturnNotClaimant()
-    {
-        var h = Build(nameof(Member_CompleteAndReopen_ColleagueRows_ReturnNotClaimant), new FakeCurrentUser(MeId), MeId);
-        await using var _ = h.Db;
-
-        Assert.Equal(CusDecActionStatus.NotClaimant, (await h.Service.CompleteAsync(SubId, OtherInProgress)).Status);
-        Assert.Equal(CusDecActionStatus.NotClaimant, (await h.Service.CompleteAsync(SubId, OtherCompleted)).Status);
-        Assert.Equal(CusDecActionStatus.NotClaimant, (await h.Service.ReopenAsync(SubId, OtherCompleted)).Status);
-
-        // Nothing was written to the colleague's rows.
-        var stored = await h.Db.CusDecs.AsNoTracking().SingleAsync(c => c.CusDecId == OtherCompleted);
-        Assert.Equal(OtherId, stored.DeclarantClaimedById);
-        Assert.NotNull(stored.DeclarantCompletedDateTime);
-    }
-
 
     // ── Master: the same company side, unchanged ─────────────────────────────
 

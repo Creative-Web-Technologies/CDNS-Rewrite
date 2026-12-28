@@ -27,6 +27,13 @@ public enum MemberActivityEvent
     LoginOtpDisabled,
     /// <summary>A wrong password or code while turning the sign-in code on or off.</summary>
     LoginOtpChangeFailed,
+    AutoCompleteEnabled,
+    AutoCompleteDisabled,
+    /// <summary>
+    /// CDNS completed one side of a CusDec for the member. ActivityJson holds the CusDec id and the
+    /// side. Belongs to one company, so it is never listed as an account event.
+    /// </summary>
+    CusDecAutoCompleted,
 }
 
 /// <summary>

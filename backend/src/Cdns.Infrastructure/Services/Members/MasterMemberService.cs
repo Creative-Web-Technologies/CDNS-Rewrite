@@ -9,6 +9,7 @@ using Cdns.Domain.Entities.MemberLoginTables;
 using Cdns.Domain.Entities.MemberSignupTables;
 using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Persistence;
+using Cdns.Infrastructure.Services.Cusdec;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cdns.Infrastructure.Services.Members;
@@ -30,7 +31,11 @@ public sealed class MasterMemberService(
 
     private const string LoginFailed = nameof(MemberActivityEvent.LoginFailed);
     private const string AccountLocked = nameof(MemberActivityEvent.AccountLocked);
-    private static readonly string[] AccountEvents = Enum.GetNames<MemberActivityEvent>();
+    // An automatic completion belongs to one company, so it is not an account event: listing it here
+    // would show it to the Masters of the member's other companies. GetActivityAsync shows it on the
+    // CusDec's own row instead, which is limited to the Master's companies.
+    private static readonly string[] AccountEvents = Enum.GetNames<MemberActivityEvent>()
+        .Where(e => e != nameof(MemberActivityEvent.CusDecAutoCompleted)).ToArray();
 
     // ── Members list and detail ───────────────────────────────────────────────
 
@@ -236,13 +241,14 @@ public sealed class MasterMemberService(
             .Take(pageSize)
             .ToList();
 
+        var automatic = await AutomaticCompletionsAsync(memberId, pageRows, ct);
         var names = await ActorNamesAsync(
             pageRows.Where(r => r.ActorId is not null && r.ActorId != memberId)
                     .Select(r => r.ActorId!.Value).Distinct().ToList(), ct);
 
         var items = pageRows.Select(r => new MemberActivityItemDto(
             $"{r.Rank}:{r.Id}",
-            r.Category, r.Action, r.At,
+            r.Category, automatic.Contains((r.Rank, r.Id)) ? "Completed automatically" : r.Action, r.At,
             r.ActorId == memberId ? "Member"
                 : r.ActorId is not null && names.TryGetValue(r.ActorId.Value, out var n) ? n
                 : r.ActorId is not null ? "Master"
@@ -250,6 +256,31 @@ public sealed class MasterMemberService(
             r.Detail)).ToList();
 
         return new PagedResult<MemberActivityItemDto>(items, total, page, pageSize);
+    }
+
+    /// <summary>
+    /// Which of these completions were automatic. The history row must be for the same CusDec, side
+    /// and time as the completion, so one that was reopened and completed by hand is not matched.
+    /// </summary>
+    private async Task<HashSet<(int Rank, long CusDecId)>> AutomaticCompletionsAsync(
+        long memberId, List<ActivityRow> rows, CancellationToken ct)
+    {
+        var completions = rows.Where(r => r.Rank is RankDeclarantCompleted or RankConsigneeCompleted).ToList();
+        if (completions.Count == 0) return [];
+
+        var times = completions.Select(r => r.At).Distinct().ToList();
+        var history = (await db.MemberActivityLogs
+                .Where(a => a.MemberId == memberId
+                            && a.Activity == nameof(MemberActivityEvent.CusDecAutoCompleted)
+                            && a.LogDateTime != null && times.Contains(a.LogDateTime.Value))
+                .Select(a => new { At = a.LogDateTime!.Value, a.ActivityJson })
+                .ToListAsync(ct))
+            .Select(a => (a.At, a.ActivityJson)).ToHashSet();
+
+        return completions
+            .Where(r => history.Contains((r.At, CusDecAutoCompleteService.HistoryDetails(
+                r.Id, r.Rank == RankDeclarantCompleted ? CusDecSide.Declarant : CusDecSide.Consignee))))
+            .Select(r => (r.Rank, r.Id)).ToHashSet();
     }
 
     // ── Scope and status helpers ──────────────────────────────────────────────
@@ -472,6 +503,8 @@ public sealed class MasterMemberService(
         nameof(MemberActivityEvent.LoginOtpEnabled) => "Sign-in code turned on",
         nameof(MemberActivityEvent.LoginOtpDisabled) => "Sign-in code turned off",
         nameof(MemberActivityEvent.LoginOtpChangeFailed) => "Failed sign-in code change",
+        nameof(MemberActivityEvent.AutoCompleteEnabled) => "Auto-complete turned on",
+        nameof(MemberActivityEvent.AutoCompleteDisabled) => "Auto-complete turned off",
         _ => activity ?? "Unknown",
     };
 
@@ -537,7 +570,7 @@ public sealed class MasterMemberService(
                                   && c.DeclarantDisclaimedById == memberId && c.DeclarantDisclaimedDateTime != null),
             c => c.DeclarantDisclaimedDateTime!.Value, c => c.CusDecId,
             c => new CusDecRow(c.DeclarantDisclaimedDateTime!.Value, c.CusDecId, c.CusDecNumber))),
-        (4, "Declarant", "Completed", new(
+        (RankDeclarantCompleted, "Declarant", "Completed", new(
             db.CusDecs.Where(c => c.DeclarantCompanyId != null && companyIds.Contains(c.DeclarantCompanyId.Value)
                                   && c.DeclarantCompletedById == memberId && c.DeclarantCompletedDateTime != null),
             c => c.DeclarantCompletedDateTime!.Value, c => c.CusDecId,
@@ -552,7 +585,7 @@ public sealed class MasterMemberService(
                                   && c.ConsigneeDisclaimedById == memberId && c.ConsigneeDisclaimedDateTime != null),
             c => c.ConsigneeDisclaimedDateTime!.Value, c => c.CusDecId,
             c => new CusDecRow(c.ConsigneeDisclaimedDateTime!.Value, c.CusDecId, c.CusDecNumber))),
-        (7, "Consignee", "Completed", new(
+        (RankConsigneeCompleted, "Consignee", "Completed", new(
             db.CusDecs.Where(c => c.ConsigneeCompanyId != null && companyIds.Contains(c.ConsigneeCompanyId.Value)
                                   && c.ConsigneeCompletedById == memberId && c.ConsigneeCompletedDateTime != null),
             c => c.ConsigneeCompletedDateTime!.Value, c => c.CusDecId,
@@ -623,6 +656,8 @@ public sealed class MasterMemberService(
     internal sealed record DeactivatedRow(DateTimeOffset At, long? MasterMemberId, long? EmployeeId, string? Comment, long Id);
     // Source ranks fix the order of sources that share a timestamp (see GetActivityAsync).
     private const int RankAccount = 1;
+    private const int RankDeclarantCompleted = 4;
+    private const int RankConsigneeCompleted = 7;
     private const int RankRequested = 8;
     private const int RankResponded = 9;
     private const int RankDeactivated = 10;

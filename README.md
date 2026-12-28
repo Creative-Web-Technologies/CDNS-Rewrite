@@ -239,6 +239,10 @@ cp backend/src/Cdns.Worker/appsettings.Development.example.json backend/src/Cdns
 
 Then fill in the same connection string values in `backend/src/Cdns.Worker/appsettings.Development.json`.
 
+Set `Cdns:MemberSubscriptionSecret` there to the same value as the API. The Worker needs it to check
+subscriptions before it completes CusDecs automatically; without it, it logs an error and completes nothing.
+`CusDecAutoComplete:IntervalMinutes` sets how often it runs (default 5).
+
 In non-local environments (CI, staging, production), supply the connection string as an environment variable instead.
 Note the double underscore (`__`), which is the .NET environment-variable hierarchy separator:
 

@@ -611,6 +611,22 @@ public class CusDecClaimVisibilityPostgresTests
         string? search = null, int page = 1, int pageSize = 10, bool onlyMine = false)
         => new(tab, state, search, null, null, null, null, page, pageSize, null, null, null, onlyMine);
 
+    [ClaimPostgresFact]
+    public async Task Member_CompleteAndReopen_ColleagueRows_ReturnNotClaimant()
+    {
+        var h = Build(new FakeCurrentUser(MeId), MeId);
+        await using var _ = h.Db;
+
+        Assert.Equal(CusDecActionStatus.NotClaimant, (await h.Service.CompleteAsync(SubId, OtherInProgress)).Status);
+        Assert.Equal(CusDecActionStatus.NotClaimant, (await h.Service.CompleteAsync(SubId, OtherCompleted)).Status);
+        Assert.Equal(CusDecActionStatus.NotClaimant, (await h.Service.ReopenAsync(SubId, OtherCompleted)).Status);
+
+        // Nothing was written to the colleague's rows.
+        var stored = await h.Db.CusDecs.AsNoTracking().SingleAsync(c => c.CusDecId == OtherCompleted);
+        Assert.Equal(OtherId, stored.DeclarantClaimedById);
+        Assert.NotNull(stored.DeclarantCompletedDateTime);
+    }
+
     // ── Member: acknowledge, disclaim on colleague rows ───────────────────────
 
     [ClaimPostgresFact]

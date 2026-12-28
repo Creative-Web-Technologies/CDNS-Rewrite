@@ -3,7 +3,7 @@ import {
   User, Mail, Phone, IdCard, Briefcase, AtSign, ShieldCheck,
   Camera, Trash2, AlertCircle, RefreshCw, Check,
 } from 'lucide-react';
-import { Button, Card, PageTransition } from '../../../components/ui';
+import { Button, Card, PageTransition, Pill } from '../../../components/ui';
 import { useToast } from '../../../components/ui/Toast';
 import { usePortalData } from '../../../components/portal/portalChrome';
 import { apiGet, apiPost, apiPut, apiDelete, apiUpload } from '../../../lib/api';
@@ -90,6 +90,7 @@ export default function ProfilePage({ portal = 'member' }) {
         <ProfileCard profile={profile} photoVersion={photoVersion} onChanged={load} bumpPhotoVersion={bumpPhotoVersion} addToast={addToast} base={base} />
         <SecurityCard addToast={addToast} base={base} />
         <SignInCodeCard profile={profile} setProfile={setProfile} addToast={addToast} base={base} />
+        <AutoCompleteCard profile={profile} setProfile={setProfile} addToast={addToast} base={base} />
         <NotificationEmailCard profile={profile} setProfile={setProfile} addToast={addToast} base={base} />
       </div>
     </PageTransition>
@@ -401,6 +402,38 @@ function SignInCodeCard({ profile, setProfile, addToast, base }) {
           )}
         </div>
       </form>
+    </Card>
+  );
+}
+
+// ── Automatic CusDec completion ──────────────────────────────────────────────
+function AutoCompleteCard({ profile, setProfile, addToast, base }) {
+  const on = profile.autoCompleteEnabled;
+  const [busy, setBusy] = useState(false);
+
+  async function toggle() {
+    setBusy(true);
+    try {
+      const res = await apiPut(`${base}/auto-complete`, { enabled: !on });
+      setProfile((p) => ({ ...p, autoCompleteEnabled: res.autoCompleteEnabled }));
+      addToast({ type: 'success', message: `Auto-complete is ${res.autoCompleteEnabled ? 'on' : 'off'}.` });
+    } catch {
+      addToast({ type: 'error', message: 'Could not change this setting. Please try again.' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card eyebrow="CusDecs" title="Auto-complete CusDecs" className="profile-card"
+      actions={<Pill tone={on ? 'green' : 'grey'}>{on ? 'On' : 'Off'}</Pill>}>
+      <p className="profile-effective">
+        When a CusDec you acknowledged reaches a final status, CDNS completes it for you. CusDecs that
+        already have a final status, and any you reopen, are left for you to complete.
+      </p>
+      <div className="profile-form__actions">
+        <Button type="button" size="sm" disabled={busy} onClick={toggle}>{on ? 'Turn off' : 'Turn on'}</Button>
+      </div>
     </Card>
   );
 }

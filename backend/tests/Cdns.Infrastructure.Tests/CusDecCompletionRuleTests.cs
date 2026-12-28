@@ -16,7 +16,7 @@ namespace Cdns.Infrastructure.Tests;
 
 /// <summary>
 /// Completion rule end to end, against the in-memory provider: the list, detail and
-/// timeline flags, the Complete and Reopen guards, both status tables, hidden rows,
+/// timeline flags, both status tables, hidden rows,
 /// office scope, a rule inserted at run time, and the dashboard exit count.
 /// </summary>
 public class CusDecCompletionRuleTests
@@ -264,90 +264,7 @@ public class CusDecCompletionRuleTests
         Assert.False(items[2].CanComplete);
     }
 
-    // ── Complete guard ───────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task Complete_refused_when_no_rule_matches()
-    {
-        var h = NewHarness(nameof(Complete_refused_when_no_rule_matches));
-        await using var _ = h.Db;
-        AddCusDec(h.Db, 1);
-        AddStatus(h.Db, 1, "Registered", StatusBase);
-        await h.Db.SaveChangesAsync();
-
-        var r = await h.Service.CompleteAsync(SubId, 1);
-        Assert.Equal(CusDecActionStatus.NotReadyToComplete, r.Status);
-        Assert.Null((await h.Db.CusDecs.FindAsync(1L))!.DeclarantCompletedById);
-    }
-
-    [Fact]
-    public async Task Complete_succeeds_for_cancelled_match()
-    {
-        var h = NewHarness(nameof(Complete_succeeds_for_cancelled_match));
-        await using var _ = h.Db;
-        AddCusDec(h.Db, 1);
-        AddStatus(h.Db, 1, "Cancelled", StatusBase);
-        await h.Db.SaveChangesAsync();
-
-        var r = await h.Service.CompleteAsync(SubId, 1);
-        Assert.Equal(CusDecActionStatus.Ok, r.Status);
-        Assert.Equal("completed", r.Item!.Tab);
-    }
-
-    [Fact]
-    public async Task Complete_refused_for_non_claimant()
-    {
-        var h = NewHarness(nameof(Complete_refused_for_non_claimant));
-        await using var _ = h.Db;
-        AddCusDec(h.Db, 1, claimedBy: OtherMember);
-        AddStatus(h.Db, 1, "Totally exited", StatusBase);
-        await h.Db.SaveChangesAsync();
-
-        var r = await h.Service.CompleteAsync(SubId, 1);
-        Assert.Equal(CusDecActionStatus.NotClaimant, r.Status);
-        Assert.Null((await h.Db.CusDecs.FindAsync(1L))!.DeclarantCompletedById);
-    }
-
-    [Fact]
-    public async Task Complete_is_idempotent_even_if_the_rule_no_longer_matches()
-    {
-        var h = NewHarness(nameof(Complete_is_idempotent_even_if_the_rule_no_longer_matches));
-        await using var _ = h.Db;
-        AddCusDec(h.Db, 1, completedBy: MemberOwner, completedAt: StatusBase);
-        AddStatus(h.Db, 1, "Registered", StatusBase);
-        await h.Db.SaveChangesAsync();
-
-        var r = await h.Service.CompleteAsync(SubId, 1);
-        Assert.Equal(CusDecActionStatus.Ok, r.Status);
-    }
-
     // ── Reopen guard ─────────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task Reopen_allowed_for_claimant()
-    {
-        var h = NewHarness(nameof(Reopen_allowed_for_claimant));
-        await using var _ = h.Db;
-        AddCusDec(h.Db, 1, completedBy: MemberOwner);
-        await h.Db.SaveChangesAsync();
-
-        var r = await h.Service.ReopenAsync(SubId, 1);
-        Assert.Equal(CusDecActionStatus.Ok, r.Status);
-        Assert.Null((await h.Db.CusDecs.FindAsync(1L))!.DeclarantCompletedById);
-    }
-
-    [Fact]
-    public async Task Reopen_refused_for_non_claimant_and_row_unchanged()
-    {
-        var h = NewHarness(nameof(Reopen_refused_for_non_claimant_and_row_unchanged));
-        await using var _ = h.Db;
-        AddCusDec(h.Db, 1, claimedBy: OtherMember, completedBy: OtherMember);
-        await h.Db.SaveChangesAsync();
-
-        var r = await h.Service.ReopenAsync(SubId, 1);
-        Assert.Equal(CusDecActionStatus.NotClaimant, r.Status);
-        Assert.Equal(OtherMember, (await h.Db.CusDecs.FindAsync(1L))!.DeclarantCompletedById);
-    }
 
     [Fact]
     public async Task Completed_list_row_shows_reopen_only_to_claimant()

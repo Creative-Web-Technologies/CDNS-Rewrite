@@ -176,13 +176,24 @@ public class CusDecOutcomeTests
 
         await AssertEverywhereAsync(db, service, test, completed: false);
 
-        // The Complete rule is unchanged: any finishing row allows it.
-        var complete = await service.CompleteAsync(SubId, 1);
-        Assert.Equal(test.Expected == None ? CusDecActionStatus.NotReadyToComplete : CusDecActionStatus.Ok,
-            complete.Status);
-        if (test.Expected == None) return;
+        // The Complete rule is unchanged: any finishing row allows it. It is a conditional update,
+        // which the InMemory provider does not support, so there the columns are set instead.
+        if (db.Database.IsRelational())
+        {
+            var complete = await service.CompleteAsync(SubId, 1);
+            Assert.Equal(test.Expected == None ? CusDecActionStatus.NotReadyToComplete : CusDecActionStatus.Ok,
+                complete.Status);
+            if (test.Expected == None) return;
+            Assert.Equal(test.Expected == Cancelled, complete.Item!.IsCancelled);
+            db.ChangeTracker.Clear(); // the next read is a new request
+        }
+        else
+        {
+            if (test.Expected == None) return;
+            (cusDec.DeclarantCompletedById, cusDec.DeclarantCompletedDateTime) = (MemberId, Now.UtcDateTime);
+            await db.SaveChangesAsync();
+        }
 
-        Assert.Equal(test.Expected == Cancelled, complete.Item!.IsCancelled);
         await AssertEverywhereAsync(db, service, test, completed: true);
     }
 

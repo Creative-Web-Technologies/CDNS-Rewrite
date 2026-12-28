@@ -93,7 +93,8 @@ public sealed class ProfileService : IProfileService
             _storage.IsManaged(m.MemberId, m.ProfileImage),
             (int)mu.MemberType,
             mu.IsActiveOtp,
-            PasswordResetService.ResolveRecipient(m.Email, mu.UserName));
+            PasswordResetService.ResolveRecipient(m.Email, mu.UserName),
+            m.AutoCompleteEnabledAt is not null);
     }
 
     /// <summary>

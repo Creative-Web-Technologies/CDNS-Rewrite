@@ -148,6 +148,14 @@ internal static class CusDecOutcomes
         });
     }
 
+    /// <summary>
+    /// The given CusDecs that are finished, exited or cancelled, and so may be completed. Used by
+    /// the Complete button and by automatic completion.
+    /// </summary>
+    public static IQueryable<CusDec> Finished(
+        CdnsDbContext db, CusDecFinishingRules rules, IQueryable<CusDec> cusDecs) =>
+        For(db, rules, cusDecs).Where(x => x.CountsAsExit != null).Select(x => x.CusDec);
+
     /// <summary>The outcome of each given CusDec, for one page of the list or one CusDec.</summary>
     public static async Task<Dictionary<long, CusDecOutcome>> LoadAsync(
         CdnsDbContext db, IEnumerable<long> cusDecIds, CancellationToken ct)

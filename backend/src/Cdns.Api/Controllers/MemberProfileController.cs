@@ -1,4 +1,6 @@
+using Cdns.Application.Feature.Cusdec;
 using Cdns.Application.Feature.Profile;
+using Cdns.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -92,6 +94,19 @@ public sealed class MemberProfileController : ControllerBase
         };
     }
 
+    // PUT /api/member/profile/auto-complete  (automatic CusDec completion, on or off)
+    [HttpPut("auto-complete")]
+    public async Task<IActionResult> SetAutoComplete(
+        [FromBody] AutoCompleteBody body, [FromServices] ICusDecAutoCompleteService autoComplete,
+        [FromServices] ICurrentUser user, CancellationToken ct)
+    {
+        if (body?.Enabled is not { } enabled)
+            return BadRequest(new { code = "InvalidRequest" });
+
+        await autoComplete.SetEnabledAsync(user.MemberId, enabled, ct);
+        return Ok(new { autoCompleteEnabled = enabled });
+    }
+
     // PUT /api/member/profile/notification-email
     [HttpPut("notification-email")]
     public async Task<IActionResult> ChangeNotificationEmail([FromBody] NotificationEmailBody body, CancellationToken ct)
@@ -152,5 +167,6 @@ public sealed class MemberProfileController : ControllerBase
 
 public sealed record ChangePasswordBody(string CurrentPassword, string NewPassword);
 public sealed record NotificationEmailBody(string? Email);
+public sealed record AutoCompleteBody(bool? Enabled);
 public sealed record CurrentPasswordBody(string? CurrentPassword);
 public sealed record LoginOtpCodeBody(string? Otp);
