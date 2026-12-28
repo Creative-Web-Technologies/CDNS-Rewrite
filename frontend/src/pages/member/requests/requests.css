@@ -40,6 +40,13 @@
   font-size: 13px;
   font-weight: 500;
 }
+/* Touch: the tap area fills the table row (13px cell padding above and below). */
+@media (pointer: coarse) {
+  .req-link {
+    display: inline-flex; align-items: center; vertical-align: middle;
+    min-width: 44px; min-height: 44px; margin-block: -13px;
+  }
+}
 .req-link:hover { text-decoration: underline; }
 
 /* Reuse declarant pill in requests table */

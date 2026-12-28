@@ -21,6 +21,10 @@
 .ui-btn--lg { padding: 13px 20px; font-size: 15px; }
 .ui-btn--icon-only { padding: 9px; }
 .ui-btn__icon { width: 16px; height: 16px; }
+@media (pointer: coarse) {
+  .ui-btn { min-height: 44px; }
+  .ui-btn--icon-only { min-width: 44px; }
+}
 
 .ui-btn--primary { background: var(--primary); color: #fff; }
 .ui-btn--primary:hover:not(:disabled) { background: #163f4c; }

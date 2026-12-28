@@ -199,6 +199,23 @@
   .cd-subbar .cd-state-btn { padding: 8px 10px; }
 }
 
+/* Touch targets. Filter buttons are 44px tall. Chips and state buttons look the same and
+   only their tap area grows: chip rows sit 16px apart so two areas never overlap, and the
+   chip box is padded because its open animation clips anything outside it. */
+@media (pointer: coarse) {
+  .cd-filterbar .cd-mf-btn,
+  .cd-filterbar .cd-mine-btn,
+  .cd-stack .cd-clear-btn { height: 44px; }
+  .cd-mf-panel .cd-mf-close-btn { min-height: 44px; }
+
+  .cd-filterbar .cd-chips { row-gap: 16px; padding-block: 8px; margin-block: -8px; }
+  .cd-filterbar .cd-chip { position: relative; }
+  .cd-filterbar .cd-chip::after { content: ''; position: absolute; inset: -9px 0; }
+  .cd-state-btn::after { content: ''; position: absolute; inset: -3px 0; }
+
+  .cd-row__action-group .ui-btn.ui-btn--sm { height: 44px; }
+}
+
 /* Tab panel wrapper — layout only */
 .cd-tabpanel-wrapper {
   display: flex;
@@ -1764,7 +1781,8 @@
 /* Content-width breakpoints are container queries on .pl-content (the page
    column). Each value is the old viewport value minus 116px (20px shell padding
    on each side, 56px rail, 20px gap), so with the rail collapsed the page looks
-   as before at 861px and wider. Desktop rules are guarded by min-width 769px;
+   as before at 861px and wider. On touch there is no rail, so the page column is the
+   viewport minus 28px. Desktop rules are guarded by min-width 769px;
    phone rules keep their viewport media queries. */
 
 /* 900–1279px (content 784–1163px): 3-column, actions wrap to their own row */
@@ -1785,6 +1803,13 @@
       justify-content: flex-start;
       flex-wrap: wrap;
     }
+  }
+}
+
+/* Touch: the 44px row buttons make these two card layouts taller. */
+@media (pointer: coarse) and (min-width: 769px) {
+  @container pl-content (min-width: 784px) and (max-width: 1163px) {
+    .cd-list-area { --cd-row-h: 142px; }
   }
 }
 
@@ -1844,6 +1869,12 @@
       justify-content: flex-start;
     }
     .cd-row__action-group { justify-content: flex-start; }
+  }
+}
+
+@media (pointer: coarse) and (min-width: 769px) {
+  @container pl-content (max-width: 783px) {
+    .cd-list-area { --cd-row-h: 193px; }
   }
 }
 
@@ -1907,14 +1938,21 @@
 /* here to that page. Dashboard, Containers and the rest keep normal scrolling. */
 /* Anywhere else (phones, short screens) the page scrolls with 10 cards a page. */
 /* Keep this condition identical to FIT_QUERY in useFitPageSize.js.            */
-/* Each height fits the whole page with one full card, and keeps the pager on  */
-/* screen with More filters open and one row of filter chips:                  */
-/*   >= 1280px: one filter row, 80px cards         → 600px                     */
-/*   >= 900px:  two filter rows, 134px cards       → 650px                     */
-/*   >= 769px:  two filter rows, about 185px cards → 680px                     */
-@media (min-width: 1280px) and (min-height: 600px),
-  (min-width: 900px) and (min-height: 650px),
-  (min-width: 769px) and (min-height: 680px) {
+/* Mouse: each height fits the whole page with one full card, and keeps the    */
+/* pager on screen with More filters open and one row of filter chips:         */
+/*   Mouse >= 1280px: one filter row, 80px cards         → 600px               */
+/*   Mouse >= 900px:  two filter rows, 134px cards       → 650px               */
+/*   Mouse >= 769px:  two filter rows, about 185px cards → 680px               */
+/* Touch: room for two full cards. Adds the top bar and 44px buttons, no rail:  */
+/*   Touch >= 1192px: one filter row, 80px cards         → 680px               */
+/*   Touch >= 812px:  two filter rows, 142px cards       → 860px               */
+/*   Touch >= 769px:  two filter rows, 193px cards       → 960px               */
+@media (pointer: fine) and (min-width: 1280px) and (min-height: 600px),
+  (pointer: fine) and (min-width: 900px) and (min-height: 650px),
+  (pointer: fine) and (min-width: 769px) and (min-height: 680px),
+  (pointer: coarse) and (min-width: 1192px) and (min-height: 680px),
+  (pointer: coarse) and (min-width: 812px) and (min-height: 860px),
+  (pointer: coarse) and (min-width: 769px) and (min-height: 960px) {
   .pl-shell:has(.cd-fit-list) {
     height: 100dvh;
     min-height: 0;

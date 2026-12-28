@@ -13,6 +13,10 @@
   cursor: pointer;
   padding: 4px 0;
 }
+/* Touch: 44px tap area. The negative margin keeps the spacing as it was. */
+@media (pointer: coarse) {
+  .nr-back { min-height: 44px; margin-block: -9px; }
+}
 .nr-back:hover { color: var(--primary); }
 
 .nr-layout {

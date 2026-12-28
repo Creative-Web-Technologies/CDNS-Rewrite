@@ -90,3 +90,24 @@
   .pill-tabs--compact .pill-tab--active { background: transparent; }
 }
 .pill-tabs--compact .pill-tab__bg { box-shadow: none; background: var(--primary-soft); }
+
+/* Fade the edge that has more tabs. PillTabs.jsx sets data-fade; "none" when all fit. */
+@media (max-width: 768px), (pointer: coarse) {
+  .pill-tabs[data-fade="start"],
+  .pill-tabs[data-fade="both"] { --fade-start: 28px; }
+  .pill-tabs[data-fade="end"],
+  .pill-tabs[data-fade="both"] { --fade-end: 28px; }
+  .pill-tabs:is([data-fade="start"], [data-fade="end"], [data-fade="both"]) {
+    mask-image: linear-gradient(to right,
+      transparent, #000 var(--fade-start, 0px),
+      #000 calc(100% - var(--fade-end, 0px)), transparent);
+  }
+}
+
+/* Touch: tap area at least 44px tall. The tabs look the same; the padding makes room for
+   the extra area inside the scroll box and the margin cancels it. */
+@media (pointer: coarse) {
+  .pill-tabs { padding: 5px; margin: -5px; }
+  .pill-tab::after { content: ''; position: absolute; inset: -5px 0; }
+  .pill-tabs--compact .pill-tab::after { bottom: -7px; } /* past its 2px bottom border */
+}

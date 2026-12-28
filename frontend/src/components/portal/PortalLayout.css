@@ -209,7 +209,7 @@
   gap: 16px;
 }
 
-/* ── Mobile top bar (≤768px, replaces the rail) ─────────────────────────── */
+/* ── Top bar (≤768px and touch screens, replaces the rail) ──────────────── */
 .pl-mobile-bar {
   display: flex;
   align-items: center;
@@ -237,14 +237,6 @@
 }
 .pl-mobile-bar__logo:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .pl-mobile-bar__logo img { display: block; }
-.pl-mobile-bar__title {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
 .pl-mobile-bar__right {
   display: flex;
@@ -409,13 +401,22 @@
   .pl-header__actions .ui-btn { width: 100%; }
 }
 
-/* ≤768px: mobile bar replaces the rail — adjust shell and hide duplicate controls */
-@media (max-width: 768px) {
+/* The top bar replaces the rail: adjust the shell and hide duplicate controls.
+   Same condition as TOP_BAR_QUERY in PortalLayout.jsx. The shell alone sets the side
+   padding, so the page lines up with the bar. */
+@media (max-width: 768px), (pointer: coarse) {
   .pl-shell { flex-direction: column; padding: 0 14px 14px; gap: 14px; }
   .pl-header { align-items: center; }
-  .pl-main { padding: 14px; gap: 12px; }
-  /* Search + bell live in the mobile bar; hide them from the page header */
+  .pl-main { gap: 12px; }
+  /* The bell is in the top bar; hide it from the page header */
   .pl-header .pl-iconbtn { display: none; }
+}
+
+/* Touch: 44px icon buttons. Under .pl-shell because Admin shares these classes. */
+@media (pointer: coarse) {
+  .pl-shell .pl-iconbtn,
+  .pl-shell .pl-mobile-bar__logo { width: 44px; height: 44px; }
+  .pl-shell .pl-mobile-bar__logo { justify-content: center; }
 }
 
 /* ── Portal rail contents ────────────────────────────────────────────────────

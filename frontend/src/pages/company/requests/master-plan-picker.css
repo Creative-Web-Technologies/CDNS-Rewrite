@@ -13,6 +13,10 @@
   cursor: pointer;
   padding: 4px 0;
 }
+/* Touch: 44px tap area. The negative margin keeps the spacing as it was. */
+@media (pointer: coarse) {
+  .mpp-back { min-height: 44px; margin-block: -9px; }
+}
 .mpp-back:hover { color: var(--primary); }
 
 .mpp-header { display: flex; flex-direction: column; gap: 4px; }

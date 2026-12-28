@@ -240,7 +240,8 @@ export default function CusDecWorkspacePage({ portal }) {
   }, [subId]);
 
   // ── List page size ───────────────────────────────────────────────────────
-  // Desktop: as many whole cards as fit the list area. ≤768px: fixed 10.
+  // Wide and tall screens: as many whole cards as fit the list area. Phones and
+  // short screens: fixed 10. The exact sizes are in useFitPageSize.js.
   // pageSize is null until measured; the list does not fetch before then.
   const [listEl, setListEl] = useState(null);
   const pageRef = useRef(page);

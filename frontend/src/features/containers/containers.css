@@ -64,6 +64,11 @@
   flex-shrink: 0;
   transition: background 0.12s ease;
 }
+/* Touch: 44px tap area around the ×. The chip looks the same. */
+@media (pointer: coarse) {
+  .ct-chip__remove { position: relative; }
+  .ct-chip__remove::after { content: ''; position: absolute; inset: -14px; }
+}
 .ct-chip__remove:hover { background: color-mix(in srgb, var(--primary) 15%, transparent); }
 .ct-chip__remove:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 
@@ -94,6 +99,10 @@
   cursor: pointer;
   transition: background 0.12s ease;
   white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .ct-filter-warning__btn { position: relative; }
+  .ct-filter-warning__btn::after { content: ''; position: absolute; inset: -11px 0; }
 }
 .ct-filter-warning__btn:hover { background: color-mix(in srgb, #7a5500 10%, transparent); }
 .ct-filter-warning__btn:focus-visible { outline: 2px solid #7a5500; outline-offset: 2px; }
@@ -276,6 +285,9 @@
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.12s ease, border-color 0.12s ease;
+}
+@media (pointer: coarse) {
+  .ct-row-btn { min-height: 44px; }
 }
 .ct-row-btn:hover {
   background: var(--bg);

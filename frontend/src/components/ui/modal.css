@@ -100,9 +100,12 @@
     height: 94vh;
     height: 94dvh;
   }
-  /* 44x44 touch target on small screens. Icon stays 18px and centered; the
-     extra margin-top offset keeps it optically aligned with the title after the
-     box grows 32→44 (base rule uses -2px). */
+}
+
+/* 44x44 touch target on small and touch screens. Icon stays 18px and centered; the
+   extra margin-top offset keeps it optically aligned with the title after the
+   box grows 32→44 (base rule uses -2px). */
+@media (max-width: 600px), (pointer: coarse) {
   .ui-modal__close {
     width: 44px;
     height: 44px;

@@ -36,6 +36,13 @@
 .mm-pill-group { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .mm-hidden { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
 .mm-link { color: var(--primary); text-decoration: none; font-size: 13px; font-weight: 500; }
+/* Touch: the tap area fills the table row (13px cell padding above and below). */
+@media (pointer: coarse) {
+  .mm-link {
+    display: inline-flex; align-items: center; vertical-align: middle;
+    min-width: 44px; min-height: 44px; margin-block: -13px;
+  }
+}
 .mm-link:hover { text-decoration: underline; }
 
 .mm-pagination {
@@ -50,6 +57,11 @@
   display: inline-flex; align-items: center; gap: 6px;
   background: none; border: 0; padding: 0;
   color: var(--primary); font-size: 14px; cursor: pointer;
+}
+/* Touch: 44px tap area. The negative margin keeps the spacing as it was. */
+@media (pointer: coarse) {
+  .mm-back { min-height: 44px; margin-block: -13px; }
+  .mm-claims__all { min-height: 44px; }
 }
 .mm-detail-layout { display: grid; grid-template-columns: 1fr; gap: 20px; min-width: 0; }
 .mm-detail-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
@@ -96,6 +108,11 @@
 @media (min-width: 1024px) {
   .mm-detail-layout { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
   .mm-detail-side { position: sticky; top: 16px; }
+}
+
+/* Touch: stick below the 60px top bar */
+@media (pointer: coarse) and (min-width: 1024px) {
+  .mm-detail-side { top: 76px; }
 }
 
 /* Phones (375px): stack everything, full-width controls */

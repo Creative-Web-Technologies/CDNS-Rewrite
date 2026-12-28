@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutGrid, FileText, Container, BadgeCheck, ClipboardList, Bell,
-  LifeBuoy, CreditCard, Users, LogOut, Search, Settings, ClipboardCheck,
+  LifeBuoy, CreditCard, Users, LogOut, Settings, ClipboardCheck,
   EllipsisVertical,
 } from 'lucide-react';
 import { apiGet } from '../../lib/api';
@@ -80,6 +80,10 @@ function formatDate(date) {
   }).toUpperCase();
 }
 
+// The top bar replaces the rail on small screens and on touch screens of any width,
+// because the rail shows its names only on hover. Same condition as PortalLayout.css.
+const TOP_BAR_QUERY = '(max-width: 768px), (pointer: coarse)';
+
 // ── Component ───────────────────────────────────────────────────────────────
 export default function PortalLayout({ portal }) {
   const { user, logout, refreshUser } = useAuth();
@@ -144,8 +148,8 @@ export default function PortalLayout({ portal }) {
     };
   }, [menuOpen]);
 
-  // Mobile nav menu.
-  const isMobile = useMediaQuery('(max-width: 768px)');
+  // Top bar and its menu.
+  const hasTopBar = useMediaQuery(TOP_BAR_QUERY);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobileMenuTriggerRef = useRef(null);
   const mobileNavRef = useRef(null);
@@ -295,19 +299,15 @@ export default function PortalLayout({ portal }) {
     <PortalChromeContext.Provider value={{ setChrome: setChromeStable, refreshUnread, photoVersion, bumpPhotoVersion }}>
       <a className="pl-skip" href="#main-content">Skip to content</a>
       <div className="pl-shell">
-        {/* ── Icon rail (desktop) OR mobile top bar ── */}
-        {isMobile ? (
+        {/* ── Icon rail (mouse) OR top bar (small and touch screens) ── */}
+        {hasTopBar ? (
           <header className="pl-mobile-bar">
             <div className="pl-mobile-bar__left">
               <NavLink to={`/${portalKey}/dashboard`} className="pl-mobile-bar__logo" aria-label="Sri Lanka Customs — home">
                 <img src={crest} alt="" width={28} height={28} />
               </NavLink>
-              <span className="pl-mobile-bar__title">{title}</span>
             </div>
             <div className="pl-mobile-bar__right">
-              <button type="button" className="pl-iconbtn" aria-label="Search">
-                <Search size={18} aria-hidden="true" />
-              </button>
               <button
                 type="button"
                 className="pl-iconbtn"
@@ -443,9 +443,6 @@ export default function PortalLayout({ portal }) {
 
             <div className="pl-header__right">
               {chrome.actions && <div className="pl-header__actions">{chrome.actions}</div>}
-              <button type="button" className="pl-iconbtn" aria-label="Search">
-                <Search size={18} aria-hidden="true" />
-              </button>
               <button
                 type="button"
                 className="pl-iconbtn"

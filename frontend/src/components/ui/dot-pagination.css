@@ -86,3 +86,11 @@
     background: var(--primary);
   }
 }
+
+/* Small and touch screens: arrows and "Page 2 of 9" only. The dots are too small to tap. */
+@media (max-width: 768px), (pointer: coarse) {
+  .dp-dots { display: none; }
+}
+@media (pointer: coarse) {
+  .dp-arrow { width: 44px; height: 44px; }
+}
