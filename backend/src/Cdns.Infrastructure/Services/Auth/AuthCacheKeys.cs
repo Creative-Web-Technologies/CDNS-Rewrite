@@ -10,7 +10,7 @@ public static class AuthCacheKeys
 
     public static string ResetSends(string userName) => $"reset:{NormalizeEmail(userName)}";
 
-    public static string SignupOtp(string tempSignupToken) => $"signup:{tempSignupToken}";
+    public static string SignupOtp(string signupTokenHash) => $"signup:{signupTokenHash}";
 
     public static string SignupSends(string email) => $"signup:{NormalizeEmail(email)}";
 

@@ -232,10 +232,10 @@ public class ProfileDetailsTests
 
     private static async Task<HttpClient> SignedInClientAsync(WebApplication app, CdnsDbContext db)
     {
-        var session = Guid.NewGuid();
+        var session = SecretToken.New();
         db.MemberLoginSessions.Add(new MemberLoginSession
         {
-            MemberId = Me, SessionId = session, UserName = "user1@x.lk", LoginDateTime = DateTimeOffset.UtcNow,
+            MemberId = Me, SessionIdHash = SecretToken.Hash(session)!, UserName = "user1@x.lk", LoginDateTime = DateTimeOffset.UtcNow,
         });
         await db.SaveChangesAsync();
 

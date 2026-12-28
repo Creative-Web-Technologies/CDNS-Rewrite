@@ -5,6 +5,7 @@ using Cdns.Application.Interfaces;
 using Cdns.Domain.Enums;
 using Microsoft.AspNetCore.Http;
 using Cdns.Infrastructure.Persistence;
+using Cdns.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cdns.Api.Endpoints.Auth;
@@ -17,11 +18,10 @@ public static class AuthEndpoints
     public static async Task<IResult> LogoutAsync(
         HttpContext ctx, CdnsDbContext db, IMemberActivityLogger activity, CancellationToken ct)
     {
-        if (ctx.Request.Cookies.TryGetValue("session_id", out var rawSessionId) &&
-            Guid.TryParse(rawSessionId, out var sessionId))
+        if (SecretToken.HashFromCookie(ctx.Request) is { } sessionIdHash)
         {
             var session = await db.MemberLoginSessions
-                .FirstOrDefaultAsync(s => s.SessionId == sessionId, ct);
+                .FirstOrDefaultAsync(s => s.SessionIdHash == sessionIdHash, ct);
 
             if (session is not null)
             {
@@ -32,7 +32,7 @@ public static class AuthEndpoints
             }
         }
 
-        ctx.Response.Cookies.Delete("session_id");
+        ctx.Response.Cookies.Delete(SecretToken.SessionCookie);
         return Results.Ok();
     }
 

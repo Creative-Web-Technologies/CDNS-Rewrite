@@ -127,11 +127,11 @@ public class AuthRegisteredServicesPostgresTests
         // The email got an account after this signup was verified, so the insert breaks the unique user name.
         db.TemporaryMembers.Add(new TemporaryMember
         {
-            FirstName = "Too", LastName = "Late", Email = Stored, GlobalIdentity = token, CreatedDateTime = DateTimeOffset.UtcNow,
+            FirstName = "Too", LastName = "Late", Email = Stored, SignupTokenHash = SecretToken.Hash(token), CreatedDateTime = DateTimeOffset.UtcNow,
         });
         await db.SaveChangesAsync();
         app.GetRequiredService<AuthTicketStore>().Grant(
-            AuthTicketStore.SignupVerified, token, Stored, SignupService.VerifiedLifetime);
+            AuthTicketStore.SignupVerified, SecretToken.Hash(token)!, Stored, SignupService.VerifiedLifetime);
 
         await using var request = app.CreateAsyncScope();
         await Assert.ThrowsAsync<DbUpdateException>(() => request.ServiceProvider.GetRequiredService<ISignupService>()

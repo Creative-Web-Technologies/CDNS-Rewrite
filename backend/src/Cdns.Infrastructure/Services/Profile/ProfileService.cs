@@ -186,13 +186,10 @@ public sealed class ProfileService : IProfileService
 
         // Invalidate the member's OTHER sessions; keep the current one so the
         // user stays signed in on this device.
-        Guid? currentSession = null;
-        if (_http.HttpContext?.Request.Cookies.TryGetValue("session_id", out var raw) == true &&
-            Guid.TryParse(raw, out var sid))
-            currentSession = sid;
+        var currentSession = SecretToken.HashFromCookie(_http.HttpContext?.Request);
 
         var others = await _db.MemberLoginSessions
-            .Where(s => s.MemberId == mu.MemberId && (currentSession == null || s.SessionId != currentSession))
+            .Where(s => s.MemberId == mu.MemberId && (currentSession == null || s.SessionIdHash != currentSession))
             .ToListAsync(ct);
         if (others.Count > 0)
             _db.MemberLoginSessions.RemoveRange(others);

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using Cdns.Api.Endpoints.Dev;
+using Cdns.Infrastructure.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -52,7 +53,7 @@ public class DevEndpointTests
     public async Task Settings_and_dev_run_act_for_the_signed_in_member_only()
     {
         var w = new AutoCompleteWorld { Clock = new Cdns.Infrastructure.Services.ColomboBusinessClock() };
-        var (ann, ben) = (Guid.NewGuid(), Guid.NewGuid());
+        var (ann, ben) = (SecretToken.New(), SecretToken.New());
         await w.ChangeAsync(async db =>
         {
             foreach (var s in await db.MemberSubscriptions.ToListAsync())
@@ -61,8 +62,8 @@ public class DevEndpointTests
                 s.Key = w.Keys.Generate(s);
             }
             db.MemberLoginSessions.AddRange(
-                new() { MemberId = AutoCompleteWorld.Ann, SessionId = ann, UserName = "Ann@t", LoginDateTime = DateTimeOffset.UtcNow },
-                new() { MemberId = AutoCompleteWorld.Ben, SessionId = ben, UserName = "Ben@t", LoginDateTime = DateTimeOffset.UtcNow });
+                new() { MemberId = AutoCompleteWorld.Ann, SessionIdHash = SecretToken.Hash(ann)!, UserName = "Ann@t", LoginDateTime = DateTimeOffset.UtcNow },
+                new() { MemberId = AutoCompleteWorld.Ben, SessionIdHash = SecretToken.Hash(ben)!, UserName = "Ben@t", LoginDateTime = DateTimeOffset.UtcNow });
         });
         await w.AddAsync(1, declarant: AutoCompleteWorld.Ann, consignee: AutoCompleteWorld.Ben);
 
@@ -87,7 +88,7 @@ public class DevEndpointTests
     /// folder, so no local appsettings file is read. .NET announces every host it builds; the
     /// marker setting picks out this one.
     /// </summary>
-    private sealed class RealApi : IAsyncDisposable, IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>
+    internal sealed class RealApi : IAsyncDisposable, IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>
     {
         private readonly string _marker = Guid.NewGuid().ToString("N");
         private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("cdns-api-test-");
@@ -127,13 +128,15 @@ public class DevEndpointTests
             return api;
         }
 
-        public async Task<HttpStatusCode> SendAsync(HttpMethod method, string path)
+        public async Task<HttpStatusCode> SendAsync(HttpMethod method, string path, string? session = null)
         {
-            using var response = await _client.SendAsync(new HttpRequestMessage(method, path));
+            var request = new HttpRequestMessage(method, path);
+            if (session is not null) request.Headers.Add("Cookie", $"session_id={session}");
+            using var response = await _client.SendAsync(request);
             return response.StatusCode;
         }
 
-        public async Task<string> TextAsync(HttpMethod method, string path, Guid session, string? json = null)
+        public async Task<string> TextAsync(HttpMethod method, string path, string session, string? json = null)
         {
             var request = new HttpRequestMessage(method, path);
             request.Headers.Add("Cookie", $"session_id={session}");

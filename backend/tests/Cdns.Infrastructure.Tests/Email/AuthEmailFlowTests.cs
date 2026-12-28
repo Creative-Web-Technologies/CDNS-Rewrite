@@ -73,8 +73,8 @@ public class AuthEmailFlowTests
     {
         using var db = TestHelpers.CreateDb(nameof(Signup_SendFails_ReturnsEmailSendFailed_RemovesOnlyItsOwnRow_NoCooldown));
         // An earlier signup session for the same email, and an unrelated one.
-        db.TemporaryMembers.Add(new TemporaryMember { Email = Email, GlobalIdentity = "earlier-session", CreatedDateTime = DateTimeOffset.UtcNow });
-        db.TemporaryMembers.Add(new TemporaryMember { Email = "other@example.com", GlobalIdentity = "other-session", CreatedDateTime = DateTimeOffset.UtcNow });
+        db.TemporaryMembers.Add(new TemporaryMember { Email = Email, SignupTokenHash = "earlier-session", CreatedDateTime = DateTimeOffset.UtcNow });
+        db.TemporaryMembers.Add(new TemporaryMember { Email = "other@example.com", SignupTokenHash = "other-session", CreatedDateTime = DateTimeOffset.UtcNow });
         await db.SaveChangesAsync();
 
         var mail = new FakeMailService(result: false);
@@ -85,10 +85,10 @@ public class AuthEmailFlowTests
         Assert.Equal(string.Empty, response.TempSignupToken);
         Assert.Single(mail.Sent);
 
-        var rows = await db.TemporaryMembers.AsNoTracking().OrderBy(t => t.GlobalIdentity).ToListAsync();
-        Assert.Equal(["earlier-session", "other-session"], rows.Select(r => r.GlobalIdentity));
-        Assert.True(rows.Single(r => r.GlobalIdentity == "earlier-session").IsDeleted); // soft-deleted as before
-        Assert.False(rows.Single(r => r.GlobalIdentity == "other-session").IsDeleted);  // untouched
+        var rows = await db.TemporaryMembers.AsNoTracking().OrderBy(t => t.SignupTokenHash).ToListAsync();
+        Assert.Equal(["earlier-session", "other-session"], rows.Select(r => r.SignupTokenHash));
+        Assert.True(rows.Single(r => r.SignupTokenHash == "earlier-session").IsDeleted); // soft-deleted as before
+        Assert.False(rows.Single(r => r.SignupTokenHash == "other-session").IsDeleted);  // untouched
 
         // The cooldown did not start: the user may ask again at once.
         Assert.True(_otp.TryRecordSend(AuthCacheKeys.SignupSends(Email)).Allowed);
@@ -117,13 +117,13 @@ public class AuthEmailFlowTests
         var response = await new TinOkSignupService(db, mail, _otp, _passes, _tickets).RegisterAsync(Request());
 
         Assert.True(response.Success);
-        var row = await db.TemporaryMembers.SingleAsync(t => t.GlobalIdentity == response.TempSignupToken);
+        var row = await db.TemporaryMembers.SingleAsync(t => t.SignupTokenHash == SecretToken.Hash(response.TempSignupToken));
         var message = Assert.Single(mail.Sent);
         Assert.Equal(AuthEmailTemplates.SignupOtpType, message.Type);
         Assert.Equal([Email], message.To);
         Assert.Null(row.OneTimePassword); // the code is in the email, not the database
         Assert.Contains(mail.Code, message.HtmlBody);
-        Assert.Equal(OtpCheckResult.Valid, _otp.Check(AuthCacheKeys.SignupOtp(response.TempSignupToken), mail.Code, consume: false));
+        Assert.Equal(OtpCheckResult.Valid, _otp.Check(AuthCacheKeys.SignupOtp(SecretToken.Hash(response.TempSignupToken)!), mail.Code, consume: false));
         Assert.False(_otp.TryRecordSend(AuthCacheKeys.SignupSends(Email)).Allowed);
     }
 
@@ -296,18 +296,56 @@ public class AuthEmailFlowTests
         Assert.IsType<SignupSetPasswordResult.Success>(await service.SetPasswordAsync(SetPassword(response.TempSignupToken)));
     }
 
+    /// <summary>What someone who can read the database has: the stored value, while the real person signs up.</summary>
+    [Fact]
+    public async Task Signup_TheStoredValueCannotFinishIt_EvenAfterTheRealPersonVerified()
+    {
+        using var db = TestHelpers.CreateDb(ActivityTestDoubles.NewDbName());
+        var mail = new FakeMailService(result: true);
+        var service = new TinOkSignupService(db, mail, _otp, _passes, _tickets);
+        var token = (await service.RegisterAsync(Request())).TempSignupToken;
+        var stored = (await db.TemporaryMembers.AsNoTracking().SingleAsync()).SignupTokenHash!;
+
+        Assert.NotEqual(token, stored);
+        Assert.Equal(SecretToken.Hash(token), stored);
+        Assert.IsType<SignupVerifyOtpResult.InvalidToken>(await service.VerifyOtpAsync(Verify(stored, mail.Code)));
+        Assert.IsType<SignupVerifyOtpResult.Success>(await service.VerifyOtpAsync(Verify(token, mail.Code)));
+        Assert.IsType<SignupSetPasswordResult.InvalidToken>(await service.SetPasswordAsync(SetPassword(stored)));
+        Assert.Empty(await db.MemberUsers.ToListAsync());
+
+        Assert.IsType<SignupSetPasswordResult.Success>(await service.SetPasswordAsync(SetPassword(token)));
+    }
+
+    /// <summary>A row from before tokens were hashed holds the token itself. It must not work.</summary>
+    [Fact]
+    public async Task Signup_ARowThatStillHoldsARawToken_IsRefused()
+    {
+        using var db = TestHelpers.CreateDb(ActivityTestDoubles.NewDbName());
+        var raw = Guid.NewGuid().ToString();
+        db.TemporaryMembers.Add(new TemporaryMember { Email = Email, SignupTokenHash = raw, CreatedDateTime = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        // Even with a live code and a verified ticket, under either form of the key.
+        var service = new TinOkSignupService(db, new FakeMailService(result: true), _otp, _passes, _tickets);
+        foreach (var key in new[] { raw, SecretToken.Hash(raw)! })
+        {
+            var code = _otp.Issue(AuthCacheKeys.SignupOtp(key)).ToString();
+            Assert.IsType<SignupVerifyOtpResult.InvalidToken>(await service.VerifyOtpAsync(Verify(raw, code)));
+            _tickets.Grant(AuthTicketStore.SignupVerified, key, Email, SignupService.VerifiedLifetime);
+            Assert.IsType<SignupSetPasswordResult.InvalidToken>(await service.SetPasswordAsync(SetPassword(raw)));
+        }
+
+        Assert.Empty(await db.MemberUsers.ToListAsync());
+    }
+
     // ── Signup: the token is never logged ────────────────────────────────
 
     /// <summary>Reports a failed send after removing the new row behind the service's back, so its own removal fails.</summary>
     private sealed class RowRemovingMail(string dbName) : IMailService
     {
-        public string Token { get; private set; } = string.Empty;
-
         public async Task<bool> SendEmailAsync(EmailMessage message, CancellationToken ct = default)
         {
             using var other = TestHelpers.CreateDb(dbName);
             var row = await other.TemporaryMembers.SingleAsync(t => !t.IsDeleted, ct);
-            Token = row.GlobalIdentity!;
             other.TemporaryMembers.Remove(row);
             await other.SaveChangesAsync(ct);
             return false;
@@ -336,7 +374,7 @@ public class AuthEmailFlowTests
 
         // A verified session whose row is gone, and an unsent row that could not be removed.
         const string noRow = "0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d";
-        _tickets.Grant(AuthTicketStore.SignupVerified, noRow, Email, SignupService.VerifiedLifetime);
+        _tickets.Grant(AuthTicketStore.SignupVerified, SecretToken.Hash(noRow)!, Email, SignupService.VerifiedLifetime);
         await service.SetPasswordAsync(SetPassword(noRow));
         var failedDb = ActivityTestDoubles.NewDbName();
         using var other = TestHelpers.CreateDb(failedDb);
@@ -352,9 +390,11 @@ public class AuthEmailFlowTests
                  })
             Assert.Contains(expected, log.All);
 
-        foreach (var token in new[] { first, second, noRow, failing.Token })
+        foreach (var token in new[] { first, second, noRow })
             for (var i = 0; i + 6 <= token.Length; i++)
                 Assert.DoesNotContain(token.Substring(i, 6), log.All);
+        // The unsent signup's token never leaves the service, so look for anything shaped like a token or a hash.
+        Assert.DoesNotMatch("[A-Za-z0-9_-]{30,}", log.All);
         Assert.DoesNotContain(firstCode, log.All);
         Assert.DoesNotContain(mail.Code, log.All);
     }

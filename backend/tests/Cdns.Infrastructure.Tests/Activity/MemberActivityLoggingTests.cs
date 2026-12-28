@@ -257,10 +257,10 @@ public class MemberActivityEventTests
     {
         var db = SeedMember();
         await using var _db = db;
-        var sessionId = Guid.NewGuid();
+        var sessionId = SecretToken.New();
         db.MemberLoginSessions.Add(new MemberLoginSession
         {
-            MemberId = 1, UserName = Email, SessionId = sessionId, LoginDateTime = DateTimeOffset.UtcNow,
+            MemberId = 1, UserName = Email, SessionIdHash = SecretToken.Hash(sessionId)!, LoginDateTime = DateTimeOffset.UtcNow,
         });
         db.SaveChanges();
         var context = new DefaultHttpContext();

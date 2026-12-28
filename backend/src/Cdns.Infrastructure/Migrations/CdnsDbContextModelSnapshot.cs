@@ -2341,8 +2341,10 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("member_id");
 
-                    b.Property<Guid>("SessionId")
-                        .HasColumnType("uuid")
+                    b.Property<string>("SessionIdHash")
+                        .IsRequired()
+                        .HasMaxLength(43)
+                        .HasColumnType("character varying(43)")
                         .HasColumnName("session_id");
 
                     b.Property<string>("UserName")
@@ -2356,7 +2358,7 @@ namespace Cdns.Infrastructure.Migrations
                     b.HasIndex("MemberId")
                         .HasDatabaseName("ix_member_login_sessions_member_id");
 
-                    b.HasIndex("SessionId")
+                    b.HasIndex("SessionIdHash")
                         .IsUnique()
                         .HasDatabaseName("ix_member_login_sessions_session_id");
 
@@ -2680,11 +2682,6 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("first_name");
 
-                    b.Property<string>("GlobalIdentity")
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)")
-                        .HasColumnName("global_identity");
-
                     b.Property<bool>("IsDeleted")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -2721,6 +2718,11 @@ namespace Cdns.Infrastructure.Migrations
                     b.Property<string>("ProfileImage")
                         .HasColumnType("text")
                         .HasColumnName("profile_image");
+
+                    b.Property<string>("SignupTokenHash")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("global_identity");
 
                     b.HasKey("TemporaryMemberId")
                         .HasName("pk_temporary_members");

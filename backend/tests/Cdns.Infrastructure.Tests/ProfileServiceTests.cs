@@ -34,7 +34,7 @@ public class ProfileServiceTests
     }
 
     private static (ProfileService svc, CdnsDbContext db, FileSystemProfileImageStorage storage, HttpContextAccessor http)
-        Build(string name, long memberId, Guid? currentSession = null)
+        Build(string name, long memberId, string? currentSession = null)
     {
         var db = TestHelpers.CreateDb(name);
 
@@ -236,14 +236,14 @@ public class ProfileServiceTests
     [Fact]
     public async Task ChangePassword_Success_UpdatesHash_AndDeletesOtherSessions_KeepingCurrent()
     {
-        var current = Guid.NewGuid();
-        var other = Guid.NewGuid();
+        var current = SecretToken.New();
+        var other = SecretToken.New();
         var (svc, db, _, _) = Build(nameof(ChangePassword_Success_UpdatesHash_AndDeletesOtherSessions_KeepingCurrent), 1, current);
         await using var _db = db;
         SeedMemberUser(db, 1, "Current#123");
         db.MemberLoginSessions.AddRange(
-            new MemberLoginSession { MemberId = 1, UserName = "user1@x.lk", SessionId = current, LoginDateTime = DateTimeOffset.UtcNow },
-            new MemberLoginSession { MemberId = 1, UserName = "user1@x.lk", SessionId = other, LoginDateTime = DateTimeOffset.UtcNow });
+            new MemberLoginSession { MemberId = 1, UserName = "user1@x.lk", SessionIdHash = SecretToken.Hash(current)!, LoginDateTime = DateTimeOffset.UtcNow },
+            new MemberLoginSession { MemberId = 1, UserName = "user1@x.lk", SessionIdHash = SecretToken.Hash(other)!, LoginDateTime = DateTimeOffset.UtcNow });
         db.SaveChanges();
 
         var r = await svc.ChangePasswordAsync("Current#123", "NewPass#123");
@@ -251,8 +251,8 @@ public class ProfileServiceTests
         Assert.IsType<ChangePasswordResult.Success>(r);
         var mu = db.MemberUsers.Single();
         Assert.True(Hasher.Verify("NewPass#123", mu.Password, mu.PasswordSalt));
-        var sessions = db.MemberLoginSessions.Select(s => s.SessionId).ToList();
-        Assert.Equal(new[] { current }, sessions); // only the current session remains
+        var sessions = db.MemberLoginSessions.Select(s => s.SessionIdHash).ToList();
+        Assert.Equal(new[] { SecretToken.Hash(current)! }, sessions); // only the current session remains
     }
 
     [Fact]
