@@ -1520,7 +1520,7 @@ input[type="checkbox"] {
   min-height: 161px;
   border: 1px solid #e0f2fe;
   border-radius: 16px;
-  background: linear-gradient(173deg, #ebf5fa, #e2f0f7 50%, #d8eaf3);
+  background: linear-gradient(135deg, #FFFFFF 0%, #E6F0FA 100%);
   padding: 20px;
   display: flex;
   align-items: center;

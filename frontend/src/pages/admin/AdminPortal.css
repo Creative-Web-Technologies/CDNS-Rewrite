@@ -789,6 +789,8 @@ body:has(.cdns-admin-layout) {
 
 .command-center {
   container-type: inline-size;
+  height: 208px;
+  min-height: 208px;
 }
 
 .command-center .dash-banner__scene {
@@ -4812,5 +4814,33 @@ button.action-btn,
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"] .workspace .admin-action-button.admin-profile-details__upload-button {
     --admin-action-hover-color: #475569;
+  }
+}
+
+@media (max-width: 991px) {
+  .workspace[data-route="/security-groups"] .security-group-card .record-top {
+    align-items: center;
+    flex-wrap: nowrap;
+    width: 100%;
+  }
+
+  .workspace[data-route="/security-groups"] .security-group-card .security-group-details {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .workspace[data-route="/security-groups"] .security-group-card .record-top > .record-actions {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    margin-top: 0;
+    width: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .workspace[data-route="/security-groups"] .security-group-card .record-top {
+    align-items: flex-start;
+    gap: 10px;
   }
 }

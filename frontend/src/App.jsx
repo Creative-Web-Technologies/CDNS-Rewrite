@@ -203,6 +203,7 @@ function AppRoutes() {
       } />
       {/* Activation/OTP are transient; don't redirect mid-flow */}
       <Route path="/AdminPortalLogin/ActivateLogin/:activationKey" element={<EmployeeActivationPage />} />
+      <Route path="/AdminPortalLogin/PasswordSetup/:activationKey" element={<EmployeeActivationPage />} />
       <Route path="/master-activation" element={<MasterActivationPage />} />
       <Route path="/otp-verification"  element={<OtpVerificationPage />} />
       <Route path="/forgot-password"   element={<ForgotPasswordPage />} />

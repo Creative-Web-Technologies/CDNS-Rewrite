@@ -397,11 +397,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  :root:has(.workspace[data-route="/admin/reports/members"]) .workspace {
-    margin-left: 86px;
-    margin-right: 12px;
-  }
-
   :root:has(.workspace[data-route="/admin/reports/members"]) .sidebar {
     left: 10px;
     width: 60px;
@@ -575,5 +570,19 @@
   .member-details__state.is-error {
     align-items: flex-start;
     flex-direction: column;
+  }
+}
+
+@media (max-width: 768px) {
+  :root:has(.workspace[data-route="/admin/reports/members"]) .workspace {
+    margin-left: 16px;
+    margin-right: 16px;
+  }
+}
+
+@media (min-width: 769px) and (max-width: 900px) {
+  :root:has(.workspace[data-route="/admin/reports/members"]) .workspace {
+    margin-left: 96px;
+    margin-right: 14px;
   }
 }

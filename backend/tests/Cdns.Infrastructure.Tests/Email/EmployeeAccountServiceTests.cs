@@ -126,12 +126,15 @@ public sealed class EmployeeAccountServiceTests
             Employee = employee,
             UserName = employee.Email!,
             ActivationCode = 123456,
-            IsActive = true
+            IsActive = true,
+            Password = "old-password-hash",
+            PasswordSalt = "old-password-salt"
         });
         await db.SaveChangesAsync();
         var mail = new FakeMailService(true);
+        var service = NewService(db, mail);
 
-        var result = await NewService(db, mail).SendPasswordResetAsync(employee.EmployeeId, actor.EmployeeId);
+        var result = await service.SendPasswordResetAsync(employee.EmployeeId, actor.EmployeeId);
 
         Assert.True(result.Success);
         var user = await db.User.FindAsync(employee.EmployeeId);
@@ -140,6 +143,56 @@ public sealed class EmployeeAccountServiceTests
         Assert.Contains($"Your OTP : {user.ActivationCode.Value:D6}", mail.Sent.Single().HtmlBody);
         Assert.Contains("/AdminPortalLogin/PasswordSetup/", mail.Sent.Single().HtmlBody);
         Assert.Equal(actor.EmployeeId, db.SystemActivityLogs.Single().EmployeeId);
+
+        var resetKey = GetPasswordResetKey(mail.Sent.Single().HtmlBody);
+        var rejected = await service.ResetPasswordAsync(resetKey, "000000", "New!Password123");
+        Assert.False(rejected.Success);
+        Assert.Equal("old-password-hash", user.Password);
+
+        var reset = await service.ResetPasswordAsync(
+            resetKey,
+            user.ActivationCode.Value.ToString("D6"),
+            "New!Password123");
+
+        Assert.True(reset.Success);
+        Assert.True(user.IsActive);
+        Assert.Null(user.ActivationCode);
+        Assert.True(new Pbkdf2PasswordHasher().Verify(
+            "New!Password123",
+            user.Password!,
+            user.PasswordSalt!));
+        Assert.Equal(2, db.SystemActivityLogs.Count());
+    }
+
+    [Fact]
+    public async Task SendPasswordReset_WhenEmailFails_DoesNotAllowReset()
+    {
+        await using var db = TestHelpers.CreateDb(nameof(SendPasswordReset_WhenEmailFails_DoesNotAllowReset));
+        var employee = new Employee { EmployeeId = 2, FirstName = "Reset", Email = "reset@example.test" };
+        db.Employees.Add(employee);
+        db.User.Add(new User
+        {
+            EmployeeId = employee.EmployeeId,
+            Employee = employee,
+            UserName = employee.Email!,
+            IsActive = true,
+            Password = "existing-hash",
+            PasswordSalt = "existing-salt"
+        });
+        await db.SaveChangesAsync();
+        var mail = new FakeMailService(false);
+        var service = NewService(db, mail);
+
+        var sendResult = await service.SendPasswordResetAsync(employee.EmployeeId, 1);
+        var user = await db.User.FindAsync(employee.EmployeeId);
+        var resetResult = await service.ResetPasswordAsync(
+            GetPasswordResetKey(mail.Sent.Single().HtmlBody),
+            user!.ActivationCode!.Value.ToString("D6"),
+            "New!Password123");
+
+        Assert.False(sendResult.Success);
+        Assert.False(resetResult.Success);
+        Assert.Equal("existing-hash", user.Password);
     }
 
     [Fact]
@@ -241,6 +294,14 @@ public sealed class EmployeeAccountServiceTests
     private static string GetActivationKey(string html)
     {
         const string prefix = "http://localhost:5173/AdminPortalLogin/ActivateLogin/";
+        var start = html.IndexOf(prefix, StringComparison.Ordinal) + prefix.Length;
+        var end = html.IndexOf('"', start);
+        return Uri.UnescapeDataString(html[start..end]);
+    }
+
+    private static string GetPasswordResetKey(string html)
+    {
+        const string prefix = "http://localhost:5173/AdminPortalLogin/PasswordSetup/";
         var start = html.IndexOf(prefix, StringComparison.Ordinal) + prefix.Length;
         var end = html.IndexOf('"', start);
         return Uri.UnescapeDataString(html[start..end]);

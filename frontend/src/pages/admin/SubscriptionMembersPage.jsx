@@ -21,21 +21,12 @@ export default function SubscriptionMembersPage({ subscriptionId }) {
 	const navigate = useNavigate();
 	const [response, setResponse] = useState(null);
 	const [page, setPage] = useState(1);
-	const [pageSize, setPageSize] = useState(() => window.innerWidth >= 1e3 ? 10 : 5);
+	const [pageSize, setPageSize] = useState(10);
 	const [searchText, setSearchText] = useState("");
 	const [searchTerm, setSearchTerm] = useState("");
 	const [refreshKey, setRefreshKey] = useState(0);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState("");
-	useEffect(() => {
-		const breakpoint = window.matchMedia("(min-width: 1000px)");
-		const handleBreakpointChange = (event) => {
-			setPageSize(event.matches ? 10 : 5);
-			setPage(1);
-		};
-		breakpoint.addEventListener("change", handleBreakpointChange);
-		return () => breakpoint.removeEventListener("change", handleBreakpointChange);
-	}, []);
 	useEffect(() => {
 		const timer = window.setTimeout(() => {
 			setPage(1);

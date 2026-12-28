@@ -322,6 +322,7 @@ export default function SubscriptionPage({ canManage, route }) {
 	const [exportNotice, setExportNotice] = useState("");
 	const exportNoticeTimeoutRef = useRef(null);
 	const [query, setQuery] = useState("");
+	const [expandedCards, setExpandedCards] = useState(() => new Set());
 	const [page, setPage] = useState(1);
 	const [pageSize, setPageSize] = useState(() => window.innerWidth >= 1e3 ? 10 : 5);
 	const [refreshKey, setRefreshKey] = useState(0);
@@ -702,31 +703,60 @@ export default function SubscriptionPage({ canManage, route }) {
 			className: "subscription-plan-list",
 			children: visiblePlans.map((plan) => {
 				const isActive = plan.status === 1;
+				const detailsId = `subscription-details-${plan.id}`;
+				const isExpanded = expandedCards.has(plan.id);
+				const requestStatusChange = () => setConfirmAction({
+					plan,
+					active: !isActive
+				});
+				const suspendButton = (placement) => /* @__PURE__ */ _jsx(Button, {
+					tone: "amber",
+					className: `subscription-status-action admin-action-button ${placement}`,
+					onClick: requestStatusChange,
+					children: isActive ? "Suspend" : "Active"
+				});
 				return /* @__PURE__ */ _jsxs("article", {
-					className: "subscription-plan-card",
+					className: `subscription-plan-card${isExpanded ? " is-expanded" : ""}`,
 					children: [/* @__PURE__ */ _jsxs("div", {
-						className: "subscription-plan-main",
+						className: `subscription-plan-main${canManage ? " has-suspend-action" : ""}`,
 						children: [
 							/* @__PURE__ */ _jsxs("div", {
-								className: "subscription-plan-field",
-								children: [/* @__PURE__ */ _jsx("span", { children: "Subscription Name" }), /* @__PURE__ */ _jsx("strong", { children: plan.name })]
-							}),
+								className: "subscription-plan-field subscription-plan-name",
+								children: [
+									/* @__PURE__ */ _jsxs("div", {
+										className: "subscription-plan-content subscription-plan-content-name",
+										children: [/* @__PURE__ */ _jsx("span", { children: "Subscription Name" }), /* @__PURE__ */ _jsx("strong", { children: plan.name })]
+									})
+								]
+							}), canManage && suspendButton("subscription-suspend-mobile"),
 							/* @__PURE__ */ _jsxs("div", {
-								className: "subscription-plan-field",
-								children: [/* @__PURE__ */ _jsx("span", { children: "Subscription Action" }), /* @__PURE__ */ _jsx("strong", { children: plan.actionName })]
-							}),
-							canManage && /* @__PURE__ */ _jsx(Button, {
+								className: "subscription-plan-field subscription-plan-action",
+								children: [
+									/* @__PURE__ */ _jsxs("div", {
+										className: "subscription-plan-content subscription-plan-content-action",
+										children: [
+											/* @__PURE__ */ _jsx("span", { children: "Subscription Action" }),
+											/* @__PURE__ */ _jsx("strong", { className: "subscription-plan-action-value", children: plan.actionName }),
+										]
+									})
+								]
+							}), /* @__PURE__ */ _jsx(Button, {
 								tone: "amber",
-								className: "subscription-status-action admin-action-button",
-								onClick: () => setConfirmAction({
-									plan,
-									active: !isActive
+								className: "admin-action-button subscription-details-toggle",
+								"aria-expanded": isExpanded,
+								"aria-controls": detailsId,
+								onClick: () => setExpandedCards((current) => {
+									const next = new Set(current);
+									if (next.has(plan.id)) next.delete(plan.id);
+									else next.add(plan.id);
+									return next;
 								}),
-								children: isActive ? "Suspend" : "Active"
+								children: isExpanded ? "Hide Details" : "Show Details"
 							})
 						]
-					}), /* @__PURE__ */ _jsxs("div", {
+					}), canManage && suspendButton("subscription-suspend-tablet"), /* @__PURE__ */ _jsxs("div", {
 						className: "subscription-plan-details",
+						id: detailsId,
 						children: [
 							/* @__PURE__ */ _jsxs("div", {
 								className: "subscription-plan-field",
@@ -737,7 +767,7 @@ export default function SubscriptionPage({ canManage, route }) {
 								children: [/* @__PURE__ */ _jsx("span", { children: "No. of Active Duration" }), /* @__PURE__ */ _jsx("strong", { children: formatDuration(plan.duration, plan.durationType) })]
 							}),
 							/* @__PURE__ */ _jsxs("div", {
-								className: "subscription-plan-field",
+								className: "subscription-plan-field subscription-plan-type",
 								children: [/* @__PURE__ */ _jsx("span", { children: "Subscription Type" }), /* @__PURE__ */ _jsx("strong", { children: plan.typeName || "—" })]
 							}),
 							/* @__PURE__ */ _jsxs("div", {
@@ -748,7 +778,7 @@ export default function SubscriptionPage({ canManage, route }) {
 								})]
 							})
 						]
-					})]
+					}), canManage && suspendButton("subscription-suspend-desktop")]
 				}, plan.id);
 			})
 		}), /* @__PURE__ */ _jsx(Pagination, {

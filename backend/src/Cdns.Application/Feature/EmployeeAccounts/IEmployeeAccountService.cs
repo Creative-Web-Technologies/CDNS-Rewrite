@@ -22,4 +22,10 @@ public interface IEmployeeAccountService
         string activationCode,
         string password,
         CancellationToken ct = default);
+
+    Task<EmployeeAccountActionResult> ResetPasswordAsync(
+        string activationKey,
+        string activationCode,
+        string password,
+        CancellationToken ct = default);
 }

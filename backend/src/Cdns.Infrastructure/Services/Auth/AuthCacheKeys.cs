@@ -16,6 +16,9 @@ public static class AuthCacheKeys
     public static string EmployeeActivation(long employeeId) =>
         $"employee-activation:{employeeId.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
 
+    public static string EmployeePasswordReset(long employeeId) =>
+        $"employee-password-reset:{employeeId.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+
     public static string SignupOtp(string tempSignupToken) => $"signup:{tempSignupToken}";
 
     public static string SignupSends(string email) => $"signup:{NormalizeEmail(email)}";

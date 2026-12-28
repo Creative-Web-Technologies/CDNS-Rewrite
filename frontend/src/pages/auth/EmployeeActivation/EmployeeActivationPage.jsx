@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import AuthShell, { AuthLogoRow } from '../AuthShell';
 import { apiPost } from '../../../lib/api';
@@ -17,7 +17,9 @@ function ActivationField({ id, label, children }) {
 
 export default function EmployeeActivationPage() {
   const { activationKey = '' } = useParams();
+  const { pathname } = useLocation();
   const navigate = useNavigate();
+  const isPasswordReset = pathname.startsWith('/AdminPortalLogin/PasswordSetup/');
   const [activationCode, setActivationCode] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -29,8 +31,8 @@ export default function EmployeeActivationPage() {
     <>
       <AuthLogoRow />
       <div className="auth-left-copy">
-        <h1>Employee account activation.</h1>
-        <p>Set a password to finish activating your CDNS account.</p>
+        <h1>{isPasswordReset ? 'Reset your password.' : 'Employee account activation.'}</h1>
+        <p>{isPasswordReset ? 'Use the code from your email to set a new password.' : 'Set a password to finish activating your CDNS account.'}</p>
       </div>
     </>
   );
@@ -52,29 +54,38 @@ export default function EmployeeActivationPage() {
 
     setLoading(true);
     try {
-      await apiPost('/api/auth/employee-activation/complete', {
-        activationKey,
-        activationCode,
-        password,
-      });
+      await apiPost(
+        isPasswordReset
+          ? '/api/auth/employee-activation/complete-password-reset'
+          : '/api/auth/employee-activation/complete',
+        {
+          activationKey,
+          activationCode,
+          password,
+        },
+      );
       navigate('/AdminLogin', {
         replace: true,
         state: {
-          activationSuccess: 'Your account has been activated successfully. You can now sign in.',
+          activationSuccess: isPasswordReset
+            ? 'Your password has been reset successfully. You can now sign in.'
+            : 'Your account has been activated successfully. You can now sign in.',
         },
       });
     } catch (cause) {
       let message;
       if (cause.code === 'WeakPassword') {
         message = 'Password does not meet the requirements below.';
+      } else if (cause.code === 'InvalidPasswordResetCode') {
+        message = 'The password reset link or code is invalid or expired. Ask your administrator to resend the reset email.';
       } else if (cause.code === 'InvalidActivationCode') {
         message = 'The activation link or code is invalid or expired. Ask your administrator to resend the activation email.';
       } else if (cause.status === 404) {
-        message = 'The activation API endpoint was not found (HTTP 404). The backend is running an older build; restart it with the updated source and try again. Your account was not activated.';
+        message = `The ${isPasswordReset ? 'password reset' : 'activation'} API endpoint was not found (HTTP 404). Restart the backend with the updated source and try again. No changes were made to your account.`;
       } else if (!cause.status || cause.status >= 500) {
-        message = cause.message || 'The server could not activate the account. Check the backend and try again.';
+        message = cause.message || `The server could not ${isPasswordReset ? 'reset the password' : 'activate the account'}. Check the backend and try again.`;
       } else {
-        message = cause.message || 'The account could not be activated. Check your details and try again.';
+        message = cause.message || `The password could not be ${isPasswordReset ? 'reset' : 'set'}. Check your details and try again.`;
       }
       window.alert(message);
     } finally {
@@ -86,7 +97,7 @@ export default function EmployeeActivationPage() {
     return (
       <AuthShell leftTop={leftTop}>
         <div className="auth-heading-block">
-          <h2>Invalid activation link</h2>
+          <h2>Invalid {isPasswordReset ? 'password reset' : 'activation'} link</h2>
           <p>Open the activation link from your email, or ask your administrator to resend it.</p>
         </div>
         <Link className="auth-link-btn auth-link-btn--block" to="/AdminLogin">Go to Admin Login</Link>
@@ -97,8 +108,8 @@ export default function EmployeeActivationPage() {
   return (
     <AuthShell leftTop={leftTop}>
       <div className="auth-heading-block">
-        <h2>Activate your account</h2>
-        <p>Enter the activation code from your email and choose a password.</p>
+        <h2>{isPasswordReset ? 'Reset your password' : 'Activate your account'}</h2>
+        <p>Enter the code from your email and choose {isPasswordReset ? 'a new password' : 'a password'}.</p>
       </div>
 
       <form onSubmit={handleSubmit} noValidate style={{ display: 'contents' }}>
@@ -148,10 +159,7 @@ export default function EmployeeActivationPage() {
               type={showConfirmPassword ? 'text' : 'password'}
               autoComplete="new-password"
               value={confirmPassword}
-              onChange={(event) => {
-                setConfirmPassword(event.target.value);
-                if (error) setError('');
-              }}
+              onChange={(event) => setConfirmPassword(event.target.value)}
             />
             <button
               type="button"
@@ -166,7 +174,7 @@ export default function EmployeeActivationPage() {
 
         <button className="auth-btn" type="submit" disabled={loading}>
           {loading && <span className="auth-btn-spinner" />}
-          {loading ? 'Activating…' : 'Activate Account'}
+          {loading ? (isPasswordReset ? 'Resetting…' : 'Activating…') : (isPasswordReset ? 'Reset Password' : 'Activate Account')}
         </button>
       </form>
     </AuthShell>

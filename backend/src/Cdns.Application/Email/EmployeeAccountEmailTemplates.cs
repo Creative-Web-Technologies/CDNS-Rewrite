@@ -23,7 +23,7 @@ public static class EmployeeAccountEmailTemplates
             "PasswordRecovery",
             "We have received a request to reset the password associated with your Sri Lanka Customs CDNS account. Please follow the given instructions to reset your account.",
             "Reset Password",
-            "Click Reset Password, enter the activation code below, and choose a new password.",
+            "Click Reset Password, enter the six-digit activation code below (valid for 10 minutes), and choose a new password.",
             $"{applicationUrl.TrimEnd('/')}/AdminPortalLogin/PasswordSetup/{Uri.EscapeDataString(activationKey)}");
 
     private static EmailMessage Build(

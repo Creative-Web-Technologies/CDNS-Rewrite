@@ -152,7 +152,8 @@ public sealed class EmployeeAccountService : IEmployeeAccountService
             return EmployeeAccountActionResult.Failed(
                 "EmployeeEmailInvalid", "Valid email address required", "The employee does not have a valid email address.");
 
-        user.ActivationCode = GenerateActivationCode();
+        var challengeKey = AuthCacheKeys.EmployeePasswordReset(employeeId);
+        user.ActivationCode = _otp.Issue(challengeKey);
         user.LastOtpGeneratedAt = DateTimeOffset.UtcNow;
         AddAuditEntry(requestedByEmployeeId, "Requested employee password reset");
         try
@@ -161,6 +162,7 @@ public sealed class EmployeeAccountService : IEmployeeAccountService
         }
         catch (DbUpdateException ex)
         {
+            _otp.Revoke(challengeKey);
             _logger.LogWarning(ex, "Could not update the activation code for employee {EmployeeId}.", employeeId);
             return EmployeeAccountActionResult.Failed(
                 "UserUpdateFailed", "Password reset could not be started", "The activation code could not be updated. Please try again.");
@@ -169,7 +171,7 @@ public sealed class EmployeeAccountService : IEmployeeAccountService
         await _db.Entry(user).ReloadAsync(ct);
         await _db.Entry(user).Reference(item => item.Employee).LoadAsync(ct);
 
-        return await SendAsync(
+        var result = await SendAsync(
             EmployeeAccountEmailTemplates.PasswordRecovery(
                 user,
                 BuildActivationKey(employeeId),
@@ -178,6 +180,9 @@ public sealed class EmployeeAccountService : IEmployeeAccountService
             "The password reset email was sent.",
             "The activation code was updated, but no password reset email was sent because SMTP is disabled in configuration.",
             ct);
+        if (result.AlertType != "success")
+            _otp.Revoke(challengeKey);
+        return result;
     }
 
     public async Task<EmployeeAccountActionResult> ResendActivationEmailAsync(
@@ -310,6 +315,60 @@ public sealed class EmployeeAccountService : IEmployeeAccountService
             "Your account is active. You can now sign in.");
     }
 
+    public async Task<EmployeeAccountActionResult> ResetPasswordAsync(
+        string activationKey,
+        string activationCode,
+        string password,
+        CancellationToken ct = default)
+    {
+        if (!PasswordPolicy.IsValid(password))
+            return EmployeeAccountActionResult.Failed(
+                "WeakPassword",
+                "Password does not meet requirements",
+                "Choose a password that meets the listed requirements.");
+
+        if (!TryGetEmployeeId(activationKey, out var employeeId))
+            return InvalidPasswordResetResult();
+
+        var user = await _db.User
+            .Include(item => item.Employee)
+            .SingleOrDefaultAsync(item => item.EmployeeId == employeeId, ct);
+        if (user is null || user.Employee.IsDeleted || !user.IsActive || user.IsSuspended)
+            return InvalidPasswordResetResult();
+
+        var challengeKey = AuthCacheKeys.EmployeePasswordReset(employeeId);
+        if (_otp.Check(challengeKey, activationCode, consume: true) != OtpCheckResult.Valid
+            || !int.TryParse(activationCode, out var parsedCode)
+            || user.ActivationCode != parsedCode)
+        {
+            return InvalidPasswordResetResult();
+        }
+
+        var (hash, salt) = _passwordHasher.HashNewPassword(password);
+        user.Password = hash;
+        user.PasswordSalt = salt;
+        user.ActivationCode = null;
+        user.LastOtpGeneratedAt = null;
+        AddAuditEntry(employeeId, "Completed employee password reset");
+
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex)
+        {
+            _logger.LogWarning(ex, "Could not reset the password for employee {EmployeeId}.", employeeId);
+            return EmployeeAccountActionResult.Failed(
+                "PasswordResetFailed",
+                "Password reset failed",
+                "The password could not be reset. Ask an administrator to send a new reset email.");
+        }
+
+        return EmployeeAccountActionResult.Succeeded(
+            "Password reset complete",
+            "Your password has been updated. You can now sign in.");
+    }
+
     private async Task<EmployeeAccountActionResult> SendAsync(
         EmailMessage message,
         string successTitle,
@@ -337,11 +396,24 @@ public sealed class EmployeeAccountService : IEmployeeAccountService
         _activationKeyProtector.Protect(
             $"employeeid={employeeId.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
 
-    private static int GenerateActivationCode() =>
-        RandomNumberGenerator.GetInt32(100_000, 1_000_000);
-
     private static bool HasValidEmail(string? email) =>
         MailService.TryParseAddress(email, out _);
+
+    private bool TryGetEmployeeId(string activationKey, out long employeeId)
+    {
+        employeeId = 0;
+        try
+        {
+            var value = _activationKeyProtector.Unprotect(activationKey);
+            const string prefix = "employeeid=";
+            return value.StartsWith(prefix, StringComparison.Ordinal)
+                && long.TryParse(value.AsSpan(prefix.Length), out employeeId);
+        }
+        catch (CryptographicException)
+        {
+            return false;
+        }
+    }
 
     private static EmployeeAccountActionResult ApplicationUrlNotConfigured() =>
         EmployeeAccountActionResult.Failed(
@@ -354,6 +426,12 @@ public sealed class EmployeeAccountService : IEmployeeAccountService
             "InvalidActivationCode",
             "Activation link or code is invalid",
             "The activation link or code is invalid or expired. Request a new activation email and try again.");
+
+    private static EmployeeAccountActionResult InvalidPasswordResetResult() =>
+        EmployeeAccountActionResult.Failed(
+            "InvalidPasswordResetCode",
+            "Reset link or code is invalid",
+            "The reset link or code is invalid or expired. Ask an administrator to send a new reset email.");
 
     private void AddAuditEntry(long employeeId, string activity)
     {

@@ -30,6 +30,24 @@ public sealed class EmployeeActivationController(
             _ => BadRequest(result)
         };
     }
+
+    [HttpPost("complete-password-reset")]
+    public async Task<IActionResult> CompletePasswordReset(
+        [FromBody] EmployeeActivationRequest request,
+        CancellationToken ct)
+    {
+        var result = await employeeAccountService.ResetPasswordAsync(
+            request.ActivationKey,
+            request.ActivationCode,
+            request.Password,
+            ct);
+        if (result.Success)
+            return Ok(result);
+
+        return result.Code == "PasswordResetFailed"
+            ? StatusCode(StatusCodes.Status500InternalServerError, result)
+            : BadRequest(result);
+    }
 }
 
 public sealed class EmployeeActivationRequest

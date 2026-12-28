@@ -34,7 +34,7 @@ function formatAmount(amount) {
 export default function SubscriptionMemberProfilePage({ memberId, subscriptionId }) {
 	const [response, setResponse] = useState(null);
 	const [loginPage, setLoginPage] = useState(1);
-	const [pageSize, setPageSize] = useState(() => window.innerWidth >= 1e3 ? 10 : 5);
+	const [pageSize, setPageSize] = useState(10);
 	const [subscriptionSearchText, setSubscriptionSearchText] = useState("");
 	const [searchText, setSearchText] = useState("");
 	const [searchTerm, setSearchTerm] = useState("");
@@ -49,15 +49,6 @@ export default function SubscriptionMemberProfilePage({ memberId, subscriptionId
 	const [actionError, setActionError] = useState("");
 	const [actionSubmitting, setActionSubmitting] = useState(false);
 	const [toast, setToast] = useState("");
-	useEffect(() => {
-		const breakpoint = window.matchMedia("(min-width: 1000px)");
-		const handleBreakpointChange = (event) => {
-			setPageSize(event.matches ? 10 : 5);
-			setLoginPage(1);
-		};
-		breakpoint.addEventListener("change", handleBreakpointChange);
-		return () => breakpoint.removeEventListener("change", handleBreakpointChange);
-	}, []);
 	useEffect(() => {
 		const timer = window.setTimeout(() => {
 			setLoginPage(1);
