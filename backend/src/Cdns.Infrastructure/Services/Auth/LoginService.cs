@@ -15,17 +15,28 @@ public class LoginService : ILoginService
     private readonly IEregService _ereg;
     private readonly IAuthResultIssuer _issuer;
     private readonly IMemoryCache _cache;
+    private readonly AuthTicketStore _tickets;
 
     private const int MaxFailedAttempts = 5;
     private const int LockoutMinutes = 20;
 
-    public LoginService(CdnsDbContext db, IPasswordHasher hasher, IEregService ereg, IAuthResultIssuer issuer, IMemoryCache cache)
+    /// <summary>How long the master activation ticket issued at login stays valid.</summary>
+    public static readonly TimeSpan ActivationTicketLifetime = TimeSpan.FromMinutes(15);
+
+    public LoginService(
+        CdnsDbContext db,
+        IPasswordHasher hasher,
+        IEregService ereg,
+        IAuthResultIssuer issuer,
+        IMemoryCache cache,
+        AuthTicketStore tickets)
     {
         _db = db;
         _hasher = hasher;
         _ereg = ereg;
         _issuer = issuer;
         _cache = cache;
+        _tickets = tickets;
     }
 
 
@@ -82,8 +93,12 @@ public class LoginService : ILoginService
             }
 
             _cache.Remove(cacheKey);
-            // GlobalIdentity is the opaque token the client carries through the activation flow
-            return new LoginResult.MasterActivationRequired(memberUser.GlobalIdentity);
+            // A fresh random ticket, valid 15 minutes, carries the client through the activation flow.
+            var ticket = _tickets.Issue(
+                AuthTicketStore.MasterActivation,
+                memberUser.MemberId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ActivationTicketLifetime);
+            return new LoginResult.MasterActivationRequired(ticket);
         }
 
         // Status check lives here — AFTER the eReg branch — so CompanyMasterMembers with

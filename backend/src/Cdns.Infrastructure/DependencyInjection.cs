@@ -1,7 +1,9 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Cdns.Application.Auth;
 using Cdns.Application.Interfaces;
+using Cdns.Application.Email;
+using Cdns.Infrastructure.Email;
 using Cdns.Infrastructure.ExternalServices;
-using Cdns.Infrastructure.Notifications;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
 using Cdns.Infrastructure.Services.Auth;
@@ -52,7 +54,15 @@ public static class DependencyInjection
                        sp.GetRequiredService<UtcDateTimeOffsetCommandInterceptor>()));
 
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
-        services.AddHttpClient<ICloudflareTurnstileVerifier, CloudflareTurnstileVerifier>();
+        // In-memory auth limits (OTP codes, signup passes, single-use tickets). Singletons over the
+        // shared IMemoryCache so counts hold across requests; each store locks its own updates.
+        services.AddMemoryCache();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<OtpChallengeStore>();
+        services.AddSingleton<SignupPassStore>();
+        services.AddSingleton<AuthTicketStore>();
+        services.AddHttpClient<ICloudflareTurnstileVerifier, CloudflareTurnstileVerifier>(client =>
+            client.Timeout = TimeSpan.FromSeconds(8));
         services.AddScoped<ISignupService, SignupService>();
 
         var useFake = environment.IsDevelopment() || configuration.GetValue<bool>("Ereg:UseFake");
@@ -60,23 +70,15 @@ public static class DependencyInjection
             services.AddScoped<IEregService, FakeEregService>();
         else
             services.AddScoped<IEregService, ClosedEregService>();
-
-         // ---- eReg sync reader (master-member sync) ----
-        // "MariaDb" → real eReg (Customs server only; connection string from secrets/env).
-        // "Fake" or Development → fixed test rows (laptops can't reach eReg).
-        // Anything else → NOT registered: the sync job refuses to start, so production
-        // can never silently run on fake data.
         services.Configure<EregSyncOptions>(configuration.GetSection(EregSyncOptions.SectionName));
         var eregSyncSource = configuration.GetValue<string>($"{EregSyncOptions.SectionName}:Source");
         if (string.Equals(eregSyncSource, "MariaDb", StringComparison.OrdinalIgnoreCase))
             services.AddScoped<IEregTradeUserSource, MariaDbEregTradeUserSource>();
         else if (environment.IsDevelopment()
                  || string.Equals(eregSyncSource, "Fake", StringComparison.OrdinalIgnoreCase))
-            services.AddScoped<IEregTradeUserSource, FakeEregTradeUserSource>();
+        services.AddScoped<IEregTradeUserSource, FakeEregTradeUserSource>();
 
-
-
-        services.AddScoped<IEmailService, LoggingEmailService>();
+        services.AddEmail(configuration);
         services.AddScoped<IAuthResultIssuer, MemberLoginSessionIssuer>();
         services.AddScoped<ILoginService, LoginService>();
         services.AddScoped<IMasterActivationService, MasterActivationService>();
@@ -106,6 +108,21 @@ public static class DependencyInjection
         services.AddScoped<EregMasterMemberWriter>();
         services.AddScoped<EregSyncRunner>();
 
+        return services;
+    }
+
+    /// <summary>
+    /// SMTP options (bound from "Smtp", validated at startup) and the mail service. Shared by the
+    /// API and the Worker; with Smtp:Enabled=false nothing is required, so the Worker starts.
+    /// </summary>
+    private static IServiceCollection AddEmail(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<SmtpOptions>()
+            .Bind(configuration.GetSection(SmtpOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<SmtpOptions>, SmtpOptionsValidator>();
+        services.AddSingleton<ISmtpTransport, SmtpClientTransport>();
+        services.AddSingleton<IMailService, MailService>();
         return services;
     }
 }

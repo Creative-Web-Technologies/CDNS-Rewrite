@@ -4,6 +4,8 @@ public abstract record SendOtpResult
 {
     public sealed record Sent : SendOtpResult;
     public sealed record UserNotFound : SendOtpResult;
+    // Cooldown or hourly cap hit; the endpoint still answers 200 so nothing is revealed.
+    public sealed record RateLimited(int RetryAfterSeconds) : SendOtpResult;
 }
 
 public abstract record VerifyOtpResult

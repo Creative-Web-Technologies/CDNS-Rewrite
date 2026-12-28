@@ -1,9 +1,13 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useImperativeHandle, useRef } from 'react';
 
 const SCRIPT_URL = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 
-export default function TurnstileWidget({ onToken, onError }) {
+// Optional `ref` exposes reset(): it asks Cloudflare for a fresh token without
+// remounting. Tokens are single-use, so call it after every submit that used one.
+// Callers that pass no ref (e.g. the Admin page, which remounts via `key`) are unaffected.
+export default function TurnstileWidget({ onToken, onError, ref }) {
   const containerRef = useRef(null);
+  const widgetIdRef = useRef(undefined);
   const onTokenRef = useRef(onToken);
   const onErrorRef = useRef(onError);
 
@@ -11,6 +15,12 @@ export default function TurnstileWidget({ onToken, onError }) {
     onTokenRef.current = onToken;
     onErrorRef.current = onError;
   }, [onToken, onError]);
+
+  useImperativeHandle(ref, () => ({
+    reset() {
+      if (widgetIdRef.current !== undefined) window.turnstile?.reset(widgetIdRef.current);
+    },
+  }), []);
 
   useEffect(() => {
     // Cloudflare's public test key is only used for local development.
@@ -35,6 +45,7 @@ export default function TurnstileWidget({ onToken, onError }) {
         'error-callback': () => onErrorRef.current('Verification could not be completed. Try again.'),
         theme: 'light',
       });
+      widgetIdRef.current = widgetId;
     };
 
     let script = document.querySelector(`script[src="${SCRIPT_URL}"]`);
@@ -54,6 +65,7 @@ export default function TurnstileWidget({ onToken, onError }) {
       script.removeEventListener('load', render);
       script.removeEventListener('error', handleScriptError);
       if (widgetId !== undefined) window.turnstile?.remove(widgetId);
+      widgetIdRef.current = undefined;
     };
   }, []);
 

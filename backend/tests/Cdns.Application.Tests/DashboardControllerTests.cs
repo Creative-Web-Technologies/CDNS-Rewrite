@@ -111,6 +111,23 @@ public class DashboardControllerTests
             Email = "bob@example.com",
             MemberType = MemberType.CompanyMasterMember
         };
+        var memberWithoutActiveUser = new Member
+        {
+            MemberId = 203,
+            FirstName = "Charlie",
+            LastName = "Member",
+            Email = "charlie@example.com",
+            MemberType = MemberType.Member
+        };
+        var deletedMember = new Member
+        {
+            MemberId = 204,
+            FirstName = "Deleted",
+            LastName = "Member",
+            Email = "deleted@example.com",
+            IsDeleted = true,
+            MemberType = MemberType.Member
+        };
         var memberUser2 = new MemberUser
         {
             MemberId = 202,
@@ -121,7 +138,7 @@ public class DashboardControllerTests
             RequiredEregVerification = false
         };
 
-        db.Members.AddRange(member1, member2);
+        db.Members.AddRange(member1, member2, memberWithoutActiveUser, deletedMember);
         db.MemberUsers.AddRange(memberUser1, memberUser2);
         await db.SaveChangesAsync();
 
@@ -130,9 +147,9 @@ public class DashboardControllerTests
         var okResult = Assert.IsType<OkObjectResult>(actionResult.Result);
         var dto = Assert.IsType<MemberDetailsDto>(okResult.Value);
 
-        Assert.True(dto.TotalMembers >= 0);
-        Assert.True(dto.CompanyMembers >= 0);
-        Assert.True(dto.OtherMembers >= 0);
+        Assert.Equal(3, dto.TotalMembers);
+        Assert.Equal(1, dto.CompanyMembers);
+        Assert.Equal(2, dto.OtherMembers);
         Assert.NotNull(dto.ByStatus);
         Assert.True(dto.ByStatus.ContainsKey("Company Members"));
         Assert.True(dto.ByStatus.ContainsKey("Other Members"));
@@ -162,6 +179,13 @@ public class DashboardControllerTests
             CusDecId = 303,
             CusDecNumber = "CD-003"
         });
+        db.CusDecs.Add(new CusDec
+        {
+            CusDecId = 304,
+            CusDecNumber = "CD-004",
+            DeclarantClaimedById = 503,
+            ConsigneeDisclaimedById = 504
+        });
         await db.SaveChangesAsync();
 
         var actionResult = await controller.GetCusDecAcknowledgement(CancellationToken.None);
@@ -169,11 +193,10 @@ public class DashboardControllerTests
         var okResult = Assert.IsType<OkObjectResult>(actionResult.Result);
         var dto = Assert.IsType<CusDecAcknowledgementDto>(okResult.Value);
 
-        Assert.True(dto.TotalCusDecs >= 0);
-        Assert.True(dto.AcknowledgedCusDecs >= 0);
-        Assert.True(dto.DisclaimedCusDecs >= 0);
-        Assert.True(dto.PendingCusDecs >= 0);
-        Assert.Equal(dto.TotalCusDecs, dto.AcknowledgedCusDecs + dto.DisclaimedCusDecs + dto.PendingCusDecs);
+        Assert.Equal(4, dto.TotalCusDecs);
+        Assert.Equal(2, dto.AcknowledgedCusDecs);
+        Assert.Equal(2, dto.DisclaimedCusDecs);
+        Assert.Equal(1, dto.PendingCusDecs);
     }
 
     [Fact]
@@ -187,14 +210,17 @@ public class DashboardControllerTests
             TaskScheduleAppDetailId = 1,
             AppId = Guid.NewGuid(),
             AppName = "ASYCUDA WORLD CORE",
-            LastRunDateTime = DateTimeOffset.UtcNow.AddHours(-1)
+            LastRunDateTime = DateTimeOffset.UtcNow.AddHours(-1),
+            IsSuccess = true
         });
         db.TaskScheduleAppDetails.Add(new TaskScheduleAppDetail
         {
             TaskScheduleAppDetailId = 2,
             AppId = Guid.NewGuid(),
             AppName = "EREG REGISTRY GATEWAY",
-            LastRunDateTime = DateTimeOffset.UtcNow.AddMinutes(-30)
+            LastRunDateTime = DateTimeOffset.UtcNow.AddMinutes(-30),
+            IsSuccess = false,
+            Errors = "Test sync failure"
         });
         await db.SaveChangesAsync();
 
@@ -204,10 +230,15 @@ public class DashboardControllerTests
         var items = Assert.IsAssignableFrom<IEnumerable<SyncStatusItemDto>>(okResult.Value);
 
         Assert.NotNull(items);
-        foreach (var item in items)
-        {
-            Assert.False(string.IsNullOrWhiteSpace(item.AppName));
-        }
+        var asycuda = Assert.Single(items, item => item.AppName == "ASYCUDA WORLD CORE");
+        Assert.True(asycuda.SuccessStatus);
+        Assert.NotNull(asycuda.LastRunTime);
+        Assert.Null(asycuda.ErrorText);
+
+        var ereg = Assert.Single(items, item => item.AppName == "EREG REGISTRY GATEWAY");
+        Assert.False(ereg.SuccessStatus);
+        Assert.NotNull(ereg.LastRunTime);
+        Assert.Equal("Test sync failure", ereg.ErrorText);
     }
 }
 

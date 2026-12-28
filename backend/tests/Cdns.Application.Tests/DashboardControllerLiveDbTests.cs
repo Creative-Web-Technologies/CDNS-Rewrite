@@ -10,6 +10,24 @@ using Xunit.Abstractions;
 
 namespace Cdns.Application.Tests;
 
+/// <summary>
+/// Runs a test only when CDNS_TEST_DB_CONNECTION is set to a connection string
+/// that does not point at cdns_dev. Otherwise the test is reported as skipped.
+/// </summary>
+public sealed class LiveDbFactAttribute : FactAttribute
+{
+    public const string EnvVar = "CDNS_TEST_DB_CONNECTION";
+
+    public LiveDbFactAttribute()
+    {
+        var connectionString = Environment.GetEnvironmentVariable(EnvVar);
+        if (string.IsNullOrWhiteSpace(connectionString))
+            Skip = $"Live-DB test skipped: set {EnvVar} to a throwaway test database connection string to run it.";
+        else if (connectionString.Contains("cdns_dev", StringComparison.OrdinalIgnoreCase))
+            Skip = $"Live-DB test refused: {EnvVar} points at cdns_dev. Tests must never connect to the dev database.";
+    }
+}
+
 public class DashboardControllerLiveDbTests
 {
     private readonly ITestOutputHelper _output;
@@ -19,11 +37,17 @@ public class DashboardControllerLiveDbTests
         _output = output;
     }
 
-    [Fact]
+    [LiveDbFact]
     public async Task Verify_LiveDb_DashboardEndpoints()
     {
-        var connectionString = Environment.GetEnvironmentVariable("CDNS_TEST_CONNECTION")
-            ?? "Host=localhost;Port=5432;Database=cdns_dev;Username=postgres;Password=12345";
+        // LiveDbFact already skips when the variable is missing or names cdns_dev;
+        // this re-check guards against the attribute being swapped back to [Fact].
+        var connectionString = Environment.GetEnvironmentVariable(LiveDbFactAttribute.EnvVar);
+        if (string.IsNullOrWhiteSpace(connectionString) ||
+            connectionString.Contains("cdns_dev", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"Refusing to run: {LiveDbFactAttribute.EnvVar} must be set and must not point at cdns_dev.");
+
         var optionsBuilder = new DbContextOptionsBuilder<CdnsDbContext>();
         optionsBuilder.UseNpgsql(connectionString)
                       .UseSnakeCaseNamingConvention();

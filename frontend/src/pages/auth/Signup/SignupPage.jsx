@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { AlertCircle, ArrowLeft, ArrowRight, Check, Eye, EyeOff, WifiOff } from 'lucide-react';
 import AuthShell, { AuthLogoRow } from '../AuthShell';
+import TurnstileWidget from '../TurnstileWidget';
 import { apiPost } from '../../../lib/api';
 import { useAuth } from '../../../contexts/useAuth';
 import { checkPassword } from '../../../utils/passwordPolicy';
@@ -85,7 +86,23 @@ const CODE_MESSAGES = {
   InvalidNic:         'Please enter a valid NIC (9 digits + V/X, or 12 digits).',
   InvalidDesignation: 'Please enter a designation (max 100 characters).',
   TermsNotAccepted:   'Accept the terms to continue.',
+  SignupPassInvalid:  'Your signup session has expired. Verify your TIN again to continue; your details are kept.',
+  EmailSendFailed:    'We could not send the verification code. Please try again in a moment.',
 };
+
+// Matches the server: one code per 60 seconds per email.
+const RESEND_COOLDOWN_SECONDS = 60;
+
+function formatCountdown(seconds) {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function tooManyRequestsMessage(err) {
+  const wait = Number(err.retryAfterSeconds) || RESEND_COOLDOWN_SECONDS;
+  return `Too many codes requested. Try again in ${formatCountdown(wait)}.`;
+}
 
 function validateField(name, value) {
   switch (name) {
@@ -182,6 +199,8 @@ export default function Signup() {
 
   const [step, setStep] = useState('TIN');
   const [tempToken, setTempToken] = useState('');
+  // Returned by verify-tin; bound to that TIN, valid 15 minutes, good for 5 register/resend calls.
+  const [signupPass, setSignupPass] = useState('');
 
   const [formData, setFormData] = useState({
     tin: '',
@@ -198,7 +217,7 @@ export default function Signup() {
   // Hide this dropdown until a backend AccountType field is added to RegisterRequest.
 
   const [otpInput, setOtpInput] = useState('');
-  // 30-second resend cooldown with countdown (#20)
+  // Resend cooldown with countdown (#20); 60 seconds to match the server.
   const [resendCooldown, setResendCooldown] = useState(0);
   const resendTimerRef = useRef(null);
 
@@ -213,10 +232,40 @@ export default function Signup() {
   const [serverErr, setServerErr] = useState(null);
   const [tinWarningData, setTinWarningData] = useState(null);
 
+  // Bot check happens once, on the TIN step. Turnstile tokens are single-use: the token is
+  // dropped on every step change and after every verify-tin request. Later steps are
+  // protected by the signup pass, the OTP limits and the verified session instead.
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileError, setTurnstileError] = useState('');
+  const turnstileRef = useRef(null);
+  const [resendLoading, setResendLoading] = useState(false);
+
   useEffect(() => {
     // Clear resend timer on unmount
     return () => { if (resendTimerRef.current) clearInterval(resendTimerRef.current); };
   }, []);
+
+  function startResendCooldown(seconds) {
+    if (resendTimerRef.current) clearInterval(resendTimerRef.current);
+    setResendCooldown(seconds);
+    resendTimerRef.current = setInterval(() => {
+      setResendCooldown(c => {
+        if (c <= 1) { clearInterval(resendTimerRef.current); return 0; }
+        return c - 1;
+      });
+    }, 1000);
+  }
+
+  // The pass is missing, expired, used up or for another TIN: back to the TIN step.
+  // formData is left as typed, so the details step comes back filled in.
+  function restartFromTin() {
+    setSignupPass('');
+    setTempToken('');
+    setOtpInput('');
+    setFieldErrors({});
+    goToStep('TIN');
+    setServerErr({ code: 'SignupPassInvalid', message: CODE_MESSAGES.SignupPassInvalid, field: null });
+  }
 
   useEffect(() => {
     if (!serverErr) return;
@@ -255,11 +304,29 @@ export default function Signup() {
     setFieldErrors(prev => ({ ...prev, [name]: validateField(name, formData[name]) }));
   }
 
+  function goToStep(next) {
+    setTurnstileToken('');
+    setTurnstileError('');
+    setStep(next);
+  }
+
+  // The token has been spent, whatever the outcome: request a fresh one.
+  function spendTurnstileToken() {
+    setTurnstileToken('');
+    turnstileRef.current?.reset();
+  }
+
+  function captchaErr(err) {
+    return err.code === 'CaptchaFailed'
+      ? { code: 'CaptchaFailed', message: err.message, field: null }
+      : null;
+  }
+
   function handleBack() {
     const n = STEP_INDEX[step] ?? 0;
     const prev = ['TIN', 'TIN', 'DETAILS', 'OTP', 'PASSWORD'][n - 1];
     setServerErr(null);
-    setStep(prev);
+    goToStep(prev);
   }
 
   function netErrMessage(err) {
@@ -278,16 +345,25 @@ export default function Signup() {
       setTouched(prev => ({ ...prev, tin: true }));
       return;
     }
+    if (!turnstileToken) return;
     setTinWarningData(null);
     setServerErr(null);
     setLoading(true);
     try {
-      await apiPost('/api/signup/verify-tin', { tin: formData.tin });
-      setStep('DETAILS');
+      const data = await apiPost(
+        '/api/signup/verify-tin',
+        { tin: formData.tin },
+        { 'X-Turnstile-Token': turnstileToken },
+      );
+      setSignupPass(data?.signupPass ?? '');
+      goToStep('DETAILS');
     } catch (err) {
       const code = err.code || '';
       const net = netErrMessage(err);
-      if (net) {
+      const captcha = captchaErr(err);
+      if (captcha) {
+        setServerErr(captcha);
+      } else if (net) {
         setServerErr(net);
       } else if (TIN_WARNING_CODES.has(code)) {
         setTinWarningData(tinWarning(code, err.message));
@@ -298,6 +374,7 @@ export default function Signup() {
       }
     } finally {
       setLoading(false);
+      spendTurnstileToken();
     }
   }
 
@@ -318,26 +395,42 @@ export default function Signup() {
       if (first) setTimeout(() => document.getElementById(`signup-${first}`)?.focus(), 0);
       return;
     }
+    if (!signupPass) { restartFromTin(); return; }
 
     setLoading(true);
     try {
-      const data = await apiPost('/api/signup/register', {
-        tin: formData.tin,
-        firstName: formData.firstName,
-        lastName: formData.lastName,
-        email: formData.email,
-        mobile: formData.mobile,
-        nic: formData.nic,
-        designation: formData.designation,
-        agreeToTerms: formData.agreeToTerms,
-      });
+      const data = await apiPost(
+        '/api/signup/register',
+        {
+          tin: formData.tin,
+          firstName: formData.firstName,
+          lastName: formData.lastName,
+          email: formData.email,
+          mobile: formData.mobile,
+          nic: formData.nic,
+          designation: formData.designation,
+          agreeToTerms: formData.agreeToTerms,
+          signupPass,
+        },
+      );
       setTempToken(data.tempSignupToken);
-      setStep('OTP');
+      goToStep('OTP');
+      startResendCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (err) {
+      // Returned as 503, so it is checked before the generic 5xx message.
+      if (err.code === 'EmailSendFailed') {
+        setServerErr({ code: err.code, message: CODE_MESSAGES.EmailSendFailed, field: null });
+        return;
+      }
       const net = netErrMessage(err);
       if (net) { setServerErr(net); return; }
 
       const code = err.code;
+      if (code === 'SignupPassInvalid') { restartFromTin(); return; }
+      if (code === 'TooManyRequests') {
+        setServerErr({ code, message: tooManyRequestsMessage(err), field: null });
+        return;
+      }
       const message = CODE_MESSAGES[code] || err.message || 'Something went wrong. Please try again.';
       // Map email-related codes to field highlight (#26)
       const emailField = code === 'EmailBelongsToMaster' || code === 'AccountExists' ? 'email' : (err.field || null);
@@ -358,7 +451,7 @@ export default function Signup() {
     setServerErr(null);
     try {
       await apiPost('/api/signup/verify-otp', { tempSignupToken: tempToken, otp: otpInput });
-      setStep('PASSWORD');
+      goToStep('PASSWORD');
     } catch (err) {
       const net = netErrMessage(err);
       setServerErr(net || { code: null, message: 'Invalid or expired code. Please try again.', field: null });
@@ -368,30 +461,50 @@ export default function Signup() {
   }
 
   /*
-   * Resend re-calls /api/signup/register (idempotent — see G2 finding).
-   * The backend soft-deletes the stale TemporaryMember and issues a new OTP
-   * with a fresh tempSignupToken. We update tempToken so the next OTP submit
-   * uses the correct new token.
-   * 30-second cooldown prevents spam (#20).
+   * Resend re-calls /api/signup/register with the same signup pass (it counts as one of
+   * the pass's 5 uses). The backend soft-deletes the stale TemporaryMember and issues a
+   * new OTP with a fresh tempSignupToken, which replaces ours for the next OTP submit.
+   * The server allows one code per 60 seconds and 5 per hour per email (#20).
    */
   async function handleResend() {
-    if (resendCooldown > 0) return;
+    if (resendCooldown > 0 || resendLoading) return;
+    if (!signupPass) { restartFromTin(); return; }
+    setResendLoading(true);
+    let cooldown = RESEND_COOLDOWN_SECONDS;
     try {
-      const data = await apiPost('/api/signup/register', {
-        tin: formData.tin, firstName: formData.firstName, lastName: formData.lastName,
-        email: formData.email, mobile: formData.mobile, nic: formData.nic,
-        designation: formData.designation, agreeToTerms: formData.agreeToTerms,
-      });
+      const data = await apiPost(
+        '/api/signup/register',
+        {
+          tin: formData.tin, firstName: formData.firstName, lastName: formData.lastName,
+          email: formData.email, mobile: formData.mobile, nic: formData.nic,
+          designation: formData.designation, agreeToTerms: formData.agreeToTerms,
+          signupPass,
+        },
+      );
       if (data?.tempSignupToken) setTempToken(data.tempSignupToken);
-    } catch { /* ignore resend errors — user can retry */ }
+      setOtpInput('');
+      setServerErr(null);
+    } catch (err) {
+      if (err.code === 'SignupPassInvalid') {
+        setResendLoading(false);
+        restartFromTin();
+        return;
+      }
+      if (err.code === 'TooManyRequests') {
+        cooldown = Number(err.retryAfterSeconds) || RESEND_COOLDOWN_SECONDS;
+        setServerErr({ code: err.code, message: tooManyRequestsMessage(err), field: null });
+      }
+      if (err.code === 'EmailSendFailed') {
+        // The server did not start the cooldown, so the user may retry at once.
+        cooldown = 0;
+        setServerErr({ code: err.code, message: CODE_MESSAGES.EmailSendFailed, field: null });
+      }
+      /* ignore other resend errors — user can retry after the cooldown */
+    } finally {
+      setResendLoading(false);
+    }
 
-    setResendCooldown(30);
-    resendTimerRef.current = setInterval(() => {
-      setResendCooldown(c => {
-        if (c <= 1) { clearInterval(resendTimerRef.current); return 0; }
-        return c - 1;
-      });
-    }, 1000);
+    startResendCooldown(cooldown);
   }
 
   // ── Step 4: Set password (M2 — no refreshUser here, deferred to button) ──
@@ -408,19 +521,22 @@ export default function Signup() {
     }
     setLoading(true);
     try {
-      await apiPost('/api/signup/set-password', {
-        tempSignupToken: tempToken,
-        password: passwordInput,
-      });
+      await apiPost(
+        '/api/signup/set-password',
+        {
+          tempSignupToken: tempToken,
+          password: passwordInput,
+        },
+      );
       // Session is now issued. Show SUCCESS screen first (M2).
       // refreshUser() runs when "Continue to your dashboard" is clicked.
-      setStep('SUCCESS');
+      goToStep('SUCCESS');
     } catch (err) {
       const net = netErrMessage(err);
       if (net) { setServerErr(net); return; }
       const message = err.code === 'WeakPassword'
         ? 'Your password must meet every rule above.'
-        : 'Failed to set password. Please try again.';
+        : 'Your verification has expired. Request a new code and verify your email again.';
       setServerErr({ code: err.code, message, field: null });
     } finally {
       setLoading(false);
@@ -440,6 +556,26 @@ export default function Signup() {
       window.location.assign('/login');
     }
   }
+
+  const turnstileField = (
+    <div>
+      <TurnstileWidget
+        ref={turnstileRef}
+        onToken={token => {
+          // '' arrives on expiry; Turnstile refreshes the token by itself.
+          setTurnstileToken(token);
+          setTurnstileError('');
+        }}
+        onError={message => {
+          setTurnstileToken('');
+          setTurnstileError(message);
+        }}
+      />
+      {turnstileError && (
+        <p className="auth-field-error" role="alert">{turnstileError}</p>
+      )}
+    </div>
+  );
 
   // ── Left panel ──
   const showStepper = true; // show stepper on all steps including SUCCESS (#11)
@@ -563,8 +699,12 @@ export default function Signup() {
                   </div>
                 </Rise>
 
+                <Rise delay={0.09}>
+                  {turnstileField}
+                </Rise>
+
                 <Rise delay={0.12}>
-                  <button type="submit" className="auth-btn" disabled={loading}>
+                  <button type="submit" className="auth-btn" disabled={loading || !turnstileToken}>
                     {loading && <span className="auth-btn-spinner" />}
                     {loading ? 'Verifying…' : 'Verify TIN'}
                   </button>
@@ -750,7 +890,7 @@ export default function Signup() {
                 </Rise>
               </form>
 
-              <Rise delay={0.18}>
+              <Rise delay={0.15}>
                 <p style={{ textAlign: 'center', margin: 0, fontSize: 14, color: 'var(--auth-muted)' }}>
                   No email yet?{' '}
                   <button
@@ -758,10 +898,10 @@ export default function Signup() {
                     className="auth-link-btn"
                     style={{ display: 'inline', minHeight: 'unset', fontSize: 14 }}
                     onClick={handleResend}
-                    disabled={resendCooldown > 0}
+                    disabled={resendCooldown > 0 || resendLoading}
                   >
                     {resendCooldown > 0
-                      ? `Resend code in 0:${String(resendCooldown).padStart(2, '0')}`
+                      ? `Resend code in ${formatCountdown(resendCooldown)}`
                       : 'Resend code'}
                   </button>
                 </p>
@@ -847,7 +987,7 @@ export default function Signup() {
                   </div>
                 </Rise>
 
-                <Rise delay={0.18}>
+                <Rise delay={0.15}>
                   <button type="submit" className="auth-btn" disabled={loading}>
                     {loading && <span className="auth-btn-spinner" />}
                     {loading ? 'Creating account…' : 'Create account'}

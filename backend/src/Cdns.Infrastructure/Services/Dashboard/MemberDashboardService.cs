@@ -69,10 +69,13 @@ public sealed class MemberDashboardService : IMemberDashboardService
             .Select(s => ToNearestExpiry(s.Company.CompanyName, s.SubscriptionTypeEnum, s.StartDate, s.ExpiryDate!.Value, now))
             .FirstOrDefault();
 
+        var declarationStatus = await LoadDeclarationStatusAsync(memberId, usableSubs, ct);
+
         return new MemberDashboardSummary(
             Subscriptions: DashboardCalculator.SubscriptionCounts(
                 requestStatuses, subs, today),
             CusDecs: DashboardCalculator.CountCusDecs(visible),
+            DeclarationStatus: declarationStatus,
             MonthlyCompleted: DashboardCalculator.MonthlyCompleted(visible, nowColombo.Year),
             Weekly: weekly,
             WeeklyAverage: DashboardCalculator.WeeklyAverage(weekly),
@@ -83,6 +86,36 @@ public sealed class MemberDashboardService : IMemberDashboardService
 
     public Task<int> GetUnreadNotificationCountAsync(CancellationToken ct = default) =>
         DashboardSupport.UnreadNotificationCountAsync(_db, _currentUser.MemberId, ct);
+
+    /// <summary>
+    /// Counts in-progress / completed / cancelled declarations for the member
+    /// status card. Delegates query construction to DeclarationStatusQuery.Build,
+    /// then aggregates the min-rank-per-CusDec into three buckets.
+    /// </summary>
+    private async Task<DeclarationStatusCounts> LoadDeclarationStatusAsync(
+        long memberId,
+        IReadOnlyList<Domain.Entities.CompanySubscriptionManagement.MemberSubscription> usableSubs,
+        CancellationToken ct)
+    {
+        var declCompanyIds = usableSubs
+            .Where(s => s.SubscriptionTypeEnum == (int)SubscriptionType.Declarant)
+            .Select(s => s.CompanyId)
+            .Distinct()
+            .ToList();
+
+        var consCompanyIds = usableSubs
+            .Where(s => s.SubscriptionTypeEnum == (int)SubscriptionType.Consignee)
+            .Select(s => s.CompanyId)
+            .Distinct()
+            .ToList();
+
+        if (declCompanyIds.Count == 0 && consCompanyIds.Count == 0)
+            return new DeclarationStatusCounts(0, 0, 0);
+
+        return await DeclarationStatusQuery.Build(_db, memberId, declCompanyIds, consCompanyIds)
+            .FirstOrDefaultAsync(ct)
+            ?? new DeclarationStatusCounts(0, 0, 0);
+    }
 
     private static NearestExpiry ToNearestExpiry(
         string? companyName, int subscriptionTypeEnum,

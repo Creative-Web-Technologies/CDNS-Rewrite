@@ -10,12 +10,17 @@ import {
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
+  Building2,
+  FileCheck2,
+  FileText,
+  FileX2,
   LogOut,
   Monitor,
   Moon,
   Settings,
   Sun,
   SunMoon,
+  UsersRound,
   UserRound,
   type LucideIcon,
 } from "lucide-react";
@@ -30,8 +35,9 @@ import {
   Status,
   Toolbar,
 } from "../../components";
+import { Card, StatTile } from "../../components/ui";
 import BannerScene from "../../components/dashboard/BannerScene";
-import { apiGet, apiMutation } from "../../lib/api.js";
+import { apiGet, apiGetBlob, apiMutation } from "../../lib/api.js";
 import { useAuth } from "../../contexts/useAuth.js";
 import "../../styles.css";
 import SubscriptionPage, {
@@ -48,15 +54,17 @@ import MemberDetailsPage from "./MemberDetailsPage";
 import CompanyDetailsPage from "./CompanyDetailsPage";
 import AdminProfilePage, { AdminPageHeader } from "./AdminProfilePage";
 import { getAdminPageIcon } from "./adminNavigationIcons";
+import { formatDateTime, formatNumber } from "../../model";
+import type { CusDecDashboard, MemberDashboard, SyncStatusItem } from "../../model";
 import {
-  formatDateTime,
-  formatNumber,
-  type CusDecDashboard,
-  type MemberDashboard,
-  type SubscriptionStatus,
-  type SyncStatusItem,
-} from "../../model";
+  useSubscriptionStatus,
+  useMonthlyDisclaimed,
+} from "./dashboard/queries";
+import { MonthlyDisclaimedChart } from "./dashboard/charts/MonthlyDisclaimedChart";
+import { SubscriptionStatusChart } from "./dashboard/charts/SubscriptionStatusChart";
+import type { DashboardQuery } from "./dashboard/types";
 import "./AdminPortal.css";
+import "./dashboard/AdminDashboard.css";
 
 type PortalRow = Record<string, unknown> & { id: string | number };
 type UserGroupEmployee = {
@@ -115,6 +123,7 @@ type AdminProfile = {
   employeeCode?: string;
   departmentName?: string | null;
   profileImageUrl?: string | null;
+  profileImageVersion?: number;
   permissions?: string[];
 };
 type ThemePreference = "light" | "dark" | "system";
@@ -776,7 +785,49 @@ function Sidebar({
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const themeMenuRef = useRef<HTMLDivElement>(null);
   const themeTriggerRef = useRef<HTMLButtonElement>(null);
+  const [sidebarImage, setSidebarImage] = useState<{
+    key: string;
+    src: string;
+  } | null>(null);
+  const [sidebarImageError, setSidebarImageError] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
   const [tip, setTip] = useState<{ label: string; top: number; left: number } | null>(null);
+
+  const profileImageUrl = profile?.profileImageUrl;
+  const profileImageKey = profileImageUrl
+    ? `${profileImageUrl}:${profile?.profileImageVersion ?? 0}`
+    : "";
+
+  useEffect(() => {
+    if (!profileImageUrl) return undefined;
+    let active = true;
+    let objectUrl: string | null = null;
+
+    apiGetBlob(profileImageUrl)
+      .then((blob) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(blob);
+        setSidebarImage({ key: profileImageKey, src: objectUrl });
+        setSidebarImageError(null);
+      })
+      .catch((cause: unknown) => {
+        if (!active) return;
+        setSidebarImageError({
+          key: profileImageKey,
+          message:
+            cause instanceof Error
+              ? cause.message
+              : "Could not load the profile image.",
+        });
+      });
+
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [profileImageKey, profileImageUrl]);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 768px)");
@@ -978,7 +1029,7 @@ function Sidebar({
 
   return (
     <>
-    <aside className="sidebar" aria-label="Admin sidebar">
+    <aside className="sidebar admin-sidebar" aria-label="Admin sidebar">
       <Link to="/admin" className="brand pl-rail__crest" aria-label="CDNS dashboard">
         <Asset name="imgSriLankaCustomsLogo3" screen={163} alt="" />
       </Link>
@@ -1003,15 +1054,16 @@ function Sidebar({
           );
         })}
       </nav>
-      <div className="sidebar-utilities">
+      <div className="pl-rail__bottom">
         <div className="pl-rail__theme-wrap" ref={themeMenuRef}>
           <button
             ref={themeTriggerRef}
             type="button"
-            className="nav-item utility pl-rail__item"
+            className={`nav-item utility pl-rail__item${themeMenuOpen ? " is-active" : ""}`}
             aria-label="Theme options"
             aria-haspopup="menu"
             aria-expanded={themeMenuOpen}
+            aria-pressed={themeMenuOpen}
             aria-controls={themeMenuOpen ? "admin-theme-menu" : undefined}
             onClick={() => {
               hideTip();
@@ -1059,9 +1111,10 @@ function Sidebar({
           )}
         </div>
         <Link
-          className="nav-item utility pl-rail__item"
+          className={`nav-item utility pl-rail__item${route.startsWith("/admin/profile") ? " is-active" : ""}`}
           to="/admin/profile"
           aria-label="Settings"
+          aria-current={route.startsWith("/admin/profile") ? "page" : undefined}
           onMouseEnter={(event) => showTip(event, "Settings")}
           onMouseLeave={hideTip}
           onFocus={(event) => showTip(event, "Settings")}
@@ -1078,7 +1131,16 @@ function Sidebar({
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             aria-controls={menuOpen ? "admin-account-menu" : undefined}
-            aria-label={profileName ? `Account menu for ${profileName}` : "Account menu"}
+            aria-label={
+              profileName
+                ? `Account menu for ${profileName}`
+                : "Account menu"
+            }
+            title={
+              sidebarImageError?.key === profileImageKey
+                ? `Profile image could not be loaded: ${sidebarImageError.message}`
+                : undefined
+            }
             onClick={() => {
               hideTip();
               setThemeMenuOpen(false);
@@ -1089,7 +1151,16 @@ function Sidebar({
             onFocus={(event) => showTip(event, profileLabel)}
             onBlur={hideTip}
           >
-            {initials || (profileError ? "!" : "…")}
+            {sidebarImage?.key === profileImageKey ? (
+              <img
+                src={sidebarImage.src}
+                alt=""
+                className="pl-rail__avatar-img"
+                aria-hidden="true"
+              />
+            ) : (
+              initials || (profileError ? "!" : "…")
+            )}
           </button>
           {menuOpen && (
             <div id="admin-account-menu" className="pl-rail__menu" role="menu">
@@ -1133,128 +1204,64 @@ function Sidebar({
   );
 }
 
+function DashboardOverviewState<T>({
+  query,
+}: {
+  query: DashboardQuery<T>;
+}) {
+  if (query.loading) {
+    return <div className="dashboard-overview-state" aria-live="polite">Loading overview…</div>;
+  }
+  return (
+    <div className="dashboard-overview-state dashboard-overview-state--error" role="alert">
+      <span>{query.error ?? "The overview data is unavailable."}</span>
+      <Button onClick={query.refetch}>Retry</Button>
+    </div>
+  );
+}
+
 function Dashboard() {
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [refreshKey, setRefreshKey] = useState(0);
   const [cusdecs, setCusdecs] = useState<CusDecDashboard | null>(null);
   const [members, setMembers] = useState<MemberDashboard | null>(null);
-  const [subscriptions, setSubscriptions] =
-    useState<SubscriptionStatus | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatusItem[] | null>(null);
+  const [existingLoading, setExistingLoading] = useState(true);
+  const [existingError, setExistingError] = useState("");
+  const [existingRefreshKey, setExistingRefreshKey] = useState(0);
+  const disclaimedTrendQuery = useMonthlyDisclaimed();
+  const subscriptionStatusQuery = useSubscriptionStatus();
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError("");
+    setExistingLoading(true);
+    setExistingError("");
     Promise.all([
       apiGet<CusDecDashboard>("/api/admin/dashboard/cusdec-acknowledgement"),
       apiGet<MemberDashboard>("/api/admin/dashboard/member-details"),
-      apiGet<SubscriptionStatus>("/api/admin/dashboard/subscription-status"),
       apiGet<SyncStatusItem[]>("/api/admin/dashboard/sync-status"),
     ])
-      .then(([cusDecData, memberData, subscriptionData, syncData]) => {
-        if (!Array.isArray(syncData)) {
-          throw new Error("The sync-status response was not a list.");
-        }
-        const numericValues = [
-          cusDecData.totalCusDecs,
-          cusDecData.acknowledgedCusDecs,
-          cusDecData.disclaimedCusDecs,
-          cusDecData.pendingCusDecs,
-          memberData.totalMembers,
-          memberData.companyMembers,
-          memberData.otherMembers,
-          subscriptionData.pending,
-          subscriptionData.active,
-          subscriptionData.expired,
-          subscriptionData.pendingPercentage,
-          subscriptionData.activePercentage,
-          subscriptionData.expiredPercentage,
-        ];
-        if (!numericValues.every(Number.isFinite)) {
-          throw new Error("The server returned incomplete dashboard metrics.");
-        }
+      .then(([cusDecData, memberData, syncData]) => {
         if (!active) return;
         setCusdecs(cusDecData);
         setMembers(memberData);
-        setSubscriptions(subscriptionData);
-        setSyncStatus(syncData);
+        setSyncStatus(Array.isArray(syncData) ? syncData : []);
       })
       .catch((cause: unknown) => {
-        if (active) {
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "The dashboard request failed.",
-          );
-        }
+        if (!active) return;
+        setExistingError(cause instanceof Error ? cause.message : "Dashboard data could not be loaded.");
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) setExistingLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [refreshKey]);
+  }, [existingRefreshKey]);
 
-  if (loading) {
-    return (
-      <section className="card admin-state" aria-live="polite">
-        <p>Loading dashboard data…</p>
-      </section>
-    );
-  }
-  if (error || !cusdecs || !members || !subscriptions || !syncStatus) {
-    return (
-      <section className="card admin-state request-error" role="alert">
-        <h2>Dashboard request failed</h2>
-        <p>{error || "The server returned an incomplete dashboard response."}</p>
-        <Button onClick={() => setRefreshKey((key) => key + 1)}>Retry</Button>
-      </section>
-    );
-  }
-
-  const companyMembers =
-    members.byStatus?.["Company Members"] ?? members.companyMembers;
-  const otherMembers = members.byStatus?.["Other Members"] ?? members.otherMembers;
-  const totalMembers =
-    members.byStatus?.["Total Members"] ?? members.totalMembers;
-  const totalSubscriptions =
-    subscriptions.pending + subscriptions.active + subscriptions.expired;
-  const totalCusdecs =
-    cusdecs.totalCusDecs ||
-    cusdecs.acknowledgedCusDecs +
-      cusdecs.disclaimedCusDecs +
-      cusdecs.pendingCusDecs;
+  const existingRetry = () => setExistingRefreshKey((key) => key + 1);
   const isEmpty =
-    totalCusdecs === 0 &&
-    totalMembers === 0 &&
-    totalSubscriptions === 0 &&
-    syncStatus.length === 0;
-  const pendingStop = totalSubscriptions
-    ? (subscriptions.pending / totalSubscriptions) * 100
-    : 0;
-  const activeStop = totalSubscriptions
-    ? pendingStop + (subscriptions.active / totalSubscriptions) * 100
-    : 0;
-  const donutLabels = totalSubscriptions
-    ? [
-        { label: "Pending", value: subscriptions.pending, start: 0, end: pendingStop },
-        { label: "Active", value: subscriptions.active, start: pendingStop, end: activeStop },
-        { label: "Expired", value: subscriptions.expired, start: activeStop, end: 100 },
-      ]
-        .filter((item) => item.value > 0)
-        .map((item) => {
-          const angle = (((item.start + item.end) / 2) * 3.6 - 90) * (Math.PI / 180);
-          const radius = 88;
-          return {
-            ...item,
-            left: `${50 + (Math.cos(angle) * radius * 100) / 252}%`,
-            top: `${50 + (Math.sin(angle) * radius * 100) / 252}%`,
-          };
-        })
-    : [];
+    cusdecs?.totalCusDecs === 0 &&
+    members?.totalMembers === 0 &&
+    syncStatus?.length === 0;
 
   return (
     <>
@@ -1275,91 +1282,145 @@ function Dashboard() {
         <p className="eyebrow">Live performance</p>
         <h2>Workspace activity</h2>
       </div>
-      <div className="dashboard-grid">
-        <section className="subscription-chart card">
-          <div className="card-heading">
-            <h3>Subscription</h3>
-          </div>
-          <div className="chart-layout">
-            <div
-              className={`admin-donut ${totalSubscriptions === 0 ? "empty" : ""}`}
-              role="img"
-              aria-label={
-                totalSubscriptions === 0
-                  ? "No subscription records"
-                  : `Subscriptions: ${formatNumber(subscriptions.pending)} pending, ${formatNumber(subscriptions.active)} active, ${formatNumber(subscriptions.expired)} expired`
-              }
-              style={{
-                background:
-                  totalSubscriptions === 0
-                    ? "#e2e8f0"
-                    : `conic-gradient(#fbbf24 0 ${pendingStop}%, #06b6d4 ${pendingStop}% ${activeStop}%, #f43f5e ${activeStop}% 100%)`,
-              }}
+      <div className="dashboard-overviews">
+        <Card className="admin-dashboard-overview">
+          <div className="admin-dashboard-overview__content">
+            <section
+              className="admin-dashboard-overview__section"
+              aria-labelledby="admin-cusdecs-overview-title"
             >
-              {donutLabels.map((item) => (
-                <span
-                  className="donut-segment-label"
-                  key={item.label}
-                  style={{ left: item.left, top: item.top }}
-                  aria-hidden="true"
-                >
-                  {formatNumber(item.value)}
-                </span>
-              ))}
-              <div className="donut-center">
-                <span>All Subscription</span>
-                <strong>{formatNumber(totalSubscriptions)}</strong>
-              </div>
-            </div>
-            <div className="chart-legend">
-              {[
-                {
-                  label: "Pending",
-                  value: subscriptions.pending,
-                  percent: subscriptions.pendingPercentage,
-                  color: "#fbbf24",
-                },
-                {
-                  label: "Active",
-                  value: subscriptions.active,
-                  percent: subscriptions.activePercentage,
-                  color: "#06b6d4",
-                },
-                {
-                  label: "Expired",
-                  value: subscriptions.expired,
-                  percent: subscriptions.expiredPercentage,
-                  color: "#f43f5e",
-                },
-              ].map((item) => (
-                <div className="legend-row" key={item.label}>
-                  <span
-                    className="legend-dot"
-                    style={{ background: item.color }}
-                    aria-hidden="true"
-                  />
-                  <div>
-                    <span>{item.label}</span>
-                    <p>
-                      <strong>{formatNumber(item.value)}</strong>{" "}
-                      <small>({item.percent.toFixed(1)}%)</small>
-                    </p>
-                  </div>
+              <h2 className="ui-card__title" id="admin-cusdecs-overview-title">
+                CusDecs overview
+              </h2>
+              {cusdecs ? (
+                <div className="admin-dashboard-overview__tiles">
+                  {[
+                    {
+                      label: "Total CusDecs",
+                      value: cusdecs.totalCusDecs,
+                      Icon: FileText,
+                      tone: "success",
+                    },
+                    {
+                      label: "Acknowledged CusDecs",
+                      value: cusdecs.acknowledgedCusDecs,
+                      Icon: FileCheck2,
+                      tone: "success",
+                    },
+                    {
+                      label: "Disclaimed CusDecs",
+                      value: cusdecs.disclaimedCusDecs,
+                      Icon: FileX2,
+                      tone: "success",
+                    },
+                  ].map(({ label, value, Icon, tone }) => (
+                    <StatTile
+                      key={label}
+                      icon={Icon}
+                      value={formatNumber(value)}
+                      label={label}
+                      tone={tone}
+                      className="admin-dashboard-overview__stat"
+                    />
+                  ))}
                 </div>
-              ))}
-            </div>
+              ) : (
+                existingLoading ? (
+                  <div className="dashboard-overview-state" aria-live="polite">Loading overview…</div>
+                ) : (
+                  <div className="dashboard-overview-state dashboard-overview-state--error" role="alert">
+                    <span>{existingError || "The overview data is unavailable."}</span>
+                    <Button onClick={existingRetry}>Retry</Button>
+                  </div>
+                )
+              )}
+            </section>
+            <section
+              className="admin-dashboard-overview__section"
+              aria-labelledby="admin-members-overview-title"
+            >
+              <h2 className="ui-card__title" id="admin-members-overview-title">
+                Members overview
+              </h2>
+              {members ? (
+                <div className="admin-dashboard-overview__tiles">
+                  {[
+                    {
+                      label: "Total Members",
+                      value: members.totalMembers,
+                      Icon: UsersRound,
+                      tone: "success",
+                    },
+                    {
+                      label: "Company Members",
+                      value: members.companyMembers,
+                      Icon: Building2,
+                      tone: "success",
+                    },
+                    {
+                      label: "Other Members",
+                      value: members.otherMembers,
+                      Icon: UserRound,
+                      tone: "success",
+                    },
+                  ].map(({ label, value, Icon, tone }) => (
+                    <StatTile
+                      key={label}
+                      icon={Icon}
+                      value={formatNumber(value)}
+                      label={label}
+                      tone={tone}
+                      className="admin-dashboard-overview__stat"
+                    />
+                  ))}
+                </div>
+              ) : (
+                <DashboardOverviewState<MemberDashboard>
+                  query={{
+                    data: members,
+                    loading: existingLoading,
+                    error: existingError || null,
+                    refetch: existingRetry,
+                  }}
+                />
+              )}
+            </section>
           </div>
-        </section>
+        </Card>
+      </div>
+      <div className="admin-dashboard-empty-cards">
+        <div className="admin-dashboard-empty-card">
+          <MonthlyDisclaimedChart {...disclaimedTrendQuery} />
+        </div>
+        <div className="admin-dashboard-empty-card">
+          <SubscriptionStatusChart {...subscriptionStatusQuery} />
+        </div>
+      </div>
+      <div className="dashboard-grid dashboard-grid--stream-only">
         <section className="customs-stream card" aria-label="Priority Customs Stream">
           <div className="card-heading">
             <h3>Priority Customs Stream</h3>
             <span className="live-badge">Live alerts</span>
           </div>
-          {syncStatus.length === 0 ? (
+          {existingLoading && !syncStatus ? (
+            <p className="admin-inline-empty" aria-live="polite">Loading sync applications…</p>
+          ) : !syncStatus ? (
+            <div className="dashboard-overview-state dashboard-overview-state--error" role="alert">
+              <span>{existingError || "The sync status is unavailable."}</span>
+              <Button onClick={existingRetry}>Retry</Button>
+            </div>
+          ) : syncStatus.length === 0 ? (
             <p className="admin-inline-empty">No sync applications are configured.</p>
           ) : (
             syncStatus.map((item) => (
-              <article className="stream-item" key={item.appName}>
+              <article
+                className={`stream-item ${
+                  item.successStatus
+                    ? "sync-item--success"
+                    : "sync-item--failure"
+                }`}
+                key={item.appName}
+              >
                 <span
                   className={
                     item.lastRunTime === null
@@ -1375,61 +1436,20 @@ function Dashboard() {
                 <div>
                   <h4>{item.appName}</h4>
                   <p>
-                    {item.lastRunTime === null
-                      ? item.successStatus
-                        ? "No synchronization recorded"
-                        : "No successful synchronization recorded"
-                      : item.successStatus
-                        ? "Data was last synchronized successfully on"
-                        : "Last synchronization failed on"}
-                    {item.lastRunTime === null ? " · " : " "}
+                    Data was last sync on{" "}
                     <strong>{formatDateTime(item.lastRunTime)}</strong>
                   </p>
-                  {!item.successStatus && item.errorText && (
-                    <p className="sync-error">{item.errorText}</p>
-                  )}
+                  <p>
+                    {item.successStatus
+                      ? "Synchronized successfully"
+                      : `Synchronization failed${
+                          item.errorText ? `; ${item.errorText}` : ""
+                        }`}
+                  </p>
                 </div>
               </article>
             ))
           )}
-        </section>
-      </div>
-      <div className="section-title glance">
-        <div>
-          <p className="eyebrow">At a glance</p>
-          <h2>Key numbers</h2>
-        </div>
-      </div>
-      <div className="dashboard-grid key-numbers">
-        <section className="card">
-          <h3>CusDecs</h3>
-          <dl>
-            {[
-              ["Total CusDecs", cusdecs.totalCusDecs],
-              ["Acknowledged CusDecs", cusdecs.acknowledgedCusDecs],
-              ["Disclaimed CusDecs", cusdecs.disclaimedCusDecs],
-            ].map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{formatNumber(Number(value))}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-        <section className="card">
-          <h3>Members</h3>
-          <dl>
-            {[
-              ["Total Members", totalMembers],
-              ["Company Members", companyMembers],
-              ["Other Members", otherMembers],
-            ].map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{formatNumber(Number(value))}</dd>
-              </div>
-            ))}
-          </dl>
         </section>
       </div>
       {isEmpty && (
@@ -2918,58 +2938,6 @@ function ResourcePage({
               ? totalProcessingCount
               : rows.length
         }
-        introActions={
-          pageKey === "rules" &&
-          !route.endsWith("/new") &&
-          !route.includes("/edit/") ? (
-            <Button
-              tone="primary"
-              className="workspace-header-create-button"
-              onClick={() =>
-                navigate(toPublicRoute("/processing-settings/new"))
-              }
-            >
-              + New Setting
-            </Button>
-          ) : isDepartmentsPage ? (
-            <Button
-              tone="primary"
-              className="workspace-header-create-button"
-              onClick={() => navigate(toPublicRoute("/directorates/new"))}
-            >
-              + New Directorate
-            </Button>
-          ) : isEmployeesPage && canManage ? (
-            <Button
-              tone="primary"
-              className="workspace-header-create-button"
-              onClick={() => navigate(toPublicRoute("/employees/new"))}
-            >
-              + New Employee
-            </Button>
-          ) : isOfficeCodesPage && canManage ? (
-            <Button
-              tone="primary"
-              className="workspace-header-create-button"
-              onClick={() => navigate(toPublicRoute("/office-codes/new"))}
-            >
-              + New Office Code
-            </Button>
-          ) : isSecurityGroupsPage &&
-            !route.endsWith("/new") &&
-            !route.includes("/edit/") &&
-            canManage ? (
-            <Button
-              tone="primary"
-              className="workspace-header-create-button"
-              onClick={() =>
-                navigate(toPublicRoute("/security-groups/new"))
-              }
-            >
-              + New Group
-            </Button>
-          ) : undefined
-        }
       >
         {(canCreate &&
           definition.fields &&
@@ -2996,6 +2964,56 @@ function ResourcePage({
                 {`New ${definition.title.replace(/ Management| Requests/, "")}`}
               </Button>
             )}
+            {pageKey === "rules" &&
+            !route.endsWith("/new") &&
+            !route.includes("/edit/") ? (
+              <Button
+                tone="primary"
+                className="workspace-header-create-button"
+                onClick={() =>
+                  navigate(toPublicRoute("/processing-settings/new"))
+                }
+              >
+                + New Setting
+              </Button>
+            ) : isDepartmentsPage ? (
+              <Button
+                tone="primary"
+                className="workspace-header-create-button"
+                onClick={() => navigate(toPublicRoute("/directorates/new"))}
+              >
+                + New Directorate
+              </Button>
+            ) : isEmployeesPage && canManage ? (
+              <Button
+                tone="primary"
+                className="workspace-header-create-button"
+                onClick={() => navigate(toPublicRoute("/employees/new"))}
+              >
+                + New Employee
+              </Button>
+            ) : isOfficeCodesPage && canManage ? (
+              <Button
+                tone="primary"
+                className="workspace-header-create-button"
+                onClick={() => navigate(toPublicRoute("/office-codes/new"))}
+              >
+                + New Office Code
+              </Button>
+            ) : isSecurityGroupsPage &&
+              !route.endsWith("/new") &&
+              !route.includes("/edit/") &&
+              canManage ? (
+              <Button
+                tone="primary"
+                className="workspace-header-create-button"
+                onClick={() =>
+                  navigate(toPublicRoute("/security-groups/new"))
+                }
+              >
+                + New Group
+              </Button>
+            ) : null}
             {!isProcessing && listToolbar}
           </div>
         ) : null}
@@ -4187,7 +4205,16 @@ export default function AdminPortal() {
         tabIndex={-1}
       >
         {isDashboard && (
-          <AdminPageHeader title="Dashboard">
+          <AdminPageHeader
+            title="Dashboard"
+            showIntro
+            greetingName={
+              profile?.firstName?.trim() ||
+              profile?.name?.trim().split(/\s+/)[0] ||
+              "Admin"
+            }
+            showPageHeading={false}
+          >
             {profileError && (
               <p className="profile-error" role="status">
                 Profile details could not be loaded: {profileError}
@@ -4261,6 +4288,18 @@ export default function AdminPortal() {
           <AdminProfilePage
             profile={profile}
             profileError={profileError}
+            onProfileImageChange={() => {
+              setProfile((current) =>
+                current
+                  ? {
+                      ...current,
+                      profileImageUrl: "/api/admin/portal/profile/image",
+                      profileImageVersion:
+                        (current.profileImageVersion ?? 0) + 1,
+                    }
+                  : current,
+              );
+            }}
             canChangePassword={Boolean(
               profile?.permissions?.includes("CDNS.AdminPortal.Manage"),
             )}

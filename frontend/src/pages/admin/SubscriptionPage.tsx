@@ -722,44 +722,44 @@ export default function SubscriptionPage({
         <AdminPageHeader
           title="Subscription"
           count={plans.length}
-          introActions={
-            canManage && (
+        >
+          <div className="subscription-title-actions">
+            {canManage && (
               <Button
                 tone="primary"
                 onClick={() => navigate("/admin/subscriptions/new")}
               >
                 + New Subscription
               </Button>
-            )
-          }
-        >
-          <DesignScreen.Provider value={167}>
-            <Toolbar
-              query={query}
-              onQuery={(value) => {
-                setQuery(value);
-                setPage(1);
-              }}
-              onRefresh={refreshPlans}
-              onExport={() => void exportPlans("csv")}
-              exportOptions={(
-                ["print", "csv", "excel", "pdf", "copy"] as const
-              ).map((format) => ({
-                label:
-                  format === "print"
-                    ? "Print"
-                    : format === "csv"
-                      ? "CSV"
-                      : format === "excel"
-                        ? "Excel"
-                        : format === "pdf"
-                          ? "PDF"
-                          : "Copy",
-                onExport: () => void exportPlans(format),
-              }))}
-              canExport={filteredPlans.length > 0}
-            />
-          </DesignScreen.Provider>
+            )}
+            <DesignScreen.Provider value={167}>
+              <Toolbar
+                query={query}
+                onQuery={(value) => {
+                  setQuery(value);
+                  setPage(1);
+                }}
+                onRefresh={refreshPlans}
+                onExport={() => void exportPlans("csv")}
+                exportOptions={(
+                  ["print", "csv", "excel", "pdf", "copy"] as const
+                ).map((format) => ({
+                  label:
+                    format === "print"
+                      ? "Print"
+                      : format === "csv"
+                        ? "CSV"
+                        : format === "excel"
+                          ? "Excel"
+                          : format === "pdf"
+                            ? "PDF"
+                            : "Copy",
+                  onExport: () => void exportPlans(format),
+                }))}
+                canExport={filteredPlans.length > 0}
+              />
+            </DesignScreen.Provider>
+          </div>
         </AdminPageHeader>
       </div>
 

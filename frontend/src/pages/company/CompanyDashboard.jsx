@@ -44,6 +44,16 @@ function SubscriptionStatusWidget({ subscriptions, loading }) {
   );
 }
 
+function masterStatusRows(ds) {
+  const s = ds ?? {};
+  return [
+    { label: 'Not yet claimed', value: s.notYetClaimed ?? 0, tone: 'amber',   pill: 'Not yet claimed' },
+    { label: 'In progress',     value: s.inProgress    ?? 0, tone: 'blue',    pill: 'In progress'     },
+    { label: 'Completed',       value: s.completed     ?? 0, tone: 'green',   pill: 'Completed'       },
+    { label: 'Cancelled',       value: s.cancelled     ?? 0, tone: 'grey',    pill: 'Cancelled'       },
+  ];
+}
+
 export default function CompanyDashboard() {
   const navigate = useNavigate();
   const { summary, status, reload } = useDashboardSummary('/api/company/dashboard-summary');
@@ -104,7 +114,11 @@ export default function CompanyDashboard() {
         ) : (
           <>
             <SubscriptionStatusWidget subscriptions={summary?.subscriptions} loading={loading} />
-            <WorkspaceActivity summary={summary} loading={loading} />
+            <WorkspaceActivity
+              summary={summary}
+              loading={loading}
+              statusRows={masterStatusRows(summary?.declarationStatus)}
+            />
             <div className="dash-row">
               <TotalClearances clearances={summary?.clearances} loading={loading} />
               <PriorityStream notifications={summary?.recentNotifications} portal="company" loading={loading} />

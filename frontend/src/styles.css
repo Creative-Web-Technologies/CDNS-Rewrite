@@ -1608,9 +1608,7 @@ input[type="checkbox"] {
   grid-template-columns: minmax(0, 1.008fr) minmax(0, 1fr);
   gap: 46px;
 }
-.dashboard-grid .card {
-  min-height: 320px;
-}
+
 .subscription-chart {
   border-radius: 8px;
   overflow: hidden;
@@ -1982,9 +1980,6 @@ input[type="checkbox"] {
   }
   .subscription-chart {
     padding: 18px 14px;
-  }
-  .dashboard-grid > .card {
-    min-height: 360px;
   }
   .customs-stream {
     padding: 18px;

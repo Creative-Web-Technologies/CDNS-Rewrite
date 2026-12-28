@@ -42,6 +42,7 @@ type AdminProfilePageProps = {
   profile: AdminProfileData | null;
   profileError: string;
   canChangePassword: boolean;
+  onProfileImageChange?: () => void;
 };
 
 export function AdminPageHeader({
@@ -49,42 +50,89 @@ export function AdminPageHeader({
   count,
   titleId,
   introActions,
+  showIntro = false,
+  greetingName,
+  showPageHeading = true,
   children,
 }: {
   title: string;
   count?: number;
   titleId?: string;
   introActions?: ReactNode;
+  showIntro?: boolean;
+  greetingName?: string;
+  showPageHeading?: boolean;
   children?: ReactNode;
 }) {
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    if (!showIntro) return undefined;
+    const intervalId = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(intervalId);
+  }, [showIntro]);
+
+  const formattedDate = now
+    .toLocaleDateString("en-GB", {
+      timeZone: "Asia/Colombo",
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    })
+    .toUpperCase();
+  const hour = Number(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Colombo",
+      hour: "numeric",
+      hourCycle: "h23",
+    }).format(now),
+  );
+  const greeting =
+    hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+
   return (
     <header className="admin-page-header">
-      <div className="admin-page-header__intro-row">
-        <div className="admin-page-header__intro">
-          <p className="admin-page-header__date">WEDNESDAY, 2 DECEMBER 2026</p>
-          <h2 className="admin-page-header__greeting">Good evening, Demo</h2>
-          <p className="admin-page-header__subtitle">
-            Here&apos;s what&apos;s happening with your workspace today.
-          </p>
+      {(showIntro || introActions) && (
+        <div className="admin-page-header__intro-row">
+          {showIntro && (
+            <div className="admin-page-header__intro">
+              <p className="admin-page-header__date">{formattedDate}</p>
+              <h2 className="admin-page-header__greeting">
+                {greeting}, {greetingName?.trim() || "Admin"}
+              </h2>
+              <p className="admin-page-header__subtitle">
+                Here&apos;s what&apos;s happening with your workspace today.
+              </p>
+            </div>
+          )}
+          {introActions && (
+            <div className="admin-page-header__intro-actions">
+              {introActions}
+            </div>
+          )}
         </div>
-        {introActions && (
-          <div className="admin-page-header__intro-actions">{introActions}</div>
-        )}
-      </div>
-      <div className="admin-page-header__content">
-        <div className="admin-page-header__copy">
-          <div className="admin-page-header__title-row">
-            <h1 id={titleId}>{title}</h1>
-            {typeof count === "number" && (
-              <span className="admin-page-header__count">{count} total</span>
-            )}
+      )}
+      {showPageHeading ? (
+        <div className="admin-page-header__content">
+          <div className="admin-page-header__copy">
+            <div className="admin-page-header__title-row">
+              <h1 id={titleId}>{title}</h1>
+              {typeof count === "number" && (
+                <span className="admin-page-header__count">{count} total</span>
+              )}
+            </div>
+            <p className="admin-page-header__action">Check All the details</p>
           </div>
-          <p className="admin-page-header__action">Check All the details</p>
+          {children && (
+            <div className="admin-page-header__controls">{children}</div>
+          )}
         </div>
-        {children && (
+      ) : (
+        children && (
           <div className="admin-page-header__controls">{children}</div>
-        )}
-      </div>
+        )
+      )}
     </header>
   );
 }
@@ -93,6 +141,7 @@ export default function AdminProfilePage({
   profile,
   profileError,
   canChangePassword,
+  onProfileImageChange,
 }: AdminProfilePageProps) {
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const temporaryImageRef = useRef<string | null>(null);
@@ -185,6 +234,7 @@ export default function AdminProfilePage({
         URL.revokeObjectURL(temporaryImageRef.current);
       }
       temporaryImageRef.current = previewUrl;
+      onProfileImageChange?.();
       setImageNotice("Profile image updated.");
     } catch (cause: unknown) {
       URL.revokeObjectURL(previewUrl);
