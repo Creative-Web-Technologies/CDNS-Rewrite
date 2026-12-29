@@ -50,6 +50,12 @@
   padding: 5px 12px;
   cursor: pointer;
 }
+/* Touch: 44px tap areas. The buttons look the same. */
+@media (pointer: coarse) {
+  .support-search__clear::after { content: ''; position: absolute; inset: -11px; }
+  .support-flow__navbtn { position: relative; }
+  .support-flow__navbtn::after { content: ''; position: absolute; inset: -9px 0; }
+}
 .support-flow__navbtn:hover { background: var(--primary-soft); }
 
 .support-flow__q, .support-answer__q {

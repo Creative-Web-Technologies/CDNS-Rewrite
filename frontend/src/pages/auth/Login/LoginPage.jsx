@@ -43,7 +43,7 @@ function Banner({ variant, icon, title, body }) {
 
 function LoadingOverlay() {
   return (
-    <div className="login-overlay" role="status" aria-live="polite">
+    <div className="login-overlay login-overlay--fixed" role="status" aria-live="polite">
       <img
         src={shipSvg}
         alt=""

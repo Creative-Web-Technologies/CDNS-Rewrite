@@ -113,6 +113,15 @@
   font-size: 14px;
 }
 
+/* Phones: the look-up button goes under the TIN field and the type cards stack.
+   flex: none, because flex: 1 would set their height in a column. */
+@media (max-width: 768px) {
+  .nr-tin-row,
+  .nr-type-cards { flex-direction: column; }
+  .nr-input { flex: none; width: 100%; }
+  .nr-type-card { flex: none; }
+}
+
 .nr-form-actions { display: flex; gap: 10px; }
 
 .nr-steps { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 14px; }

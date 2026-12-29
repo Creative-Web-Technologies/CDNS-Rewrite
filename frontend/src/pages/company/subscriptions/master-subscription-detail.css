@@ -37,7 +37,7 @@
 }
 .msd-row:last-child { border-bottom: none; }
 .msd-label { font-size: 14px; color: var(--muted); flex-shrink: 0; }
-.msd-value { font-size: 14px; color: var(--ink); font-weight: 500; text-align: right; }
+.msd-value { font-size: 14px; color: var(--ink); font-weight: 500; text-align: right; min-width: 0; overflow-wrap: anywhere; }
 
 .msd-history { display: flex; flex-direction: column; gap: 0; }
 .msd-history-row {
@@ -53,6 +53,11 @@
 .msd-history-status { font-size: 13px; font-weight: 600; color: var(--ink); }
 .msd-history-comment { font-size: 13px; color: var(--muted); flex: 1; text-align: center; }
 .msd-history-date { font-size: 12px; color: var(--muted); white-space: nowrap; }
+/* Phones: status and date on the first line, the comment on its own line below */
+@media (max-width: 768px) {
+  .msd-history-row { flex-wrap: wrap; gap: 6px 20px; }
+  .msd-history-comment { order: 1; flex: 1 1 100%; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+}
 
 .msd-deactivate-info { font-size: 14px; color: var(--muted); margin: 0 0 16px; }
 

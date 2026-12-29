@@ -5,6 +5,7 @@ import { Button, Card, PageTransition, Pill } from '../../../components/ui';
 import { PortalChromeContext } from '../../../components/portal/portalChrome';
 import { apiGet, apiPost } from '../../../lib/api';
 import { useNumericIdParam } from '../../../lib/useNumericIdParam';
+import { formatAmount } from '../requests/planUtils';
 import './master-subscription-detail.css';
 
 function formatDate(iso) {
@@ -143,7 +144,7 @@ export default function MasterSubscriptionDetailPage() {
               <div className="msd-details">
                 <DetailRow label="Subscription no." value={sub.subscriptionNumber} />
                 <DetailRow label="Plan" value={sub.subscriptionName} />
-                <DetailRow label="Amount" value={sub.subscriptionAmount != null ? `${sub.subscriptionAmount}` : '—'} />
+                <DetailRow label="Amount" value={sub.subscriptionAmount != null ? formatAmount(sub.subscriptionAmount) : '—'} />
                 <DetailRow label="Member" value={sub.memberName} />
                 <DetailRow label="Member email" value={sub.memberEmail} />
                 <DetailRow label="Company" value={sub.companyName} />

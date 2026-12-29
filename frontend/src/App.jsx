@@ -263,6 +263,16 @@ function AreaFlag() {
   useLayoutEffect(() => {
     document.documentElement.dataset.area = isAdmin ? 'admin' : 'portal';
   }, [isAdmin]);
+
+  // Tab title for Member, Master and their sign-in pages. Leaving them puts the old title
+  // back, so Admin pages keep theirs. Any letter case, because /adminlogin also opens Admin.
+  const ownTitle = !/^\/admin/i.test(pathname);
+  useLayoutEffect(() => {
+    if (!ownTitle) return undefined;
+    const previous = document.title;
+    document.title = 'CDNS';
+    return () => { document.title = previous; };
+  }, [ownTitle]);
   return null;
 }
 

@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { BarChart, Bar, LabelList, XAxis, ResponsiveContainer } from 'recharts';
 import { Card, EmptyState } from '../ui';
 import Skeleton from './Skeleton';
-import { CHART_HEIGHT, CHART_LABEL, COLORS, monthInitial, formatNumber } from './format';
+import { CHART_HEIGHT, CHART_LABEL, COLORS, monthInitial, monthName, formatNumber } from './format';
 
 // The number above each bar. A month with none shows nothing.
 const barLabel = (count) => (count ? formatNumber(count) : '');
@@ -25,6 +25,8 @@ const METRIC_TEXT = {
 export default function PerformanceAnnually({ data, loading, metric = 'member' }) {
   const text = METRIC_TEXT[metric] ?? METRIC_TEXT.member;
   const months = data ?? [];
+  // The axis shows one letter per month, so the chart's label gives the full names.
+  const spoken = months.map((m) => `${monthName(m.month)} ${m.count ?? 0}`).join(', ');
   const total = months.reduce((sum, m) => sum + (m.count ?? 0), 0);
   // Memoised: new data restarts the chart animation, which hides the labels while it runs.
   const chartData = useMemo(
@@ -48,7 +50,7 @@ export default function PerformanceAnnually({ data, loading, metric = 'member' }
         <figure
           className="dash-figure"
           role="img"
-          aria-label={`Bar chart of declarations completed in each month this year. Total of ${total} completed.`}
+          aria-label={`Bar chart of declarations completed in each month this year. Total of ${total} completed. ${spoken}.`}
         >
           <div className="dash-figure__chart">
             <ResponsiveContainer width="100%" height={CHART_HEIGHT}>

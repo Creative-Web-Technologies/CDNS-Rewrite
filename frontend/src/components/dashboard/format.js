@@ -32,6 +32,11 @@ export function monthInitial(month /* 1..12 */) {
   return MONTH_INITIALS[(month - 1) % 12];
 }
 
+// "January": the full name, for screen readers.
+export function monthName(month /* 1..12 */) {
+  return new Date(2000, month - 1).toLocaleDateString('en-GB', { month: 'long' });
+}
+
 const lkr = new Intl.NumberFormat('en-LK', {
   style: 'currency', currency: 'LKR', maximumFractionDigits: 0,
 });

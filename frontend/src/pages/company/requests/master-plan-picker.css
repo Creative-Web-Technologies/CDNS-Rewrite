@@ -47,6 +47,10 @@
 }
 .mpp-tab:hover:not(.is-active) { color: var(--ink); }
 
+@media (pointer: coarse) {
+  .mpp-tab { min-height: 44px; }
+}
+
 /* Plan grid — shared card styles now in plan-card.css (imported via PlanCard.jsx) */
 .mpp-grid-margin { margin-top: 4px; }
 
@@ -77,7 +81,7 @@
 }
 .mpp-detail-row:last-child { border-bottom: none; }
 .mpp-detail-label { font-size: 14px; color: var(--muted); flex-shrink: 0; }
-.mpp-detail-value { font-size: 14px; color: var(--ink); font-weight: 500; text-align: right; }
+.mpp-detail-value { font-size: 14px; color: var(--ink); font-weight: 500; text-align: right; min-width: 0; overflow-wrap: anywhere; }
 
 .mpp-payment-stub {
   font-size: 13px;

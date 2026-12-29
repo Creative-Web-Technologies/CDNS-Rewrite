@@ -167,6 +167,13 @@ export default function MasterMembersPage() {
             )}
           </div>
 
+          {!loading && !error && rows.some((r) => !r.activityVisible) && (
+            <p className="mm-hidden-note" role="note">
+              <EyeOff size={14} aria-hidden="true" />
+              <span><strong>Hidden:</strong> {HIDDEN_REASON}</span>
+            </p>
+          )}
+
           {total > PAGE_SIZE && (
             <div className="mm-pagination">
               <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>

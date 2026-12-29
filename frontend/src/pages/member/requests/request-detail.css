@@ -37,7 +37,7 @@
 }
 .rd-row:last-child { border-bottom: none; }
 .rd-label { font-size: 14px; color: var(--muted); flex-shrink: 0; }
-.rd-value { font-size: 14px; color: var(--ink); font-weight: 500; text-align: right; }
+.rd-value { font-size: 14px; color: var(--ink); font-weight: 500; text-align: right; min-width: 0; overflow-wrap: anywhere; }
 
 .rd-cancel-info { font-size: 14px; color: var(--muted); margin: 0 0 16px; }
 .rd-cancel-btn { border-color: var(--pill-red-fg) !important; color: var(--pill-red-fg) !important; }

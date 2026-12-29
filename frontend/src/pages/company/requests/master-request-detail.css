@@ -37,7 +37,7 @@
 }
 .mrd-row:last-child { border-bottom: none; }
 .mrd-label { font-size: 14px; color: var(--muted); flex-shrink: 0; }
-.mrd-value { font-size: 14px; color: var(--ink); font-weight: 500; text-align: right; }
+.mrd-value { font-size: 14px; color: var(--ink); font-weight: 500; text-align: right; min-width: 0; overflow-wrap: anywhere; }
 
 .mrd-action-info { font-size: 14px; color: var(--muted); margin: 0 0 16px; }
 

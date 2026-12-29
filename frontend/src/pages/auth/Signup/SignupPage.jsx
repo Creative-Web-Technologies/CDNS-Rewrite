@@ -891,7 +891,7 @@ export default function Signup() {
               </form>
 
               <Rise delay={0.15}>
-                <p style={{ textAlign: 'center', margin: 0, fontSize: 14, color: 'var(--auth-muted)' }}>
+                <p className="signup-resend" style={{ textAlign: 'center', margin: 0, fontSize: 14, color: 'var(--auth-muted)' }}>
                   No email yet?{' '}
                   <button
                     type="button"

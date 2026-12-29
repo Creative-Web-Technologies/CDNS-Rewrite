@@ -531,6 +531,11 @@
 @media (max-width: 600px) {
   .ctm-copy { width: 44px; height: 44px; }
 }
+/* Larger touch screens: same button, 44px tap area. */
+@media (pointer: coarse) and (min-width: 601px) {
+  .ctm-copy { position: relative; }
+  .ctm-copy::after { content: ''; position: absolute; inset: -10px; }
+}
 
 /* ── Popup mobile (container-keyed, so it tracks the modal body width) ──────── */
 /* Tracking: on phone-width bodies the time drops under the description (stays
@@ -564,6 +569,9 @@
     align-self: auto;
     justify-content: flex-start;
   }
+  /* Long locations and vessel names wrap instead of being cut */
+  .ct-row__location,
+  .ct-row__vessel { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 }
 /* 769–899px viewport = page content ≤783px (see .pl-content in PortalLayout.css) */
 @media (min-width: 769px) {

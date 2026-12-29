@@ -81,14 +81,18 @@
   font-size: 17px;
   font-weight: 700;
   color: var(--ink);
-  white-space: nowrap;
+  /* Long names wrap. The margin cancels the taller line, so one line is as tall as before. */
+  line-height: 20.4px;
+  margin-block: -1.5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* Line 2: inline label–value pairs */
 .cd-strip__row2 {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 4px 10px;
   flex-wrap: wrap;
 }
 .cd-strip__meta-item {
@@ -715,6 +719,7 @@
   -webkit-box-orient: vertical;
   line-clamp: 2;
   overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 /* Status + context column */
@@ -1311,9 +1316,9 @@
 }
 .cdm-item-card__row {
   display: grid;
-  grid-template-columns: auto 1fr auto 1fr auto 1fr;
+  grid-template-columns: auto 1fr; /* one label and value per line */
   align-items: center;
-  gap: 4px 8px;
+  gap: 4px 16px;
   font-size: 13px;
   color: var(--ink);
 }
@@ -1323,6 +1328,17 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--muted);
+}
+
+/* Touch: 44px tap areas. The expand buttons look the same and only their area grows;
+   table rows are at least as tall as it, so two areas never overlap. */
+@media (pointer: coarse) {
+  .cdm-items-expand-btn,
+  .cdm-expand-btn { position: relative; }
+  .cdm-items-expand-btn::after { content: ''; position: absolute; inset: -12px; }
+  .cdm-expand-btn::after { content: ''; position: absolute; inset: -10px 0; }
+  .cdm-items-table__td--item { height: 45px; }
+  .cdm-accord-trigger { min-height: 44px; }
 }
 
 /* ── Inspections accordion ────────────────────────────────────────────────── */
@@ -1790,7 +1806,8 @@
   @container pl-content (min-width: 784px) and (max-width: 1163px) {
     .cd-list-area { --cd-row-h: 134px; }
     .cd-row {
-      grid-template-columns: 220px minmax(0, 1.2fr) minmax(0, 1.4fr);
+      /* 250px: the date and office tag take 235px, so the company name stays clear of them */
+      grid-template-columns: 250px minmax(0, 1.2fr) minmax(0, 1.4fr);
       gap: 16px;
     }
     .cd-row__actions {
@@ -1878,15 +1895,24 @@
   }
 }
 
-/* Keep regdate and strip meta row on one line: phones 700–768px, and desktop
-   up to 1100px viewport (content ≤984px). */
-@media (min-width: 700px) and (max-width: 768px) {
-  .cd-strip__row2 { flex-wrap: nowrap; overflow-x: auto; }
-}
+/* Strip with long text. Content ≥784px: the dropdown stays beside the company and gives up
+   width first, down to 312px with its label (328px with the gap). Text wraps only after
+   that, so short text looks as before. Narrower: the dropdown gets its own row. */
 @media (min-width: 769px) {
-  @container pl-content (max-width: 984px) {
-    .cd-strip__row2 { flex-wrap: nowrap; overflow-x: auto; }
+  @container pl-content (min-width: 784px) {
+    .cd-strip:not(.cd-strip--skeleton) { flex-wrap: nowrap; }
+    .cd-strip__left { flex: 1 0 auto; max-width: 100%; }
+    .cd-strip__left:not(:last-child) { max-width: calc(100% - 328px); }
+    .cd-strip__switcher { flex-shrink: 1; min-width: 0; }
   }
+  @container pl-content (max-width: 783px) {
+    .cd-strip { row-gap: 8px; }
+    .cd-strip__switcher { width: 100%; }
+  }
+}
+@media (min-width: 701px) and (max-width: 768px) {
+  .cd-strip { row-gap: 8px; }
+  .cd-strip__switcher { width: 100%; }
 }
 
 /* ≤700px: strip + filter adjustments */
@@ -1924,7 +1950,12 @@
     width: 100%;
     flex-wrap: unset;
   }
-  .cd-row__action-group > .ui-btn { width: auto; min-width: 0; justify-content: center; }
+  /* 4px sides: "Acknowledging…" and its spinner need 131px of the 145px button at 360px */
+  .cd-row__action-group > .ui-btn { width: auto; min-width: 0; padding: 0 4px; justify-content: center; }
+}
+/* Narrower still: the text fits without the spinner */
+@media (max-width: 359px) {
+  .cd-row__action-group .cd-spin { display: none; }
 }
 
 /* <480px: subbar stacks */
@@ -1938,21 +1969,23 @@
 /* here to that page. Dashboard, Containers and the rest keep normal scrolling. */
 /* Anywhere else (phones, short screens) the page scrolls with 10 cards a page. */
 /* Keep this condition identical to FIT_QUERY in useFitPageSize.js.            */
+/* Every height allows for a strip that wraps: a 60-letter company name, a      */
+/* 49-letter plan name and the subscription dropdown ("strip +" is the extra).  */
 /* Mouse: each height fits the whole page with one full card, and keeps the    */
 /* pager on screen with More filters open and one row of filter chips:         */
-/*   Mouse >= 1280px: one filter row, 80px cards         → 600px               */
-/*   Mouse >= 900px:  two filter rows, 134px cards       → 650px               */
-/*   Mouse >= 769px:  two filter rows, about 185px cards → 680px               */
+/*   Mouse >= 1280px: one filter row, 80px cards, strip +0           → 600px   */
+/*   Mouse >= 900px:  two filter rows, 134px cards, strip +63        → 710px   */
+/*   Mouse >= 769px:  two filter rows, about 185px cards, strip +86  → 770px   */
 /* Touch: room for two full cards. Adds the top bar and 44px buttons, no rail:  */
-/*   Touch >= 1192px: one filter row, 80px cards         → 680px               */
-/*   Touch >= 812px:  two filter rows, 142px cards       → 860px               */
-/*   Touch >= 769px:  two filter rows, 193px cards       → 960px               */
+/*   Touch >= 1192px: one filter row, 80px cards, strip +0           → 680px   */
+/*   Touch >= 812px:  two filter rows, 142px cards, strip +63        → 920px   */
+/*   Touch >= 769px:  two filter rows, 193px cards, strip +65        → 1020px  */
 @media (pointer: fine) and (min-width: 1280px) and (min-height: 600px),
-  (pointer: fine) and (min-width: 900px) and (min-height: 650px),
-  (pointer: fine) and (min-width: 769px) and (min-height: 680px),
+  (pointer: fine) and (min-width: 900px) and (min-height: 710px),
+  (pointer: fine) and (min-width: 769px) and (min-height: 770px),
   (pointer: coarse) and (min-width: 1192px) and (min-height: 680px),
-  (pointer: coarse) and (min-width: 812px) and (min-height: 860px),
-  (pointer: coarse) and (min-width: 769px) and (min-height: 960px) {
+  (pointer: coarse) and (min-width: 812px) and (min-height: 920px),
+  (pointer: coarse) and (min-width: 769px) and (min-height: 1020px) {
   .pl-shell:has(.cd-fit-list) {
     height: 100dvh;
     min-height: 0;

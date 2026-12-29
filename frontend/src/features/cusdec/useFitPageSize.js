@@ -6,11 +6,11 @@ import { useMediaQuery } from '../../lib/useMediaQuery';
 // Keep this identical to the fit layout's @media condition in cusdec.css, which
 // explains the heights.
 const FIT_QUERY = '(pointer: fine) and (min-width: 1280px) and (min-height: 600px), '
-  + '(pointer: fine) and (min-width: 900px) and (min-height: 650px), '
-  + '(pointer: fine) and (min-width: 769px) and (min-height: 680px), '
+  + '(pointer: fine) and (min-width: 900px) and (min-height: 710px), '
+  + '(pointer: fine) and (min-width: 769px) and (min-height: 770px), '
   + '(pointer: coarse) and (min-width: 1192px) and (min-height: 680px), '
-  + '(pointer: coarse) and (min-width: 812px) and (min-height: 860px), '
-  + '(pointer: coarse) and (min-width: 769px) and (min-height: 960px)';
+  + '(pointer: coarse) and (min-width: 812px) and (min-height: 920px), '
+  + '(pointer: coarse) and (min-width: 769px) and (min-height: 1020px)';
 export const MOBILE_PAGE_SIZE = 10;
 
 // Used when the first measurement gives no height, so the list always loads.
