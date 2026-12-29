@@ -107,11 +107,11 @@ public sealed class MemberSubscriptionRequestService : IMemberSubscriptionReques
 
     public async Task<CompanyLookupDto?> LookupCompanyByTinAsync(string tin, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(tin)) return null;
-        var prefix = tin.Length >= 9 ? tin[..9] : tin;
+        if (CompanyTin.Parse(tin) is not { } validTin) return null;
 
+        // Company TINs can be longer; the first 9 characters identify the company.
         var company = await _db.Companies
-            .Where(c => !c.IsDeleted && c.TinNumber.StartsWith(prefix))
+            .Where(c => !c.IsDeleted && c.TinNumber.StartsWith(validTin))
             .Select(c => new CompanyLookupDto(c.CompanyId, c.CompanyName, c.TinNumber))
             .FirstOrDefaultAsync(ct);
 

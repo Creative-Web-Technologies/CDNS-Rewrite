@@ -48,6 +48,7 @@
   transition: border-color 0.15s;
 }
 .nr-input:focus { border-color: var(--primary); }
+.nr-input[aria-invalid="true"] { border-color: var(--pill-red-fg); }
 /* Touch: 16px text would widen the box and push the button further out. Fits 9 digits. */
 @media (pointer: coarse) {
   .nr-input { min-width: 120px; }
