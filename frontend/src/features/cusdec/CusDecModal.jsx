@@ -5,7 +5,8 @@ import {
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import Modal from '../../components/ui/Modal';
-import { Button, Pill, PillTabs } from '../../components/ui';
+import { Button, Pill, PillTabs, StackLabel } from '../../components/ui';
+import { useMediaQuery } from '../../lib/useMediaQuery';
 import { formatDate, formatDatetime, formatDatetimeCompact } from './formatHelpers';
 import { getCusDecDetail, getCusDecTimeline } from './cusdecApi';
 import StatusPill from './StatusPill';
@@ -462,28 +463,28 @@ function TaxPanel({ taxLines, taxTotal }) {
   return (
     <div className="cdm-tax-detail">
       <div className="ui-table-scroll">
-        <table className="cdm-tax-table">
-          <thead>
-            <tr>
-              <th className="cdm-tax-table__th">Tax code</th>
-              <th className="cdm-tax-table__th cdm-tax-table__th--num">Rank</th>
-              <th className="cdm-tax-table__th cdm-tax-table__th--num">Amount</th>
+        <table className="cdm-tax-table ui-stack" role="table">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" className="cdm-tax-table__th">Tax code</th>
+              <th role="columnheader" className="cdm-tax-table__th cdm-tax-table__th--num">Rank</th>
+              <th role="columnheader" className="cdm-tax-table__th cdm-tax-table__th--num">Amount</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {[...taxLines].sort((a, b) => a.taxRank - b.taxRank).map((tl, ti) => (
-              <tr key={ti}>
-                <td className="cdm-tax-table__td">{tl.taxCode}</td>
-                <td className="cdm-tax-table__td cdm-tax-table__td--num">{tl.taxRank}</td>
-                <td className="cdm-tax-table__td cdm-tax-table__td--num">{formatMoney(tl.taxAmount)}</td>
+              <tr key={ti} role="row">
+                <td role="cell" className="cdm-tax-table__td"><StackLabel>Tax code</StackLabel>{tl.taxCode}</td>
+                <td role="cell" className="cdm-tax-table__td cdm-tax-table__td--num"><StackLabel>Rank</StackLabel>{tl.taxRank}</td>
+                <td role="cell" className="cdm-tax-table__td cdm-tax-table__td--num"><StackLabel>Amount</StackLabel>{formatMoney(tl.taxAmount)}</td>
               </tr>
             ))}
           </tbody>
-          <tfoot>
-            <tr className="cdm-tax-table__subtotal">
-              <td className="cdm-tax-table__td">Subtotal</td>
-              <td className="cdm-tax-table__td cdm-tax-table__td--num" />
-              <td className="cdm-tax-table__td cdm-tax-table__td--num">{formatMoney(taxTotal)}</td>
+          <tfoot role="rowgroup">
+            <tr role="row" className="cdm-tax-table__subtotal">
+              <td role="cell" className="cdm-tax-table__td ui-stack__bare">Subtotal</td>
+              <td role="cell" className="cdm-tax-table__td cdm-tax-table__td--num" />
+              <td role="cell" className="cdm-tax-table__td cdm-tax-table__td--num"><StackLabel>Amount</StackLabel>{formatMoney(taxTotal)}</td>
             </tr>
           </tfoot>
         </table>
@@ -494,6 +495,8 @@ function TaxPanel({ taxLines, taxTotal }) {
 
 function ItemsCard({ d }) {
   const [expanded, setExpanded] = useState({});
+  const isPhone = useMediaQuery('(max-width: 768px)');
+  const btnClass = isPhone ? 'cdm-expand-btn' : 'cdm-items-expand-btn';
   const items = d.items ?? [];
   const taxByItem = {};
   for (const tg of (d.taxes ?? [])) taxByItem[tg.itemNumber] = tg.taxes ?? [];
@@ -524,129 +527,93 @@ function ItemsCard({ d }) {
           <p className="cdm-state-block__text">No items recorded.</p>
         </div>
       ) : (
-        <>
-          {/* ── Desktop table ─────────────────────────────────────────────── */}
-          <div className="cdm-items-wrap ui-table-scroll">
-            <table className="cdm-items-table">
-              <thead>
-                <tr>
-                  <th className="cdm-items-table__th cdm-items-table__th--no">#</th>
-                  <th className="cdm-items-table__th cdm-items-table__th--item">Item</th>
-                  <th className="cdm-items-table__th cdm-items-table__th--num">Qty</th>
-                  <th className="cdm-items-table__th cdm-items-table__th--num">Unit price</th>
-                  <th className="cdm-items-table__th cdm-items-table__th--num">Value</th>
-                  <th className="cdm-items-table__th cdm-items-table__th--num">Taxes</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((it) => {
-                  const taxLines = taxByItem[it.itemNumber] ?? [];
-                  const taxTotal = taxLines.reduce((s, t) => s + (Number(t.taxAmount) || 0), 0);
-                  const isExp = !!expanded[it.itemNumber];
-                  const hasTaxes = taxLines.length > 0;
-                  const panelId = `cdm-tax-panel-${it.itemNumber}`;
-                  return (
-                    <Fragment key={it.itemNumber}>
-                      <tr
-                        className={[
-                          'cdm-items-table__row',
-                          hasTaxes ? 'cdm-items-table__row--expandable' : '',
-                          isExp    ? 'cdm-items-table__row--open' : '',
-                        ].filter(Boolean).join(' ')}
-                        {...(hasTaxes ? { onClick: () => toggle(it.itemNumber) } : {})}
-                      >
-                        <td className="cdm-items-table__td cdm-items-table__td--no">{it.itemNumber}</td>
-                        <td className="cdm-items-table__td cdm-items-table__td--item">
-                          <div className="cdm-items-table__item-cell">
-                            <div className="cdm-items-table__item-text">
-                              <span className="cdm-items-table__desc">{it.description || '—'}</span>
-                              {it.hsCode && <span className="cdm-items-table__hs">{it.hsCode}</span>}
-                            </div>
-                            {hasTaxes && (
-                              <button
-                                type="button"
-                                aria-label={`${isExp ? 'Collapse' : 'Expand'} tax lines for item ${it.itemNumber}`}
-                                aria-expanded={isExp}
-                                aria-controls={panelId}
-                                className={`cdm-items-expand-btn${isExp ? ' cdm-items-expand-btn--open' : ''}`}
-                                onClick={(e) => { e.stopPropagation(); toggle(it.itemNumber); }}
-                              >
-                                <ChevronDown size={12} aria-hidden="true" />
-                              </button>
-                            )}
+        <div className="cdm-items-wrap ui-table-scroll">
+          <table className="cdm-items-table ui-stack" role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" className="cdm-items-table__th cdm-items-table__th--no">#</th>
+                <th role="columnheader" className="cdm-items-table__th cdm-items-table__th--item">Item</th>
+                <th role="columnheader" className="cdm-items-table__th cdm-items-table__th--num">Qty</th>
+                <th role="columnheader" className="cdm-items-table__th cdm-items-table__th--num">Unit price</th>
+                <th role="columnheader" className="cdm-items-table__th cdm-items-table__th--num">Value</th>
+                <th role="columnheader" className="cdm-items-table__th cdm-items-table__th--num">Taxes</th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              {items.map((it) => {
+                const taxLines = taxByItem[it.itemNumber] ?? [];
+                const taxTotal = taxLines.reduce((s, t) => s + (Number(t.taxAmount) || 0), 0);
+                const isExp = !!expanded[it.itemNumber];
+                const hasTaxes = taxLines.length > 0;
+                const rowClicks = hasTaxes && !isPhone; // on phones only the button opens the taxes
+                const panelId = `cdm-tax-panel-${it.itemNumber}`;
+                const phoneLabel = `${isExp ? 'Hide' : 'Show'} ${taxLines.length} tax line${taxLines.length !== 1 ? 's' : ''}`;
+                return (
+                  <Fragment key={it.itemNumber}>
+                    <tr
+                      role="row"
+                      className={[
+                        'cdm-items-table__row',
+                        rowClicks ? 'cdm-items-table__row--expandable' : '',
+                        isExp    ? 'cdm-items-table__row--open' : '',
+                      ].filter(Boolean).join(' ')}
+                      {...(rowClicks ? { onClick: () => toggle(it.itemNumber) } : {})}
+                    >
+                      <td role="cell" className="cdm-items-table__td cdm-items-table__td--no"><StackLabel>#</StackLabel>{it.itemNumber}</td>
+                      <td role="cell" className="cdm-items-table__td cdm-items-table__td--item">
+                        <StackLabel>Item</StackLabel>
+                        <div className="cdm-items-table__item-cell">
+                          <div className="cdm-items-table__item-text">
+                            <span className="cdm-items-table__desc">{it.description || '—'}</span>
+                            {it.hsCode && <span className="cdm-items-table__hs">{it.hsCode}</span>}
+                          </div>
+                          {hasTaxes && (
+                            <button
+                              type="button"
+                              aria-label={isPhone
+                                ? `${phoneLabel} for item ${it.itemNumber}`
+                                : `${isExp ? 'Collapse' : 'Expand'} tax lines for item ${it.itemNumber}`}
+                              aria-expanded={isExp}
+                              aria-controls={panelId}
+                              className={`${btnClass}${isExp ? ` ${btnClass}--open` : ''}`}
+                              onClick={(e) => { e.stopPropagation(); toggle(it.itemNumber); }}
+                            >
+                              <ChevronDown size={12} aria-hidden="true" />
+                              {isPhone && phoneLabel}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                      <td role="cell" className="cdm-items-table__td cdm-items-table__td--num"><StackLabel>Qty</StackLabel>{it.quantity ?? '—'}</td>
+                      <td role="cell" className="cdm-items-table__td cdm-items-table__td--num"><StackLabel>Unit price</StackLabel>{formatMoney(it.unitPrice)}</td>
+                      <td role="cell" className="cdm-items-table__td cdm-items-table__td--num"><StackLabel>Value</StackLabel>{formatMoney(it.totalValue)}</td>
+                      <td role="cell" className="cdm-items-table__td cdm-items-table__td--num">
+                        <StackLabel>Taxes</StackLabel>
+                        {hasTaxes ? formatMoney(taxTotal) : '—'}
+                      </td>
+                    </tr>
+                    {isExp && hasTaxes && (
+                      <tr role="row" className="cdm-items-table__taxrow">
+                        <td role="cell" colSpan={6} aria-colspan={6}>
+                          <div id={panelId}>
+                            <TaxPanel taxLines={taxLines} taxTotal={taxTotal} />
                           </div>
                         </td>
-                        <td className="cdm-items-table__td cdm-items-table__td--num">{it.quantity ?? '—'}</td>
-                        <td className="cdm-items-table__td cdm-items-table__td--num">{formatMoney(it.unitPrice)}</td>
-                        <td className="cdm-items-table__td cdm-items-table__td--num">{formatMoney(it.totalValue)}</td>
-                        <td className="cdm-items-table__td cdm-items-table__td--num">
-                          {hasTaxes ? formatMoney(taxTotal) : '—'}
-                        </td>
                       </tr>
-                      {isExp && hasTaxes && (
-                        <tr className="cdm-items-table__taxrow">
-                          <td colSpan={6}>
-                            <div id={panelId}>
-                              <TaxPanel taxLines={taxLines} taxTotal={taxTotal} />
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                    </Fragment>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                <tr className="cdm-items-table__totals">
-                  <td colSpan={4} className="cdm-items-table__totals-label">Totals</td>
-                  <td className="cdm-items-table__td--num cdm-items-table__totals-val">{formatMoney(totalValue)}</td>
-                  <td className="cdm-items-table__td--num cdm-items-table__totals-val">{formatMoney(totalTaxes)}</td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-
-          {/* ── Mobile cards ───────────────────────────────────────────────── */}
-          <div className="cdm-items-cards">
-            {items.map((it) => {
-              const taxLines = taxByItem[it.itemNumber] ?? [];
-              const taxTotal = taxLines.reduce((s, t) => s + (Number(t.taxAmount) || 0), 0);
-              const isExp = !!expanded[it.itemNumber];
-              const hasTaxes = taxLines.length > 0;
-              return (
-                <div key={it.itemNumber} className="cdm-item-card">
-                  <div className="cdm-item-card__header">
-                    <span className="cdm-item-card__no">Item {it.itemNumber}</span>
-                    {it.hsCode && <span className="cdm-item-card__hs">{it.hsCode}</span>}
-                  </div>
-                  <p className="cdm-item-card__desc">{it.description || '—'}</p>
-                  <div className="cdm-item-card__row">
-                    <span className="cdm-item-card__label">Qty</span>
-                    <span>{it.quantity ?? '—'}</span>
-                    <span className="cdm-item-card__label">Unit price</span>
-                    <span>{formatMoney(it.unitPrice)}</span>
-                    <span className="cdm-item-card__label">Value</span>
-                    <span>{formatMoney(it.totalValue)}</span>
-                  </div>
-                  {hasTaxes && (
-                    <>
-                      <button
-                        type="button"
-                        className={`cdm-expand-btn cdm-expand-btn--card${isExp ? ' cdm-expand-btn--open' : ''}`}
-                        aria-expanded={isExp}
-                        onClick={() => toggle(it.itemNumber)}
-                      >
-                        <ChevronDown size={12} aria-hidden="true" />
-                        {isExp ? 'Hide' : 'Show'} {taxLines.length} tax line{taxLines.length !== 1 ? 's' : ''}
-                      </button>
-                      {isExp && <TaxPanel taxLines={taxLines} taxTotal={taxTotal} />}
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+            <tfoot role="rowgroup">
+              <tr role="row" className="cdm-items-table__totals">
+                <td role="cell" colSpan={4} aria-colspan={4} className="cdm-items-table__totals-label ui-stack__bare">Totals</td>
+                <td role="cell" className="cdm-items-table__td--num cdm-items-table__totals-val"><StackLabel>Value</StackLabel>{formatMoney(totalValue)}</td>
+                <td role="cell" className="cdm-items-table__td--num cdm-items-table__totals-val"><StackLabel>Taxes</StackLabel>{formatMoney(totalTaxes)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
       )}
     </CardShell>
   );

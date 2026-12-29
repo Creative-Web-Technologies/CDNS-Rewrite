@@ -420,7 +420,7 @@ export default function LoginPage() {
   );
 
   return (
-    <AuthShell leftTop={leftTop}>
+    <AuthShell leftTop={leftTop} portal>
       {showLoader && <LoadingOverlay />}
 
       {/* ── login view ── */}

@@ -115,6 +115,11 @@
   .mm-detail-side { top: 76px; }
 }
 
+/* Phones: the member list is stacked, so names and emails wrap in the value column */
+@media (max-width: 768px) {
+  .mm-member { min-width: 0; }
+}
+
 /* Phones (375px): stack everything, full-width controls */
 @media (max-width: 560px) {
   .mm-facts { grid-template-columns: 1fr; }

@@ -592,7 +592,7 @@ export default function Signup() {
   );
 
   return (
-    <AuthShell leftTop={leftTop} compact wideForm>
+    <AuthShell leftTop={leftTop} compact wideForm portal>
       {/* ── SUCCESS ── */}
       {step === 'SUCCESS' && (
         <div key="SUCCESS" className="signup-done">

@@ -1082,7 +1082,7 @@
 
 /* ── Items card ───────────────────────────────────────────────────────────── */
 
-/* Items table — desktop (shown by default, hidden by container query) */
+/* Items table. On phones its rows are stacked by .ui-stack (ui.css). */
 .cdm-items-wrap { min-width: 0; }
 
 .cdm-items-table {
@@ -1250,7 +1250,7 @@
 }
 .cdm-tax-table__subtotal .cdm-tax-table__td { font-weight: 600; }
 
-/* Expand button — mobile card only */
+/* Expand button on phones */
 .cdm-expand-btn {
   display: inline-flex;
   align-items: center;
@@ -1272,62 +1272,13 @@
 .cdm-expand-btn:hover { color: var(--primary); background: var(--primary-soft); }
 .cdm-expand-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
-/* Mobile item cards — hidden by default, revealed by @container */
-.cdm-items-cards { display: none; }
-
-.cdm-item-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  margin-bottom: 8px;
-}
-.cdm-item-card:last-child { margin-bottom: 0; }
-.cdm-item-card__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.cdm-item-card__no {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-.cdm-item-card__hs {
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--muted);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 2px 6px;
-}
-.cdm-item-card__desc {
-  margin: 0;
-  font-size: 13px;
-  color: var(--ink);
-  line-height: 1.4;
-}
-.cdm-item-card__row {
-  display: grid;
-  grid-template-columns: auto 1fr; /* one label and value per line */
-  align-items: center;
-  gap: 4px 16px;
-  font-size: 13px;
-  color: var(--ink);
-}
-.cdm-item-card__label {
-  font-size: 12px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
+/* Phones: stacked rows. The tax lines sit under their item. */
+@media (max-width: 768px) {
+  .cdm-items-table__item-cell { flex-direction: column; align-items: flex-start; gap: 0; }
+  .cdm-items-table > tbody > .cdm-items-table__taxrow { padding: 0; border-top: 0; }
+  .cdm-items-table > tbody > .cdm-items-table__taxrow > td { display: block; padding: 0 14px 12px; }
+  .cdm-tax-detail { margin: 0; }
+  .cdm-tax-table > tbody > tr:hover > td { background: none; }
 }
 
 /* Touch: 44px tap areas. The expand buttons look the same and only their area grows;
@@ -1655,11 +1606,6 @@
 @container cdm-detail (max-width: 680px) {
   .cdm-parties-row { flex-direction: column; }
   .cdm-parties-arrow { transform: rotate(90deg); align-self: center; margin: 2px 0; }
-}
-
-@container cdm-detail (max-width: 599px) {
-  .cdm-items-wrap  { display: none; }
-  .cdm-items-cards { display: block; }
 }
 
 /* ── Pagination ───────────────────────────────────────────────────────────── */

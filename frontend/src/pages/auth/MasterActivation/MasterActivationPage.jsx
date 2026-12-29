@@ -225,7 +225,7 @@ export default function MasterActivationPage() {
   );
 
   return (
-    <AuthShell leftTop={leftTop}>
+    <AuthShell leftTop={leftTop} portal>
       <Rise delay={0}>
         {stepIndicator}
       </Rise>

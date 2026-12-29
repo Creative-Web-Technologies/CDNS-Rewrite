@@ -120,7 +120,8 @@
 .ui-pill--grey  { background: var(--pill-grey-bg);  color: var(--pill-grey-fg); }
 
 /* ── Shared data tables (DataTable, Member and Master detail tables, popup tables) ── */
-/* Container: white, 1px border, card radius. Scrolls sideways on phones and clips its corners. */
+/* Container: white, 1px border, card radius. Clips its corners. Above 768px a table that is
+   too wide scrolls sideways; on phones the rows are stacked instead (.ui-stack below). */
 .ui-table-scroll {
   width: 100%;
   overflow-x: auto;
@@ -159,6 +160,56 @@
 }
 .ui-table tbody tr:last-child td { border-bottom: none; }
 .ui-table tbody tr:hover td { background: var(--primary-soft); }
+
+/* ── Stacked tables on phones (.ui-stack on any Member or Master table) ────────
+   Each row is a block with one label and value per line. The headings stay in the page for
+   screen readers. A cell marked ui-stack__bare has no label (the View link, totals). */
+.ui-stack__label { display: none; }
+@media (max-width: 768px) {
+  .ui-stack { display: block; position: relative; min-width: 0; }
+  .ui-stack > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ui-stack > :is(tbody, tfoot) { display: block; }
+  .ui-stack > :is(tbody, tfoot) > tr { display: block; padding-block: 8px; }
+  .ui-stack > tbody > tr + tr { border-top: 1px solid var(--line-strong); }
+  .ui-stack > tfoot > tr { border-top: 2px solid var(--line-strong); }
+  .ui-stack > :is(tbody, tfoot) > tr > td {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 0 12px;
+    align-items: baseline;
+    justify-items: start;
+    width: auto;
+    height: auto;
+    padding: 5px 14px;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .ui-stack > :is(tbody, tfoot) > tr > td.ui-stack__bare { grid-template-columns: minmax(0, 1fr); }
+  .ui-stack > :is(tbody, tfoot) > tr > td:empty { padding: 0; }
+  .ui-stack > tbody > tr:hover > td { background: none; }
+  .ui-stack__label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .ui-stack :is(.ui-pill, .sub-pill) { white-space: normal; }
+  /* The row links are 44px tall. margin 0 replaces the pages' own table-row offset. */
+  .ui-stack td > a {
+    display: inline-flex; align-items: center;
+    min-width: 44px; min-height: 44px; margin-block: 0;
+  }
+}
+
+/* ── PhoneFilters ─────────────────────────────────────────────────────────── */
+/* Above 768px the two wrappers take no part in the layout and the button is hidden. */
+.ui-filters, .ui-filters__panel { display: contents; }
+.ui-btn.ui-filters__toggle { display: none; }
+@media (max-width: 768px) {
+  .ui-filters { display: flex; flex-direction: column; gap: 12px; }
+  .ui-btn.ui-filters__toggle { display: inline-flex; }
+  .ui-filters__panel { display: none; }
+  .ui-filters__panel.is-open { display: block; }
+  /* A card that holds only filters: the button takes the place of its title */
+  .ui-filters-card > .ui-card__header { display: none; }
+  .ui-filters-card > .ui-card__body { padding: 12px; }
+}
 
 /* ── PageHeader ───────────────────────────────────────────────────────────── */
 .ui-pageheader {

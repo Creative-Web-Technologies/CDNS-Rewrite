@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { Search, X, Users, AlertCircle, RefreshCw, EyeOff } from 'lucide-react';
-import { Button, Card, DataTable, EmptyState, PageTransition, Pill } from '../../../components/ui';
+import { Button, Card, DataTable, EmptyState, PageTransition, PhoneFilters, Pill } from '../../../components/ui';
 import { usePortalChrome } from '../../../components/portal/portalChrome';
 import { apiGet } from '../../../lib/api';
 import { colomboDateTime } from '../../../lib/colomboTime';
@@ -107,31 +107,33 @@ export default function MasterMembersPage() {
   return (
     <PageTransition>
       <div className="mm-stack">
-        <Card title="Find a member">
-          <div className="mm-filters">
-            <div className="mm-filter-field">
-              <label htmlFor="mm-status" className="mm-label">Status</label>
-              <select id="mm-status" className="mm-select" value={status} onChange={(e) => setStatus(e.target.value)}>
-                {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
+        <Card title="Find a member" className="ui-filters-card">
+          <PhoneFilters activeCount={[applied.status, applied.search].filter(Boolean).length}>
+            <div className="mm-filters">
+              <div className="mm-filter-field">
+                <label htmlFor="mm-status" className="mm-label">Status</label>
+                <select id="mm-status" className="mm-select" value={status} onChange={(e) => setStatus(e.target.value)}>
+                  {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              </div>
+              <div className="mm-filter-field mm-filter-field--wide">
+                <label htmlFor="mm-search" className="mm-label">Name or email</label>
+                <input
+                  id="mm-search"
+                  type="text"
+                  className="mm-input"
+                  placeholder="Search members…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
+                />
+              </div>
+              <div className="mm-filter-actions">
+                <Button icon={Search} onClick={handleSearch}>Search</Button>
+                <Button variant="secondary" icon={X} onClick={handleReset}>Reset</Button>
+              </div>
             </div>
-            <div className="mm-filter-field mm-filter-field--wide">
-              <label htmlFor="mm-search" className="mm-label">Name or email</label>
-              <input
-                id="mm-search"
-                type="text"
-                className="mm-input"
-                placeholder="Search members…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
-              />
-            </div>
-            <div className="mm-filter-actions">
-              <Button icon={Search} onClick={handleSearch}>Search</Button>
-              <Button variant="secondary" icon={X} onClick={handleReset}>Reset</Button>
-            </div>
-          </div>
+          </PhoneFilters>
         </Card>
 
         <Card

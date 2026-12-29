@@ -2,7 +2,7 @@ import { useState, useEffect, useContext } from 'react';
 import { useNavigate, Navigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowLeft, AlertCircle, RefreshCw, ShieldAlert, EyeOff, Inbox } from 'lucide-react';
-import { Button, Card, EmptyState, PageTransition, Pill, PillTabs } from '../../../components/ui';
+import { Button, Card, DataTable, EmptyState, PageTransition, Pill, PillTabs } from '../../../components/ui';
 import { PortalChromeContext } from '../../../components/portal/portalChrome';
 import { apiGet } from '../../../lib/api';
 import { colomboDateTime } from '../../../lib/colomboTime';
@@ -15,6 +15,31 @@ import './members.css';
 const LOGIN_SIZES = [10, 25, 50];
 const ACTIVITY_SIZE = 20;
 const SUBSCRIPTION_SIZE = 20;
+
+const SUBSCRIPTION_COLUMNS = [
+  { key: 'subscriptionNumber', header: 'Sub. no.', render: (s) => s.subscriptionNumber ?? '—' },
+  { key: 'subscriptionName', header: 'Plan' },
+  { key: 'subscriptionType', header: 'Type' },
+  { key: 'startDate', header: 'Start', render: (s) => colomboDateTime(s.startDate, false) },
+  { key: 'expiryDate', header: 'Expiry', render: (s) => (s.expiryDate ? colomboDateTime(s.expiryDate, false) : '—') },
+  { key: 'status', header: 'Status', render: (s) => <Pill tone={statusTone(s.statusLabel)}>{s.statusLabel}</Pill> },
+];
+
+const LOGIN_COLUMNS = [
+  { key: 'loginDateTime', header: 'When (Colombo)', render: (l) => colomboDateTime(l.loginDateTime) },
+  { key: 'device', header: 'Device' },
+];
+
+const ACTIVITY_COLUMNS = [
+  { key: 'occurredAt', header: 'When (Colombo)', render: (a) => colomboDateTime(a.occurredAt) },
+  {
+    key: 'category', header: 'Area',
+    render: (a) => <Pill tone={a.category === 'Account' ? 'grey' : a.category === 'CusDec' ? 'blue' : 'amber'}>{a.category}</Pill>,
+  },
+  { key: 'action', header: 'Action' },
+  { key: 'actor', header: 'By' },
+  { key: 'detail', header: 'Detail', render: (a) => a.detail ?? '—' },
+];
 
 // Loads one page of a list. A 404 means the activity is hidden for this member; anything else is an error.
 function usePagedList(url, enabled) {
@@ -67,36 +92,16 @@ function SubscriptionsTab({ memberId }) {
   const rows = list.data.items;
   return (
     <>
-      <div className="ui-table-scroll">
-        {rows.length === 0 ? (
-          <TabMessage icon={Inbox} title="No subscriptions yet" message="This member has a pending or rejected request with your companies, but no subscription." />
-        ) : (
-          <table className="ui-table">
-            <thead>
-              <tr>
-                <th scope="col">Sub. no.</th>
-                <th scope="col">Plan</th>
-                <th scope="col">Type</th>
-                <th scope="col">Start</th>
-                <th scope="col">Expiry</th>
-                <th scope="col">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((s) => (
-                <tr key={s.memberSubscriptionId}>
-                  <td>{s.subscriptionNumber ?? '—'}</td>
-                  <td>{s.subscriptionName}</td>
-                  <td>{s.subscriptionType}</td>
-                  <td>{colomboDateTime(s.startDate, false)}</td>
-                  <td>{s.expiryDate ? colomboDateTime(s.expiryDate, false) : '—'}</td>
-                  <td><Pill tone={statusTone(s.statusLabel)}>{s.statusLabel}</Pill></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <DataTable
+        columns={SUBSCRIPTION_COLUMNS}
+        rows={rows}
+        rowKey={(r) => r.memberSubscriptionId}
+        empty={(
+          <div className="ui-table-scroll">
+            <TabMessage icon={Inbox} title="No subscriptions yet" message="This member has a pending or rejected request with your companies, but no subscription." />
+          </div>
         )}
-      </div>
+      />
       <Pager page={page} pageSize={SUBSCRIPTION_SIZE} total={list.data?.totalCount ?? 0} onChange={setPage} />
     </>
   );
@@ -130,28 +135,16 @@ function LoginsTab({ memberId, activityVisible }) {
           {LOGIN_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
         </select>
       </div>
-      <div className="ui-table-scroll">
-        {rows.length === 0 ? (
-          <TabMessage icon={Inbox} title="No logins recorded" message="This member has not logged in yet." />
-        ) : (
-          <table className="ui-table">
-            <thead>
-              <tr>
-                <th scope="col">When (Colombo)</th>
-                <th scope="col">Device</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((l) => (
-                <tr key={l.memberUserLoginDetailId}>
-                  <td>{colomboDateTime(l.loginDateTime)}</td>
-                  <td>{l.device}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <DataTable
+        columns={LOGIN_COLUMNS}
+        rows={rows}
+        rowKey={(r) => r.memberUserLoginDetailId}
+        empty={(
+          <div className="ui-table-scroll">
+            <TabMessage icon={Inbox} title="No logins recorded" message="This member has not logged in yet." />
+          </div>
         )}
-      </div>
+      />
       <Pager page={page} pageSize={pageSize} total={list.data?.totalCount ?? 0} onChange={setPage} />
     </>
   );
@@ -173,34 +166,16 @@ function ActivityTab({ memberId, activityVisible }) {
   const rows = list.data.items;
   return (
     <>
-      <div className="ui-table-scroll">
-        {rows.length === 0 ? (
-          <TabMessage icon={Inbox} title="No activity yet" message="Account, CusDec and subscription events appear here." />
-        ) : (
-          <table className="ui-table">
-            <thead>
-              <tr>
-                <th scope="col">When (Colombo)</th>
-                <th scope="col">Area</th>
-                <th scope="col">Action</th>
-                <th scope="col">By</th>
-                <th scope="col">Detail</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((a) => (
-                <tr key={a.key}>
-                  <td>{colomboDateTime(a.occurredAt)}</td>
-                  <td><Pill tone={a.category === 'Account' ? 'grey' : a.category === 'CusDec' ? 'blue' : 'amber'}>{a.category}</Pill></td>
-                  <td>{a.action}</td>
-                  <td>{a.actor}</td>
-                  <td>{a.detail ?? '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <DataTable
+        columns={ACTIVITY_COLUMNS}
+        rows={rows}
+        rowKey={(r) => r.key}
+        empty={(
+          <div className="ui-table-scroll">
+            <TabMessage icon={Inbox} title="No activity yet" message="Account, CusDec and subscription events appear here." />
+          </div>
         )}
-      </div>
+      />
       <Pager page={page} pageSize={ACTIVITY_SIZE} total={list.data?.totalCount ?? 0} onChange={setPage} />
     </>
   );
