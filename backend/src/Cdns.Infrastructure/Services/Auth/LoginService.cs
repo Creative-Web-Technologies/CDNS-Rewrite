@@ -125,7 +125,7 @@ public class LoginService : ILoginService
             return new LoginResult.MasterActivationRequired(ticket);
         }
 
-        if (!_hasher.Verify(password, memberUser.Password, memberUser.PasswordSalt))
+        if (!VerifyStored(_hasher, password, memberUser.Password, memberUser.PasswordSalt))
         {
             // The attempt that sets the lock keeps the generic answer; the next one is told.
             await RecordFailureAsync(memberUser.MemberId, attempt, "WrongPassword");
@@ -147,6 +147,18 @@ public class LoginService : ILoginService
         var sessionToken = await _issuer.IssueAsync(memberUser.MemberId, memberUser.UserName, ct);
         await _activity.LogAsync(memberUser.MemberId, MemberActivityEvent.LoginSucceeded, LoginOperation);
         return new LoginResult.Success(sessionToken, PortalOf(memberUser.MemberType));
+    }
+
+    /// <summary>
+    /// Checks a member's stored password. A member without one (a synced Master before activation)
+    /// always fails, whatever the check says. The dummy check still runs, so it takes the same time.
+    /// </summary>
+    internal static bool VerifyStored(IPasswordHasher hasher, string password, string? storedHash, string? storedSalt)
+    {
+        var hasPassword = storedHash is not null && storedSalt is not null;
+        var matches = hasher.Verify(
+            password, hasPassword ? storedHash! : DummyHash, hasPassword ? storedSalt! : DummySalt);
+        return hasPassword && matches;
     }
 
     internal static string PortalOf(MemberType type) =>

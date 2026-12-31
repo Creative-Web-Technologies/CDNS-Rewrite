@@ -147,7 +147,7 @@ public sealed class ProfileService : IProfileService
         if (attempt is null)
             return (null, true);
 
-        if (_hasher.Verify(currentPassword, mu.Password, mu.PasswordSalt))
+        if (LoginService.VerifyStored(_hasher, currentPassword, mu.Password, mu.PasswordSalt))
             return (attempt, false);
 
         var locked = await _lockout.TryLockAsync(mu.MemberId, attempt);

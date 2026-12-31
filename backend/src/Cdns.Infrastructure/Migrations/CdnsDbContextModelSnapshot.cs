@@ -588,8 +588,17 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("tin_number");
 
+                    b.Property<string>("TinRaw")
+                        .HasMaxLength(45)
+                        .HasColumnType("character varying(45)")
+                        .HasColumnName("tin_raw");
+
                     b.HasKey("CompanyId")
                         .HasName("pk_companies");
+
+                    b.HasIndex("ERegSystemReferenceNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ix_companies_e_reg_system_reference_number");
 
                     b.ToTable("companies", (string)null);
                 });
@@ -2412,7 +2421,6 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnName("member_type");
 
                     b.Property<string>("Password")
-                        .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("password");
 
@@ -2427,7 +2435,6 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnName("password_attempts_used");
 
                     b.Property<string>("PasswordSalt")
-                        .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("password_salt");
 

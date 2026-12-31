@@ -68,6 +68,16 @@ public static class DependencyInjection
         services.AddScoped<ISignupService, SignupService>();
 
         services.AddEreg(configuration, environment);
+
+        // eReg sync reader. The fake is for Development only: anywhere else, any source but MariaDb
+        // registers nothing, so a sync fails instead of writing made-up companies.
+        services.Configure<EregSyncOptions>(configuration.GetSection(EregSyncOptions.SectionName));
+        var eregSyncSource = configuration.GetValue<string>($"{EregSyncOptions.SectionName}:Source");
+        if (string.Equals(eregSyncSource, "MariaDb", StringComparison.OrdinalIgnoreCase))
+            services.AddScoped<IEregTradeUserSource, MariaDbEregTradeUserSource>();
+        else if (environment.IsDevelopment())
+            services.AddScoped<IEregTradeUserSource, FakeEregTradeUserSource>();
+
         services.AddEmail(configuration);
         services.AddScoped<IAuthResultIssuer, MemberLoginSessionIssuer>();
         services.AddScoped<IMemberActivityLogger, MemberActivityLogger>();
@@ -104,6 +114,8 @@ public static class DependencyInjection
         services.AddScoped<ISupportService, SupportService>();
         services.AddSingleton<IProfileImageStorage, FileSystemProfileImageStorage>();
         services.AddScoped<IProfileService, ProfileService>();
+        services.AddScoped<EregMasterMemberWriter>();
+        services.AddScoped<EregSyncRunner>();
 
         return services;
     }
