@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useLayoutEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext.jsx';
 import { useAuth } from './contexts/useAuth';
@@ -34,6 +34,8 @@ const MasterRequestsPage = lazy(() => import('./pages/company/requests/MasterReq
 const MasterRequestDetailPage = lazy(() => import('./pages/company/requests/MasterRequestDetailPage'));
 const MasterPlanPickerPage = lazy(() => import('./pages/company/requests/MasterPlanPickerPage'));
 const MasterSubscriptionsPage = lazy(() => import('./pages/company/subscriptions/MasterSubscriptionsPage'));
+const MasterMembersPage = lazy(() => import('./pages/company/members/MasterMembersPage'));
+const MasterMemberDetailPage = lazy(() => import('./pages/company/members/MasterMemberDetailPage'));
 const MasterSubscriptionDetailPage = lazy(() => import('./pages/company/subscriptions/MasterSubscriptionDetailPage'));
 const SubscriptionPickerPage = lazy(() => import('./features/cusdec/SubscriptionPickerPage'));
 const CusDecWorkspacePage = lazy(() => import('./features/cusdec/CusDecWorkspacePage'));
@@ -236,7 +238,8 @@ function AppRoutes() {
         <Route path="containers"          element={<SubscriptionPickerPage portal="company" feature="containers" />} />
         <Route path="cusdec/:subscriptionId"     element={<CusDecWorkspacePage portal="company" />} />
         <Route path="containers/:subscriptionId" element={<ContainersPage portal="company" />} />
-        <Route path="members"             element={<ComingSoon title="Members & Subscriptions" />} />
+        <Route path="members"             element={<MasterMembersPage />} />
+        <Route path="members/:id"         element={<MasterMemberDetailPage />} />
         <Route path="requests"            element={<MasterRequestsPage />} />
         <Route path="requests/:id/plans"  element={<MasterPlanPickerPage />} />
         <Route path="requests/:id"        element={<MasterRequestDetailPage />} />
@@ -255,10 +258,32 @@ function AppRoutes() {
   );
 }
 
+// Marks the Admin area on <html data-area="admin"> so the shared select style
+// (components/ui/select.css) skips it. Nothing else reads this attribute.
+function AreaFlag() {
+  const { pathname } = useLocation();
+  const isAdmin = pathname.startsWith('/admin') || pathname.startsWith('/AdminLogin');
+  useLayoutEffect(() => {
+    document.documentElement.dataset.area = isAdmin ? 'admin' : 'portal';
+  }, [isAdmin]);
+
+  // Tab title for Member, Master and their sign-in pages. Leaving them puts the old title
+  // back, so Admin pages keep theirs. Any letter case, because /adminlogin also opens Admin.
+  const ownTitle = !/^\/admin/i.test(pathname);
+  useLayoutEffect(() => {
+    if (!ownTitle) return undefined;
+    const previous = document.title;
+    document.title = 'CDNS';
+    return () => { document.title = previous; };
+  }, [ownTitle]);
+  return null;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+        <AreaFlag />
         <AppRoutes />
       </AuthProvider>
     </BrowserRouter>

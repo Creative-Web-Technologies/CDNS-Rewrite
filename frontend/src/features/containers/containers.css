@@ -64,6 +64,11 @@
   flex-shrink: 0;
   transition: background 0.12s ease;
 }
+/* Touch: 44px tap area around the ×. The chip looks the same. */
+@media (pointer: coarse) {
+  .ct-chip__remove { position: relative; }
+  .ct-chip__remove::after { content: ''; position: absolute; inset: -14px; }
+}
 .ct-chip__remove:hover { background: color-mix(in srgb, var(--primary) 15%, transparent); }
 .ct-chip__remove:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 
@@ -94,6 +99,10 @@
   cursor: pointer;
   transition: background 0.12s ease;
   white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .ct-filter-warning__btn { position: relative; }
+  .ct-filter-warning__btn::after { content: ''; position: absolute; inset: -11px 0; }
 }
 .ct-filter-warning__btn:hover { background: color-mix(in srgb, #7a5500 10%, transparent); }
 .ct-filter-warning__btn:focus-visible { outline: 2px solid #7a5500; outline-offset: 2px; }
@@ -276,6 +285,9 @@
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.12s ease, border-color 0.12s ease;
+}
+@media (pointer: coarse) {
+  .ct-row-btn { min-height: 44px; }
 }
 .ct-row-btn:hover {
   background: var(--bg);
@@ -519,6 +531,11 @@
 @media (max-width: 600px) {
   .ctm-copy { width: 44px; height: 44px; }
 }
+/* Larger touch screens: same button, 44px tap area. */
+@media (pointer: coarse) and (min-width: 601px) {
+  .ctm-copy { position: relative; }
+  .ctm-copy::after { content: ''; position: absolute; inset: -10px; }
+}
 
 /* ── Popup mobile (container-keyed, so it tracks the modal body width) ──────── */
 /* Tracking: on phone-width bodies the time drops under the description (stays
@@ -533,7 +550,8 @@
 
 /* 600–899px: identity + ref share a row, info and actions each span full width
    (mirrors the CusDec list's house layout at this breakpoint). */
-@media (max-width: 899px) {
+/* Phones (≤768px): viewport query, unchanged. */
+@media (max-width: 768px) {
   .ct-row {
     grid-template-columns: 1fr 1fr;
     grid-template-areas:
@@ -550,6 +568,31 @@
     justify-self: stretch;
     align-self: auto;
     justify-content: flex-start;
+  }
+  /* Long locations and vessel names wrap instead of being cut */
+  .ct-row__location,
+  .ct-row__vessel { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+}
+/* 769–899px viewport = page content ≤783px (see .pl-content in PortalLayout.css) */
+@media (min-width: 769px) {
+  @container pl-content (max-width: 783px) {
+    .ct-row {
+      grid-template-columns: 1fr 1fr;
+      grid-template-areas:
+        "identity ref"
+        "info     info"
+        "actions  actions";
+      gap: 12px 16px;
+    }
+    .ct-row__identity { grid-area: identity; }
+    .ct-row__ref      { grid-area: ref; align-self: start; }
+    .ct-row__info     { grid-area: info; }
+    .ct-row__actions  {
+      grid-area: actions;
+      justify-self: stretch;
+      align-self: auto;
+      justify-content: flex-start;
+    }
   }
 }
 

@@ -57,17 +57,24 @@ async function request(url, options, responseType = 'json') {
     // Surface code from both plain { code } bodies and ProblemDetails { extensions: { code } }
     error.code = data.code ?? data.extensions?.code;
     error.field = data.field;
+    // The whole error body, for callers that need more than the code (e.g. a conflict's current row).
+    error.data = data;
     // Set by rate-limited responses (429), e.g. signup resend.
     error.retryAfterSeconds = data.retryAfterSeconds;
     throw error;
   }
 
   if (responseType === 'blob') return res.blob();
-  return res.json().catch(() => null);
+  return res.json().catch((error) => {
+    // Timed out while the body was arriving: a failure, not an empty answer.
+    if (options.signal?.aborted) throw error;
+    return null;
+  });
 }
 
-export function apiGet(url) {
-  return request(url, { method: 'GET' });
+// `signal` is optional: an AbortSignal that gives up on the request (e.g. a timeout).
+export function apiGet(url, { signal } = {}) {
+  return request(url, { method: 'GET', signal });
 }
 
 export function apiGetBlob(url) {

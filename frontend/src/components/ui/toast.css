@@ -50,5 +50,10 @@
   margin-top: 1px;
   padding: 0;
 }
+/* Touch: 44px tap area, inside the toast's own padding. The button looks the same. */
+@media (pointer: coarse) {
+  .toast__dismiss { position: relative; }
+  .toast__dismiss::after { content: ''; position: absolute; inset: -11px; }
+}
 .toast__dismiss:hover { background: var(--primary-soft); color: var(--primary); }
 .toast__dismiss:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }

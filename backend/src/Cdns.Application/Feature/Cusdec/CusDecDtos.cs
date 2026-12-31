@@ -49,9 +49,10 @@ public sealed record CusDecSubscriptionStripDto(
 /// <summary>
 /// A single declaration row, same shape for Member and Master. "Who" fields carry
 /// the acting member's display name (null when the action has not happened yet).
-/// <see cref="IsExited"/> is only meaningful for In-progress rows; it signals that
-/// at least one of the declaration's visible status rows is a known exit status,
-/// so the user may want to mark it Completed. It is false for all other tabs.
+/// <see cref="IsExited"/> is only meaningful for In-progress rows; it signals that the
+/// declaration's newest finishing row is an exit, so the user may want to mark it
+/// Completed. It is false for all other tabs. <see cref="IsCancelled"/> is true on every
+/// tab when that row is a cancellation; the page uses it for the pill colour.
 /// </summary>
 public sealed record CusDecListItemDto(
     long CusDecId,
@@ -61,6 +62,7 @@ public sealed record CusDecListItemDto(
     string? DeclarantName,
     string? ConsigneeName,
     string? CurrentStatus,
+    string? CurrentDescription,
     DateTimeOffset? LastUpdate,
     string Tab,                     // "tracking" | "completed" | "disclaimed"
     string? State,                  // "new" | "inprogress" (tracking only; else null)
@@ -70,7 +72,10 @@ public sealed record CusDecListItemDto(
     string? DisclaimedByName,
     DateTimeOffset? CompletedAt,
     string? CompletedByName,
-    bool IsExited);
+    bool IsExited,
+    bool IsCancelled,
+    bool CanComplete,   // in progress, claimed by the caller, and a completion-rule match exists
+    bool CanReopen);    // completed, and the caller is the claimant
 
 /// <summary>Paged list response plus the OnlyForAcknowledgement container flag.</summary>
 public sealed record CusDecListResponse(
@@ -145,8 +150,10 @@ public sealed record CusDecDetailDto(
     string Tab,
     string? State,
     string? CurrentStatus,
+    string? CurrentDescription,
     DateTimeOffset? LastUpdate,
     bool IsExited,
+    bool IsCancelled,
     IReadOnlyList<CusDecItemDto> Items,
     bool ItemsTruncated,
     IReadOnlyList<CusDecTaxGroupDto> Taxes,
@@ -155,7 +162,8 @@ public sealed record CusDecDetailDto(
 // ── Timeline (endpoint 10) ────────────────────────────────────────────────────
 
 public sealed record CusDecTimelineRowDto(
-    string? Label,
+    string? Status,
+    string? Description,
     DateTimeOffset? DateUtc,
     string Kind);  // "document" | "inspection"
 
@@ -163,9 +171,12 @@ public sealed record CusDecTimelineDto(
     IReadOnlyList<CusDecTimelineRowDto> Items,
     bool Truncated,
     string? CurrentStatus,
+    string? CurrentDescription,
     DateTimeOffset? LastUpdate,
     bool IsExited,
-    string State);  // "inprogress" | "completed"
+    bool IsCancelled,
+    string State,   // "inprogress" | "completed"
+    bool CanComplete);
 
 // ── Access wrapper ───────────────────────────────────────────────────────────
 
@@ -195,6 +206,8 @@ public enum CusDecActionStatus
     AlreadyDisclaimed,  // acknowledge rejected: already disclaimed → 409
     AlreadyClaimed,     // disclaim rejected: already claimed → 409
     NotClaimed,         // complete rejected: not yet acknowledged → 409
+    NotClaimant,        // complete/reopen rejected: caller is not the claimant → 409
+    NotReadyToComplete, // complete rejected: no completion-rule match → 409
 }
 
 /// <summary>

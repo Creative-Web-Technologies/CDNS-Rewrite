@@ -16,4 +16,8 @@
     <ProjectReference Include="..\Cdns.Application\Cdns.Application.csproj" />
     <ProjectReference Include="..\Cdns.Infrastructure\Cdns.Infrastructure.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Cdns.Infrastructure.Tests" />
+  </ItemGroup>
 </Project>

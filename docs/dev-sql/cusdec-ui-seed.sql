@@ -47,14 +47,14 @@ SELECT
     LIMIT 1)                                                                                AS master_b_id;
 
 -- =============================================================================
--- SECTION 1: Hidden status mapping  (code 600, is_show = false)
+-- SECTION 1: Hidden status mapping  (Internal check, is_show = false)
 -- Expected: 1 new row in cus_dec_status_mappings
--- The 6 existing rows (200/300/400/500/700/900) are untouched.
+-- The 6 existing rows from MemberPortalSeedData are untouched.
 -- =============================================================================
 INSERT INTO cus_dec_status_mappings
   (asycuda_status, asycuda_description, cdns_status, cdns_description, is_show, office_code)
 VALUES
-  ('600', 'ASYCUDA status 600', 'Internal check', 'Internal check', false, NULL);
+  ('Internal check', 'Internal check', 'Internal check', 'Internal check', false, NULL);
 
 
 -- =============================================================================
@@ -62,15 +62,15 @@ VALUES
 -- (claimed + not disclaimed + completed_date_time set, on the relevant side)
 --
 -- External number layout:
---   960000001 – 960000020  Declarant co1,  WITH 700 history  (20 rows)
---   960000021 – 960000040  Declarant co1,  WITHOUT 700       (20 rows)
---   960000041 – 960000043  Consignee  co2, WITH 700 history  ( 3 rows)
---   960000044 – 960000046  Consignee  co2, WITHOUT 700       ( 3 rows)
+--   960000001 – 960000020  Declarant co1,  WITH Totally exited    (20 rows)
+--   960000021 – 960000040  Declarant co1,  WITHOUT Totally exited (20 rows)
+--   960000041 – 960000043  Consignee  co2, WITH Totally exited    ( 3 rows)
+--   960000044 – 960000046  Consignee  co2, WITHOUT Totally exited ( 3 rows)
 --
 -- After this section: Declarant co1 Completed = 40, Consignee co2 Completed = 6
 -- =============================================================================
 
--- ── 2a: 20 Declarant co1 Completed  WITH 700  (ext 960000001–960000020) ──────
+-- ── 2a: 20 Declarant co1 Completed  WITH Totally exited  (ext 960000001–960000020) ──────
 -- Expected: 20 cus_decs + 60 status rows (3 × 20)
 INSERT INTO cus_decs (
   cus_dec_number, global_identity, cus_dec_external_system_number, last_sync_date_time,
@@ -103,7 +103,7 @@ SELECT
 FROM generate_series(1, 20) AS n
 CROSS JOIN _seed_ids si;
 
--- Status rows: 200 → 300 → 700
+-- Status rows: Registered → Assessed → Totally exited
 -- event_external_id = cus_dec_external_system_number * 10000000 + step  (kind=0, a=0)
 INSERT INTO cus_dec_statuses (
   cus_dec_id, cus_dec_global_identity, status, description, status_date_time,
@@ -119,18 +119,18 @@ SELECT
   d.cus_dec_external_system_number * 10000000 + s.step,
   s.step,
   d.cus_dec_external_system_number,
-  CASE WHEN s.code = '700' THEN 'EXIT_NOTE_DETAIL_GENERAL_SEG' ELSE 'UN_ASYBRK_TRACK' END,
+  CASE WHEN s.code = 'Totally exited' THEN 'EXIT_NOTE_DETAIL_GENERAL_SEG' ELSE 'UN_ASYBRK_TRACK' END,
   NOW()
 FROM cus_decs d
 CROSS JOIN (VALUES
-  (1, '200', 'Registered'),
-  (2, '300', 'Assessed'),
-  (3, '700', 'Totally exited')
+  (1, 'Registered', 'Registered'),
+  (2, 'Assessed', 'Assessed'),
+  (3, 'Totally exited', 'Totally exited')
 ) AS s(step, code, label)
 WHERE d.cus_dec_external_system_number BETWEEN 960000001 AND 960000020;
 
--- ── 2b: 20 Declarant co1 Completed  WITHOUT 700  (ext 960000021–960000040) ───
--- Expected: 20 cus_decs + 60 status rows (3 × 20: 200, 300, 400)
+-- ── 2b: 20 Declarant co1 Completed  WITHOUT Totally exited  (ext 960000021–960000040) ───
+-- Expected: 20 cus_decs + 60 status rows (3 × 20: Registered, Assessed, Released)
 INSERT INTO cus_decs (
   cus_dec_number, global_identity, cus_dec_external_system_number, last_sync_date_time,
   cus_dec_date, registration_date, release_date,
@@ -162,7 +162,7 @@ SELECT
 FROM generate_series(21, 40) AS n
 CROSS JOIN _seed_ids si;
 
--- Status rows: 200 → 300 → 400  (released but not exited)
+-- Status rows: Registered → Assessed → Released  (released but not exited)
 INSERT INTO cus_dec_statuses (
   cus_dec_id, cus_dec_global_identity, status, description, status_date_time,
   external_system_number, cus_dec_status_number, cus_dec_external_system_number,
@@ -181,13 +181,13 @@ SELECT
   NOW()
 FROM cus_decs d
 CROSS JOIN (VALUES
-  (1, '200', 'Registered'),
-  (2, '300', 'Assessed'),
-  (3, '400', 'Released')
+  (1, 'Registered', 'Registered'),
+  (2, 'Assessed', 'Assessed'),
+  (3, 'Released', 'Released')
 ) AS s(step, code, label)
 WHERE d.cus_dec_external_system_number BETWEEN 960000021 AND 960000040;
 
--- ── 2c: 3 Consignee co2 Completed  WITH 700  (ext 960000041–960000043) ───────
+-- ── 2c: 3 Consignee co2 Completed  WITH Totally exited  (ext 960000041–960000043) ───────
 -- Expected: 3 cus_decs + 9 status rows
 INSERT INTO cus_decs (
   cus_dec_number, global_identity, cus_dec_external_system_number, last_sync_date_time,
@@ -220,7 +220,7 @@ SELECT
 FROM generate_series(41, 43) AS n
 CROSS JOIN _seed_ids si;
 
--- Status rows: 200 → 300 → 700
+-- Status rows: Registered → Assessed → Totally exited
 INSERT INTO cus_dec_statuses (
   cus_dec_id, cus_dec_global_identity, status, description, status_date_time,
   external_system_number, cus_dec_status_number, cus_dec_external_system_number,
@@ -235,17 +235,17 @@ SELECT
   d.cus_dec_external_system_number * 10000000 + s.step,
   s.step,
   d.cus_dec_external_system_number,
-  CASE WHEN s.code = '700' THEN 'EXIT_NOTE_DETAIL_GENERAL_SEG' ELSE 'UN_ASYBRK_TRACK' END,
+  CASE WHEN s.code = 'Totally exited' THEN 'EXIT_NOTE_DETAIL_GENERAL_SEG' ELSE 'UN_ASYBRK_TRACK' END,
   NOW()
 FROM cus_decs d
 CROSS JOIN (VALUES
-  (1, '200', 'Registered'),
-  (2, '300', 'Assessed'),
-  (3, '700', 'Totally exited')
+  (1, 'Registered', 'Registered'),
+  (2, 'Assessed', 'Assessed'),
+  (3, 'Totally exited', 'Totally exited')
 ) AS s(step, code, label)
 WHERE d.cus_dec_external_system_number BETWEEN 960000041 AND 960000043;
 
--- ── 2d: 3 Consignee co2 Completed  WITHOUT 700  (ext 960000044–960000046) ────
+-- ── 2d: 3 Consignee co2 Completed  WITHOUT Totally exited  (ext 960000044–960000046) ────
 -- Expected: 3 cus_decs + 9 status rows
 INSERT INTO cus_decs (
   cus_dec_number, global_identity, cus_dec_external_system_number, last_sync_date_time,
@@ -278,7 +278,7 @@ SELECT
 FROM generate_series(44, 46) AS n
 CROSS JOIN _seed_ids si;
 
--- Status rows: 200 → 300 → 400
+-- Status rows: Registered → Assessed → Released
 INSERT INTO cus_dec_statuses (
   cus_dec_id, cus_dec_global_identity, status, description, status_date_time,
   external_system_number, cus_dec_status_number, cus_dec_external_system_number,
@@ -297,9 +297,9 @@ SELECT
   NOW()
 FROM cus_decs d
 CROSS JOIN (VALUES
-  (1, '200', 'Registered'),
-  (2, '300', 'Assessed'),
-  (3, '400', 'Released')
+  (1, 'Registered', 'Registered'),
+  (2, 'Assessed', 'Assessed'),
+  (3, 'Released', 'Released')
 ) AS s(step, code, label)
 WHERE d.cus_dec_external_system_number BETWEEN 960000044 AND 960000046;
 
@@ -345,7 +345,7 @@ SELECT
 FROM generate_series(47, 51) AS n
 CROSS JOIN _seed_ids si;
 
--- Status rows: 200 → 300
+-- Status rows: Registered → Assessed
 INSERT INTO cus_dec_statuses (
   cus_dec_id, cus_dec_global_identity, status, description, status_date_time,
   external_system_number, cus_dec_status_number, cus_dec_external_system_number,
@@ -364,8 +364,8 @@ SELECT
   NOW()
 FROM cus_decs d
 CROSS JOIN (VALUES
-  (1, '200', 'Registered'),
-  (2, '300', 'Assessed')
+  (1, 'Registered', 'Registered'),
+  (2, 'Assessed', 'Assessed')
 ) AS s(step, code, label)
 WHERE d.cus_dec_external_system_number BETWEEN 960000047 AND 960000051;
 
@@ -399,7 +399,7 @@ SELECT
 FROM generate_series(52, 53) AS n
 CROSS JOIN _seed_ids si;
 
--- Status rows: 200 → 300
+-- Status rows: Registered → Assessed
 INSERT INTO cus_dec_statuses (
   cus_dec_id, cus_dec_global_identity, status, description, status_date_time,
   external_system_number, cus_dec_status_number, cus_dec_external_system_number,
@@ -418,8 +418,8 @@ SELECT
   NOW()
 FROM cus_decs d
 CROSS JOIN (VALUES
-  (1, '200', 'Registered'),
-  (2, '300', 'Assessed')
+  (1, 'Registered', 'Registered'),
+  (2, 'Assessed', 'Assessed')
 ) AS s(step, code, label)
 WHERE d.cus_dec_external_system_number BETWEEN 960000052 AND 960000053;
 
@@ -463,7 +463,7 @@ SELECT
 FROM generate_series(54, 59) AS n
 CROSS JOIN _seed_ids si;
 
--- Status rows: 200 → 300
+-- Status rows: Registered → Assessed
 INSERT INTO cus_dec_statuses (
   cus_dec_id, cus_dec_global_identity, status, description, status_date_time,
   external_system_number, cus_dec_status_number, cus_dec_external_system_number,
@@ -482,8 +482,8 @@ SELECT
   NOW()
 FROM cus_decs d
 CROSS JOIN (VALUES
-  (1, '200', 'Registered'),
-  (2, '300', 'Assessed')
+  (1, 'Registered', 'Registered'),
+  (2, 'Assessed', 'Assessed')
 ) AS s(step, code, label)
 WHERE d.cus_dec_external_system_number BETWEEN 960000054 AND 960000059;
 
@@ -515,7 +515,7 @@ SELECT
 FROM generate_series(60, 63) AS n
 CROSS JOIN _seed_ids si;
 
--- Status rows: 200 → 300
+-- Status rows: Registered → Assessed
 INSERT INTO cus_dec_statuses (
   cus_dec_id, cus_dec_global_identity, status, description, status_date_time,
   external_system_number, cus_dec_status_number, cus_dec_external_system_number,
@@ -534,8 +534,8 @@ SELECT
   NOW()
 FROM cus_decs d
 CROSS JOIN (VALUES
-  (1, '200', 'Registered'),
-  (2, '300', 'Assessed')
+  (1, 'Registered', 'Registered'),
+  (2, 'Assessed', 'Assessed')
 ) AS s(step, code, label)
 WHERE d.cus_dec_external_system_number BETWEEN 960000060 AND 960000063;
 
@@ -586,7 +586,7 @@ SELECT
 FROM generate_series(64, 66) AS n
 CROSS JOIN _seed_ids si;
 
--- Status rows: 200 → 300 → 400
+-- Status rows: Registered → Assessed → Released
 INSERT INTO cus_dec_statuses (
   cus_dec_id, cus_dec_global_identity, status, description, status_date_time,
   external_system_number, cus_dec_status_number, cus_dec_external_system_number,
@@ -605,9 +605,9 @@ SELECT
   NOW()
 FROM cus_decs d
 CROSS JOIN (VALUES
-  (1, '200', 'Registered'),
-  (2, '300', 'Assessed'),
-  (3, '400', 'Released')
+  (1, 'Registered', 'Registered'),
+  (2, 'Assessed', 'Assessed'),
+  (3, 'Released', 'Released')
 ) AS s(step, code, label)
 WHERE d.cus_dec_external_system_number BETWEEN 960000064 AND 960000066;
 
@@ -641,7 +641,7 @@ SELECT
 FROM generate_series(67, 69) AS n
 CROSS JOIN _seed_ids si;
 
--- Status rows: 200 → 300 → 400
+-- Status rows: Registered → Assessed → Released
 INSERT INTO cus_dec_statuses (
   cus_dec_id, cus_dec_global_identity, status, description, status_date_time,
   external_system_number, cus_dec_status_number, cus_dec_external_system_number,
@@ -660,9 +660,9 @@ SELECT
   NOW()
 FROM cus_decs d
 CROSS JOIN (VALUES
-  (1, '200', 'Registered'),
-  (2, '300', 'Assessed'),
-  (3, '400', 'Released')
+  (1, 'Registered', 'Registered'),
+  (2, 'Assessed', 'Assessed'),
+  (3, 'Released', 'Released')
 ) AS s(step, code, label)
 WHERE d.cus_dec_external_system_number BETWEEN 960000067 AND 960000069;
 
@@ -670,9 +670,9 @@ WHERE d.cus_dec_external_system_number BETWEEN 960000067 AND 960000069;
 -- =============================================================================
 -- SECTION 6: Outlier
 -- 1 Declarant co1 In-Progress CusDec with 45 status rows.
---   Steps  1–10: visible (200/300/400 cycling, increasing timestamps)
---   Steps 11–45: hidden code 600 (is_show = false), newer timestamps
--- Current status resolves to step 10 (latest visible = 'Registered', code 200).
+--   Steps  1–10: visible (Registered/Assessed/Released cycling, increasing timestamps)
+--   Steps 11–45: hidden Internal check (is_show = false), newer timestamps
+-- Current status resolves to step 10 (latest visible = 'Registered').
 -- AsycudaStatusResolver skips hidden rows ordered by status_date_time DESC.
 -- Expected: 1 cus_dec + 45 status rows
 -- After this section: Declarant co1 In-Progress = 4 + 1 = 5
@@ -705,9 +705,9 @@ SELECT
 FROM _seed_ids si;
 
 -- Status rows (45 total):
---   Steps 1–10:  visible — codes 200/300/400 cycling  (table = UN_ASYBRK_TRACK)
---   Steps 11–45: hidden  — code 600                   (table = UN_ASYBRK_TRACK)
--- step 10 → (10-1)%3 = 0 → code '200' → CDNS label 'Registered' = current visible status
+--   Steps 1–10:  visible — Registered/Assessed/Released cycling  (table = UN_ASYBRK_TRACK)
+--   Steps 11–45: hidden  — Internal check                (table = UN_ASYBRK_TRACK)
+-- step 10 → (10-1)%3 = 0 → 'Registered' = current visible status
 INSERT INTO cus_dec_statuses (
   cus_dec_id, cus_dec_global_identity, status, description, status_date_time,
   external_system_number, cus_dec_status_number, cus_dec_external_system_number,
@@ -719,11 +719,11 @@ SELECT
   CASE
     WHEN step <= 10 THEN
       CASE ((step - 1) % 3)
-        WHEN 0 THEN '200'
-        WHEN 1 THEN '300'
-        ELSE        '400'
+        WHEN 0 THEN 'Registered'
+        WHEN 1 THEN 'Assessed'
+        ELSE        'Released'
       END
-    ELSE '600'
+    ELSE 'Internal check'
   END,
   CASE
     WHEN step <= 10 THEN

@@ -60,6 +60,15 @@ public sealed class MailService(
         var recipient = EmailMask.MaskRecipients(message);
         SmtpOptions? settings = null;
 
+        // Development only: test addresses are not real, so the code is printed before the send,
+        // whether SMTP is on, off or failing. An email that is not delivered is then reported as
+        // skipped, not failed, so signup does not cancel the code just printed.
+        // Never true outside Development.
+        var codePrinted = environment.IsDevelopment() && !string.IsNullOrEmpty(message.OneTimeCode);
+        if (codePrinted)
+            logger.LogInformation("Development only: the {EmailType} code for {Recipient} is {OneTimeCode}",
+                message.Type, recipient, message.OneTimeCode);
+
         try
         {
             settings = options.Value;
@@ -68,7 +77,7 @@ public sealed class MailService(
             {
                 var reason = string.Join("; ", validation.Failures);
                 LogOutcome(settings, message.Type, recipient, "Failed:ConfigurationValidation", LogLevel.Warning, reason);
-                return MailSendResult.Failure("ConfigurationInvalid");
+                return codePrinted ? MailSendResult.Skipped() : MailSendResult.Failure("ConfigurationInvalid");
             }
 
             if (!settings.Enabled)
@@ -81,7 +90,7 @@ public sealed class MailService(
                         recipient,
                         "Skipped:Disabled",
                         LogLevel.Information,
-                        developmentNote: message.DevelopmentLogNote);
+                        developmentNote: codePrinted ? null : message.DevelopmentLogNote);
                     return MailSendResult.Skipped();
                 }
 
@@ -105,7 +114,7 @@ public sealed class MailService(
                 ? ex.GetType().Name
                 : $"{ex.GetType().Name}:{status}";
             LogOutcome(settings, message.Type, recipient, $"Failed:{reason}", LogLevel.Warning, reason);
-            return MailSendResult.Failure(reason);
+            return codePrinted ? MailSendResult.Skipped() : MailSendResult.Failure(reason);
         }
     }
 

@@ -518,9 +518,12 @@ public class MemberSubscriptionServiceTests
             SubscriptionName = "Test", GlobalIdentity = Guid.NewGuid(),
             StartDate = DateTimeOffset.UtcNow.AddDays(-30),
         });
+        db.CompanyMemberMappings.Add(new Cdns.Domain.Entities.CompanySubscriptionManagement.CompanyMemberMapping
+            { MemberId = 10, CompanyId = 5, IsDeleted = false });
         await db.SaveChangesAsync();
 
-        var svc = new Cdns.Infrastructure.Services.Subscriptions.MasterSubscriptionService(db, master, clock);
+        var svc = new Cdns.Infrastructure.Services.Subscriptions.MasterSubscriptionService(db, master, clock,
+            TestHelpers.AccessService(db, clock, TestHelpers.TestKeys()));
         var result = await svc.GetSubscriptionsAsync(null, null, null, null, null, null, 1, 20);
 
         Assert.Equal(1, result.TotalCount);
@@ -555,9 +558,12 @@ public class MemberSubscriptionServiceTests
             SubscriptionName = "Test", GlobalIdentity = Guid.NewGuid(),
             StartDate = DateTimeOffset.UtcNow.AddDays(-30),
         });
+        db.CompanyMemberMappings.Add(new Cdns.Domain.Entities.CompanySubscriptionManagement.CompanyMemberMapping
+            { MemberId = 10, CompanyId = 5, IsDeleted = false });
         await db.SaveChangesAsync();
 
-        var svc = new Cdns.Infrastructure.Services.Subscriptions.MasterSubscriptionService(db, master, clock);
+        var svc = new Cdns.Infrastructure.Services.Subscriptions.MasterSubscriptionService(db, master, clock,
+            TestHelpers.AccessService(db, clock, TestHelpers.TestKeys()));
         var result = await svc.GetSubscriptionsAsync(null, null, null, null, null, null, 1, 20);
 
         Assert.Equal(1, result.TotalCount);

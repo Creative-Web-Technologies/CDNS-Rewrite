@@ -1,9 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useContext } from 'react';
 import { useNavigate, Navigate } from 'react-router-dom';
 import { ArrowLeft, AlertCircle } from 'lucide-react';
 import { Button, Card, PageTransition, Pill } from '../../../components/ui';
+import { PortalChromeContext } from '../../../components/portal/portalChrome';
 import { apiGet, apiPost } from '../../../lib/api';
 import { useNumericIdParam } from '../../../lib/useNumericIdParam';
+import { formatAmount } from '../requests/planUtils';
 import './master-subscription-detail.css';
 
 function formatDate(iso) {
@@ -58,6 +60,20 @@ export default function MasterSubscriptionDetailPage() {
       .catch((err) => { if (alive) { setLoadError(err.status === 404 ? 'not_found' : 'error'); setLoading(false); } });
     return () => { alive = false; };
   }, [id]);
+
+  // Portal header: "Subscription {number}" once this id's record has loaded, else
+  // "Subscription" (loading, not found, or the previous record still in state
+  // after the id changes). usePortalChrome only applies once on mount, so the
+  // header is set here whenever the title changes, and cleared on unmount.
+  const { setChrome } = useContext(PortalChromeContext);
+  const shown = !loading && sub?.memberSubscriptionId === id ? sub : null;
+  const headerTitle = shown
+    ? `Subscription ${shown.subscriptionNumber ?? `#${shown.memberSubscriptionId}`}`
+    : 'Subscription';
+  useEffect(() => {
+    setChrome({ title: headerTitle, subtitle: 'Member subscription details and history.' });
+  }, [setChrome, headerTitle]);
+  useEffect(() => () => setChrome({}), [setChrome]);
 
   async function handleDeactivate() {
     if (!comment.trim()) return;
@@ -122,23 +138,13 @@ export default function MasterSubscriptionDetailPage() {
           </button>
         </div>
 
-        <div className="msd-header">
-          <div>
-            <h1 className="msd-title">
-              Subscription {sub.subscriptionNumber ?? `#${sub.memberSubscriptionId}`}
-            </h1>
-            <p className="msd-subtitle">Member subscription details and history.</p>
-          </div>
-          <Pill tone={statusTone(sub.status)}>{sub.status}</Pill>
-        </div>
-
         <div className="msd-layout">
           <div>
-            <Card title="Subscription details">
+            <Card title="Subscription details" actions={<Pill tone={statusTone(sub.status)}>{sub.status}</Pill>}>
               <div className="msd-details">
                 <DetailRow label="Subscription no." value={sub.subscriptionNumber} />
                 <DetailRow label="Plan" value={sub.subscriptionName} />
-                <DetailRow label="Amount" value={sub.subscriptionAmount != null ? `${sub.subscriptionAmount}` : '—'} />
+                <DetailRow label="Amount" value={sub.subscriptionAmount != null ? formatAmount(sub.subscriptionAmount) : '—'} />
                 <DetailRow label="Member" value={sub.memberName} />
                 <DetailRow label="Member email" value={sub.memberEmail} />
                 <DetailRow label="Company" value={sub.companyName} />
@@ -152,7 +158,7 @@ export default function MasterSubscriptionDetailPage() {
 
             {sub.statusHistory && sub.statusHistory.length > 0 && (
               <Card title="Status history" style={{ marginTop: 20 }}>
-                <div className="msd-history">
+                <div className="msd-history ui-table-scroll">
                   {sub.statusHistory.map((h) => (
                     <div key={h.id} className="msd-history-row">
                       <span className="msd-history-status">{h.status}</span>

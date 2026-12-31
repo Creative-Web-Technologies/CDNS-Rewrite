@@ -14,8 +14,8 @@
  */
 import WaveSvg from '../../assets/svg/wave.svg?react';
 
-/* Wave SVG native size: viewBox 0 0 1080 126. Width 1200 leaves room so
-   the rightmost fill is never clipped during the -120px translateX loop. */
+/* Wave SVG native size: viewBox 0 0 1080 126. The path itself runs on to 1260, past the
+   viewBox, so it still fills the 1200 width at the end of the -120px translateX loop. */
 const W = 1200;
 const H = 130;
 

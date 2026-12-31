@@ -20,8 +20,31 @@ internal static class TestHelpers
             .UseInMemoryDatabase(name)
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
             .Options;
-        return new CdnsDbContext(options);
+        var db = new CdnsDbContext(options);
+        SeedCompletionRules(db);
+        return db;
     }
+
+    /// <summary>
+    /// The four rows the migration inserts. Test-only; the seed classes are not touched.
+    /// </summary>
+    public static void SeedCompletionRules(CdnsDbContext db)
+    {
+        if (db.CusDecCompletionRules.Any()) return;
+        db.CusDecCompletionRules.AddRange(CompletionRules());
+        db.SaveChanges();
+    }
+
+    /// <summary>The same four rules, for tests that only build SQL.</summary>
+    public static CusDecFinishingRules FinishingRules() => new(CompletionRules());
+
+    private static Cdns.Domain.Entities.CusdecTables.CusDecCompletionRule[] CompletionRules() =>
+    [
+        new() { StatusValue = "700", OfficeCode = "", CountsAsExit = true },
+        new() { StatusValue = "Totally exited", OfficeCode = "", CountsAsExit = true },
+        new() { StatusValue = "900", OfficeCode = "", CountsAsExit = false },
+        new() { StatusValue = "Cancelled", OfficeCode = "", CountsAsExit = false },
+    ];
 
     /// <summary>A real SubscriptionAccessService over the given context.</summary>
     public static SubscriptionAccessService AccessService(
@@ -65,6 +88,21 @@ internal static class TestHelpers
             if (string.IsNullOrEmpty(s.Key) && s.ExpiryDate is not null)
                 s.Key = keys.Generate(s);
         }
+    }
+
+    /// <summary>
+    /// The real HMAC key service with a fixed test secret. Keys are generated
+    /// with <see cref="IMemberSubscriptionKeyService.Generate"/>; no real secret is used.
+    /// </summary>
+    public static IMemberSubscriptionKeyService TestKeys()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Cdns:MemberSubscriptionSecret"] = "test-only-secret",
+            })
+            .Build();
+        return new MemberSubscriptionKeyService(config);
     }
 
     public static CdnsDbContext CreateDbWithInterceptor(string name, UtcDateTimeOffsetInterceptor interceptor)

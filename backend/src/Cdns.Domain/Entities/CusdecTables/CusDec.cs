@@ -34,6 +34,10 @@ public class CusDec
     public DateTime? DeclarantCompletedDateTime { get; set; }
     public DateTime? ConsigneeCompletedDateTime { get; set; }
 
+    // True when automatic completion must not complete that side.
+    public bool DeclarantAutoCompleteBlocked { get; set; }
+    public bool ConsigneeAutoCompleteBlocked { get; set; }
+
     public bool IsReadyToProcess { get; set; }
     public long? ReadyToProcessMarkById { get; set; }
     public DateTime? ReadyToProcessMarkDateTime { get; set; }

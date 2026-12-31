@@ -30,6 +30,8 @@ public class CusDecConfiguration : IEntityTypeConfiguration<CusDec>
         builder.Property(x => x.IsReadyToProcess).IsRequired().HasDefaultValue(false);
         builder.Property(x => x.CanNotProcess).IsRequired().HasDefaultValue(false);
         builder.Property(x => x.CanProcess).IsRequired().HasDefaultValue(false);
+        builder.Property(x => x.DeclarantAutoCompleteBlocked).IsRequired().HasDefaultValue(false);
+        builder.Property(x => x.ConsigneeAutoCompleteBlocked).IsRequired().HasDefaultValue(false);
         builder.Property(x => x.NoOfContainers).IsRequired().HasDefaultValue(0);
 
         builder.Property(x => x.Origin).HasMaxLength(100);

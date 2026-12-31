@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { Search, X, BadgeCheck, AlertCircle, RefreshCw } from 'lucide-react';
-import { Button, Card, DataTable, EmptyState, PageTransition, Pill } from '../../../components/ui';
+import { Button, Card, DataTable, EmptyState, PageTransition, PhoneFilters, Pill } from '../../../components/ui';
 import { usePortalChrome } from '../../../components/portal/portalChrome';
 import { apiGet } from '../../../lib/api';
+import { useLinkStatus, useVisitKey } from '../../../lib/useLinkStatus';
 import './master-subscriptions.css';
 
 const STATUS_OPTIONS = [
@@ -29,7 +30,12 @@ function formatDate(iso) {
 }
 
 export default function MasterSubscriptionsPage() {
-  const [status, setStatus] = useState('');
+  return <SubscriptionList key={useVisitKey()} />;
+}
+
+function SubscriptionList() {
+  const [linkStatus, saveStatus] = useLinkStatus(STATUS_OPTIONS);
+  const [status, setStatus] = useState(linkStatus);
   const [subscriptionNumber, setSubscriptionNumber] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
   const [search, setSearch] = useState('');
@@ -37,7 +43,7 @@ export default function MasterSubscriptionsPage() {
   const [toDate, setToDate] = useState('');
 
   const [appliedFilters, setAppliedFilters] = useState({
-    status: '', subscriptionNumber: '', memberEmail: '', search: '', fromDate: '', toDate: '',
+    status: linkStatus, subscriptionNumber: '', memberEmail: '', search: '', fromDate: '', toDate: '',
   });
   const [page, setPage] = useState(1);
   const pageSize = 20;
@@ -74,6 +80,7 @@ export default function MasterSubscriptionsPage() {
   function handleSearch() {
     setAppliedFilters({ status, subscriptionNumber, memberEmail, search, fromDate, toDate });
     setPage(1);
+    saveStatus(status);
   }
 
   function handleReset() {
@@ -85,12 +92,19 @@ export default function MasterSubscriptionsPage() {
     setToDate('');
     setAppliedFilters({ status: '', subscriptionNumber: '', memberEmail: '', search: '', fromDate: '', toDate: '' });
     setPage(1);
+    saveStatus('');
   }
 
   const rows = data?.items ?? [];
   const total = data?.totalCount ?? 0;
   const start = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const end = Math.min(page * pageSize, total);
+
+  // The filters in use on the list. The two dates work only as a pair, so they count as one.
+  const activeCount = [
+    appliedFilters.status, appliedFilters.subscriptionNumber, appliedFilters.memberEmail, appliedFilters.search,
+    appliedFilters.fromDate && appliedFilters.toDate,
+  ].filter(Boolean).length;
 
   const columns = [
     { key: 'subscriptionNumber', header: 'Sub. no.', render: (r) => r.subscriptionNumber ?? '—' },
@@ -120,86 +134,83 @@ export default function MasterSubscriptionsPage() {
   return (
     <PageTransition>
       <div className="ms-stack">
-        <div className="ms-page-header">
-          <div>
-            <h1 className="ms-page-title">Subscriptions</h1>
-            <p className="ms-page-subtitle">Subscriptions you have issued to members.</p>
-          </div>
-        </div>
-
-        <Card title="Filter">
-          <div className="ms-filters">
-            <div className="ms-filter-row">
-              <div className="ms-filter-field">
-                <label htmlFor="ms-status" className="ms-label">Status</label>
-                <select id="ms-status" className="ms-select" value={status} onChange={(e) => setStatus(e.target.value)}>
-                  {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
+        <Card title="Filter" className="ui-filters-card">
+          <PhoneFilters activeCount={activeCount}>
+            <div className="ms-filters">
+              <div className="ms-filter-row">
+                <div className="ms-filter-field">
+                  <label htmlFor="ms-status" className="ms-label">Status</label>
+                  <select id="ms-status" className="ms-select" value={status} onChange={(e) => setStatus(e.target.value)}>
+                    {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </select>
+                </div>
+                <div className="ms-filter-field">
+                  <label htmlFor="ms-subnum" className="ms-label">Subscription number</label>
+                  <input
+                    id="ms-subnum"
+                    type="text"
+                    className="ms-input"
+                    placeholder="MS-000001"
+                    value={subscriptionNumber}
+                    onChange={(e) => setSubscriptionNumber(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
+                  />
+                </div>
+                <div className="ms-filter-field">
+                  <label htmlFor="ms-email" className="ms-label">Member email</label>
+                  <input
+                    id="ms-email"
+                    type="text"
+                    inputMode="email"
+                    autoCapitalize="none"
+                    className="ms-input"
+                    placeholder="member@example.com"
+                    value={memberEmail}
+                    onChange={(e) => setMemberEmail(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
+                  />
+                </div>
+                <div className="ms-filter-field">
+                  <label htmlFor="ms-search" className="ms-label">Free text</label>
+                  <input
+                    id="ms-search"
+                    type="text"
+                    className="ms-input"
+                    placeholder="Search…"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
+                  />
+                </div>
               </div>
-              <div className="ms-filter-field">
-                <label htmlFor="ms-subnum" className="ms-label">Subscription number</label>
-                <input
-                  id="ms-subnum"
-                  type="text"
-                  className="ms-input"
-                  placeholder="MS-000001"
-                  value={subscriptionNumber}
-                  onChange={(e) => setSubscriptionNumber(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
-                />
-              </div>
-              <div className="ms-filter-field">
-                <label htmlFor="ms-email" className="ms-label">Member email</label>
-                <input
-                  id="ms-email"
-                  type="text"
-                  className="ms-input"
-                  placeholder="member@example.com"
-                  value={memberEmail}
-                  onChange={(e) => setMemberEmail(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
-                />
-              </div>
-              <div className="ms-filter-field">
-                <label htmlFor="ms-search" className="ms-label">Free text</label>
-                <input
-                  id="ms-search"
-                  type="text"
-                  className="ms-input"
-                  placeholder="Search…"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
-                />
-              </div>
-            </div>
-            <div className="ms-filter-row" style={{ marginTop: 10 }}>
-              <div className="ms-filter-field">
-                <label htmlFor="ms-from" className="ms-label">From date</label>
-                <input
-                  id="ms-from"
-                  type="date"
-                  className="ms-input"
-                  value={fromDate}
-                  onChange={(e) => setFromDate(e.target.value)}
-                />
-              </div>
-              <div className="ms-filter-field">
-                <label htmlFor="ms-to" className="ms-label">To date</label>
-                <input
-                  id="ms-to"
-                  type="date"
-                  className="ms-input"
-                  value={toDate}
-                  onChange={(e) => setToDate(e.target.value)}
-                />
-              </div>
-              <div className="ms-filter-actions">
-                <Button icon={Search} onClick={handleSearch}>Search</Button>
-                <Button variant="secondary" icon={X} onClick={handleReset}>Reset</Button>
+              <div className="ms-filter-row" style={{ marginTop: 10 }}>
+                <div className="ms-filter-field">
+                  <label htmlFor="ms-from" className="ms-label">From date</label>
+                  <input
+                    id="ms-from"
+                    type="date"
+                    className="ms-input"
+                    value={fromDate}
+                    onChange={(e) => setFromDate(e.target.value)}
+                  />
+                </div>
+                <div className="ms-filter-field">
+                  <label htmlFor="ms-to" className="ms-label">To date</label>
+                  <input
+                    id="ms-to"
+                    type="date"
+                    className="ms-input"
+                    value={toDate}
+                    onChange={(e) => setToDate(e.target.value)}
+                  />
+                </div>
+                <div className="ms-filter-actions">
+                  <Button icon={Search} onClick={handleSearch}>Search</Button>
+                  <Button variant="secondary" icon={X} onClick={handleReset}>Reset</Button>
+                </div>
               </div>
             </div>
-          </div>
+          </PhoneFilters>
         </Card>
 
         <Card

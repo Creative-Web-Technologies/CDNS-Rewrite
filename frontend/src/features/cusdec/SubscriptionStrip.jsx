@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { Pill } from '../../components/ui';
-import { formatDate, daysUntil } from './formatHelpers';
+import { daysUntil } from '../../lib/colomboTime';
+import { formatDate, daysLeftBadge } from './formatHelpers';
 
 function stripAckSuffix(name) {
   return name?.replace(/\s*\(Acknowledgement Only\)\s*/i, '').trim() || name || '';
@@ -46,12 +47,12 @@ export default function SubscriptionStrip({ strip, subscriptions, portal, worksp
             <span className="cd-strip__meta-label">Expires</span>
             <span className="cd-strip__meta-value cd-strip__meta--expiry">
               {formatDate(strip.expiryDate)}
-              {days !== null && days <= 90 && (
+              {strip.expiryDate && days <= 90 && (
                 <Pill
                   tone={days <= 30 ? 'amber' : 'green'}
                   className="cd-strip__expiry-pill"
                 >
-                  {days}d
+                  {daysLeftBadge(days)}
                 </Pill>
               )}
             </span>

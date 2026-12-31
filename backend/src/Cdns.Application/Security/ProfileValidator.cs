@@ -4,7 +4,7 @@ namespace Cdns.Application.Security;
 
 public static class ProfileValidator
 {
-    private static readonly Regex ValidName   = new(@"^[A-Za-z\s\-'.]+$",         RegexOptions.Compiled);
+    private static readonly Regex ValidName   = new(@"^[A-Za-z \-'.]+$",          RegexOptions.Compiled);
     private static readonly Regex ValidEmail  = new(@"^[^@\s]+@[^@\s]+\.[^@\s]+$", RegexOptions.Compiled);
     private static readonly Regex ValidMobile = new(@"^\+?\d{8,15}$",              RegexOptions.Compiled);
     private static readonly Regex ValidNicOld = new(@"^\d{9}[VvXx]$",             RegexOptions.Compiled);
@@ -37,8 +37,17 @@ public static class ProfileValidator
     private static (string Code, string Field)? CheckDesignation(string? value)
     {
         var v = (value ?? "").Trim();
-        return v.Length is 0 or > 100 ? ("InvalidDesignation", "designation") : null;
+        // Free text, but no control characters: PostgreSQL cannot store a null character.
+        return v.Length is 0 or > 100 || v.Any(char.IsControl) ? ("InvalidDesignation", "designation") : null;
     }
+
+    // Used by Settings: only the fields people may change themselves.
+    public static (string Code, string Field)? ValidateDetails(
+        string firstName, string lastName, string mobile, string designation) =>
+        CheckName(firstName, "firstName") ??
+        CheckName(lastName, "lastName")   ??
+        CheckMobile(mobile)               ??
+        CheckDesignation(designation);
 
     // Used by master-activation profile fill (no email, no terms).
     public static (string Code, string Field)? ValidateProfile(

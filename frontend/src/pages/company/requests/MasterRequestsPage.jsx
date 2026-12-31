@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { Search, X, ClipboardList, AlertCircle, RefreshCw } from 'lucide-react';
-import { Button, Card, DataTable, EmptyState, PageTransition, Pill } from '../../../components/ui';
+import { Button, Card, DataTable, EmptyState, PageTransition, PhoneFilters, Pill } from '../../../components/ui';
 import { apiGet } from '../../../lib/api';
+import { useLinkStatus, useVisitKey } from '../../../lib/useLinkStatus';
 import './master-requests.css';
 
 const STATUS_OPTIONS = [
@@ -27,7 +28,12 @@ function formatDate(iso) {
 }
 
 export default function MasterRequestsPage() {
-  const [status, setStatus] = useState('');
+  return <RequestList key={useVisitKey()} />;
+}
+
+function RequestList() {
+  const [linkStatus, saveStatus] = useLinkStatus(STATUS_OPTIONS);
+  const [status, setStatus] = useState(linkStatus);
   const [requestNumber, setRequestNumber] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
   const [search, setSearch] = useState('');
@@ -35,7 +41,7 @@ export default function MasterRequestsPage() {
   const [toDate, setToDate] = useState('');
 
   const [appliedFilters, setAppliedFilters] = useState({
-    status: '', requestNumber: '', memberEmail: '', search: '', fromDate: '', toDate: '',
+    status: linkStatus, requestNumber: '', memberEmail: '', search: '', fromDate: '', toDate: '',
   });
   const [page, setPage] = useState(1);
   const pageSize = 20;
@@ -70,6 +76,7 @@ export default function MasterRequestsPage() {
   function handleSearch() {
     setAppliedFilters({ status, requestNumber, memberEmail, search, fromDate, toDate });
     setPage(1);
+    saveStatus(status);
   }
 
   function handleReset() {
@@ -81,12 +88,19 @@ export default function MasterRequestsPage() {
     setToDate('');
     setAppliedFilters({ status: '', requestNumber: '', memberEmail: '', search: '', fromDate: '', toDate: '' });
     setPage(1);
+    saveStatus('');
   }
 
   const rows = data?.items ?? [];
   const total = data?.totalCount ?? 0;
   const start = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const end = Math.min(page * pageSize, total);
+
+  // The filters in use on the list. The two dates work only as a pair, so they count as one.
+  const activeCount = [
+    appliedFilters.status, appliedFilters.requestNumber, appliedFilters.memberEmail, appliedFilters.search,
+    appliedFilters.fromDate && appliedFilters.toDate,
+  ].filter(Boolean).length;
 
   const columns = [
     { key: 'requestNumber', header: 'Request no.', render: (r) => r.requestNumber ?? '—' },
@@ -114,86 +128,83 @@ export default function MasterRequestsPage() {
   return (
     <PageTransition>
       <div className="mr-stack">
-        <div className="mr-page-header">
-          <div>
-            <h1 className="mr-page-title">Subscription requests</h1>
-            <p className="mr-page-subtitle">Requests from members of companies you administer.</p>
-          </div>
-        </div>
-
-        <Card title="Filter">
-          <div className="mr-filters">
-            <div className="mr-filter-row">
-              <div className="mr-filter-field">
-                <label htmlFor="mr-status" className="mr-label">Status</label>
-                <select id="mr-status" className="mr-select" value={status} onChange={(e) => setStatus(e.target.value)}>
-                  {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
+        <Card title="Filter" className="ui-filters-card">
+          <PhoneFilters activeCount={activeCount}>
+            <div className="mr-filters">
+              <div className="mr-filter-row">
+                <div className="mr-filter-field">
+                  <label htmlFor="mr-status" className="mr-label">Status</label>
+                  <select id="mr-status" className="mr-select" value={status} onChange={(e) => setStatus(e.target.value)}>
+                    {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </select>
+                </div>
+                <div className="mr-filter-field">
+                  <label htmlFor="mr-rnum" className="mr-label">Request number</label>
+                  <input
+                    id="mr-rnum"
+                    type="text"
+                    className="mr-input"
+                    placeholder="SR-000001"
+                    value={requestNumber}
+                    onChange={(e) => setRequestNumber(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
+                  />
+                </div>
+                <div className="mr-filter-field">
+                  <label htmlFor="mr-email" className="mr-label">Member email</label>
+                  <input
+                    id="mr-email"
+                    type="text"
+                    inputMode="email"
+                    autoCapitalize="none"
+                    className="mr-input"
+                    placeholder="member@example.com"
+                    value={memberEmail}
+                    onChange={(e) => setMemberEmail(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
+                  />
+                </div>
+                <div className="mr-filter-field">
+                  <label htmlFor="mr-search" className="mr-label">Free text</label>
+                  <input
+                    id="mr-search"
+                    type="text"
+                    className="mr-input"
+                    placeholder="Search…"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
+                  />
+                </div>
               </div>
-              <div className="mr-filter-field">
-                <label htmlFor="mr-rnum" className="mr-label">Request number</label>
-                <input
-                  id="mr-rnum"
-                  type="text"
-                  className="mr-input"
-                  placeholder="SR-000001"
-                  value={requestNumber}
-                  onChange={(e) => setRequestNumber(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
-                />
-              </div>
-              <div className="mr-filter-field">
-                <label htmlFor="mr-email" className="mr-label">Member email</label>
-                <input
-                  id="mr-email"
-                  type="text"
-                  className="mr-input"
-                  placeholder="member@example.com"
-                  value={memberEmail}
-                  onChange={(e) => setMemberEmail(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
-                />
-              </div>
-              <div className="mr-filter-field">
-                <label htmlFor="mr-search" className="mr-label">Free text</label>
-                <input
-                  id="mr-search"
-                  type="text"
-                  className="mr-input"
-                  placeholder="Search…"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
-                />
-              </div>
-            </div>
-            <div className="mr-filter-row" style={{ marginTop: 10 }}>
-              <div className="mr-filter-field">
-                <label htmlFor="mr-from" className="mr-label">From date</label>
-                <input
-                  id="mr-from"
-                  type="date"
-                  className="mr-input"
-                  value={fromDate}
-                  onChange={(e) => setFromDate(e.target.value)}
-                />
-              </div>
-              <div className="mr-filter-field">
-                <label htmlFor="mr-to" className="mr-label">To date</label>
-                <input
-                  id="mr-to"
-                  type="date"
-                  className="mr-input"
-                  value={toDate}
-                  onChange={(e) => setToDate(e.target.value)}
-                />
-              </div>
-              <div className="mr-filter-actions">
-                <Button icon={Search} onClick={handleSearch}>Search</Button>
-                <Button variant="secondary" icon={X} onClick={handleReset}>Reset</Button>
+              <div className="mr-filter-row" style={{ marginTop: 10 }}>
+                <div className="mr-filter-field">
+                  <label htmlFor="mr-from" className="mr-label">From date</label>
+                  <input
+                    id="mr-from"
+                    type="date"
+                    className="mr-input"
+                    value={fromDate}
+                    onChange={(e) => setFromDate(e.target.value)}
+                  />
+                </div>
+                <div className="mr-filter-field">
+                  <label htmlFor="mr-to" className="mr-label">To date</label>
+                  <input
+                    id="mr-to"
+                    type="date"
+                    className="mr-input"
+                    value={toDate}
+                    onChange={(e) => setToDate(e.target.value)}
+                  />
+                </div>
+                <div className="mr-filter-actions">
+                  <Button icon={Search} onClick={handleSearch}>Search</Button>
+                  <Button variant="secondary" icon={X} onClick={handleReset}>Reset</Button>
+                </div>
               </div>
             </div>
-          </div>
+          </PhoneFilters>
         </Card>
 
         <Card

@@ -17,6 +17,10 @@
   font-family: var(--font-sans);
 }
 
+/* Member and Master sign-in: cover the visible screen, not the whole page, which is taller
+   on phones. The Admin sign-in uses .login-overlay alone. */
+.login-overlay--fixed { position: fixed; }
+
 /* cd-bob-load: plain vertical bob (no rotation) for the overlay ship */
 .cd-bob-load {
   animation: cd-bob-load 4s ease-in-out infinite;
@@ -36,6 +40,12 @@
   font-size: 14px;
   color: var(--auth-muted);
   text-align: center;
+}
+
+/* Touch: 44px tap area around the link. The text stays where it is. */
+@media (pointer: coarse) {
+  .login-signup-link .auth-link-btn { position: relative; }
+  .login-signup-link .auth-link-btn::after { content: ''; position: absolute; inset: -15px -4px; }
 }
 
 /* ── Reset done centred layout ── */

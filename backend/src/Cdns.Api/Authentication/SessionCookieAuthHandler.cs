@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Persistence;
+using Cdns.Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -26,14 +27,11 @@ public class SessionCookieAuthHandler : AuthenticationHandler<AuthenticationSche
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        if (!Request.Cookies.TryGetValue("session_id", out var rawSessionId) ||
-            !Guid.TryParse(rawSessionId, out var sessionId))
-        {
+        if (SecretToken.HashFromCookie(Request) is not { } sessionIdHash)
             return AuthenticateResult.NoResult();
-        }
 
         var session = await _db.MemberLoginSessions
-            .FirstOrDefaultAsync(s => s.SessionId == sessionId);
+            .FirstOrDefaultAsync(s => s.SessionIdHash == sessionIdHash);
 
         if (session is null)
             return AuthenticateResult.Fail("Session not found.");
