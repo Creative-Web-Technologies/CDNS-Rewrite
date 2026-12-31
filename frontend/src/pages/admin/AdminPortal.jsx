@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Building2, FileCheck2, FileText, FileX2, LogOut, Monitor, Moon, Settings, Sun, SunMoon, UsersRound, UserRound } from "lucide-react";
 import { Asset, Button, DesignScreen, Detail, Field, Modal, Pagination, Status, Toolbar } from "../../components";
@@ -59,6 +58,7 @@ const themeOptions = [
 		Icon: Monitor
 	}
 ];
+const ADMIN_MOBILE_QUERY = "(max-width: 768px), (pointer: coarse)";
 function readThemePreference() {
 	const storedTheme = window.localStorage.getItem("cdns-admin-theme");
 	return storedTheme === "light" || storedTheme === "dark" || storedTheme === "system" ? storedTheme : "system";
@@ -886,20 +886,29 @@ function modalSubmitLabel(pageKey, isNew, route) {
 function Sidebar({ route, profile, profileError }) {
 	const { logout } = useAuth();
 	const navigate = useNavigate();
-	const [isMobile, setIsMobile] = useState(() => window.matchMedia("(max-width: 768px)").matches);
+	const [isMobile, setIsMobile] = useState(() => window.matchMedia(ADMIN_MOBILE_QUERY).matches);
 	const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [themeMenuOpen, setThemeMenuOpen] = useState(false);
 	const [theme, setTheme] = useState(readThemePreference);
+	const [hoverOpen, setHoverOpen] = useState(false);
+	const [focusOpen, setFocusOpen] = useState(false);
+	const [hoverTarget, setHoverTarget] = useState(null);
+	const [focusTarget, setFocusTarget] = useState(null);
 	const menuRef = useRef(null);
 	const menuTriggerRef = useRef(null);
 	const themeMenuRef = useRef(null);
 	const themeTriggerRef = useRef(null);
+	const openTimer = useRef(null);
+	const closeTimer = useRef(null);
 	const [sidebarImage, setSidebarImage] = useState(null);
 	const [sidebarImageError, setSidebarImageError] = useState(null);
-	const [tip, setTip] = useState(null);
 	const profileImageUrl = profile?.profileImageUrl;
 	const profileImageKey = profileImageUrl ? `${profileImageUrl}:${profile?.profileImageVersion ?? 0}` : "";
+	const currentNavigationItem = navigation.find((item) => isNavigationActive(item.path, route));
+	const currentTarget = currentNavigationItem?.path ?? (route.startsWith("/admin/profile") ? "settings" : null);
+	const targetKey = hoverTarget ?? focusTarget ?? (themeMenuOpen ? "theme" : menuOpen ? "account" : null) ?? currentTarget;
+	const railOpen = hoverOpen || focusOpen || menuOpen || themeMenuOpen;
 	useEffect(() => {
 		if (!profileImageUrl) return undefined;
 		let active = true;
@@ -925,12 +934,18 @@ function Sidebar({ route, profile, profileError }) {
 		};
 	}, [profileImageKey, profileImageUrl]);
 	useEffect(() => {
-		const media = window.matchMedia("(max-width: 768px)");
+		const media = window.matchMedia(ADMIN_MOBILE_QUERY);
 		const onChange = () => {
 			setIsMobile(media.matches);
 			setMobileMenuOpen(false);
 			setMenuOpen(false);
 			setThemeMenuOpen(false);
+			setHoverOpen(false);
+			setFocusOpen(false);
+			setHoverTarget(null);
+			setFocusTarget(null);
+			clearTimeout(openTimer.current);
+			clearTimeout(closeTimer.current);
 		};
 		media.addEventListener("change", onChange);
 		return () => media.removeEventListener("change", onChange);
@@ -939,8 +954,41 @@ function Sidebar({ route, profile, profileError }) {
 		setMobileMenuOpen(false);
 		setMenuOpen(false);
 		setThemeMenuOpen(false);
-		setTip(null);
 	}, [route]);
+	useEffect(() => {
+		if (isMobile || !currentNavigationItem) return;
+		document.querySelector(".admin-sidebar .admin-sidebar__item[aria-current='page']")?.scrollIntoView({ block: "nearest" });
+	}, [currentNavigationItem, isMobile, route]);
+	useEffect(() => () => {
+		clearTimeout(openTimer.current);
+		clearTimeout(closeTimer.current);
+	}, []);
+	useEffect(() => {
+		if (!railOpen) return undefined;
+		const onDocumentKeyDown = (event) => {
+			if (event.key !== "Escape") return;
+			if (themeMenuOpen) {
+				setThemeMenuOpen(false);
+				themeTriggerRef.current?.focus();
+				return;
+			}
+			if (menuOpen) {
+				setMenuOpen(false);
+				menuTriggerRef.current?.focus();
+				return;
+			}
+			clearTimeout(openTimer.current);
+			clearTimeout(closeTimer.current);
+			setHoverOpen(false);
+			setFocusOpen(false);
+			setHoverTarget(null);
+			setFocusTarget(null);
+			setMenuOpen(false);
+			setThemeMenuOpen(false);
+		};
+		document.addEventListener("keydown", onDocumentKeyDown);
+		return () => document.removeEventListener("keydown", onDocumentKeyDown);
+	}, [menuOpen, railOpen, themeMenuOpen]);
 	useEffect(() => {
 		if (!menuOpen && !themeMenuOpen) return undefined;
 		const onDocumentMouseDown = (event) => {
@@ -951,37 +999,43 @@ function Sidebar({ route, profile, profileError }) {
 				setThemeMenuOpen(false);
 			}
 		};
-		const onDocumentKeyDown = (event) => {
-			if (event.key === "Escape") {
-				if (themeMenuOpen) {
-					setThemeMenuOpen(false);
-					themeTriggerRef.current?.focus();
-				} else if (menuOpen) {
-					setMenuOpen(false);
-					menuTriggerRef.current?.focus();
-				}
-			}
-		};
 		document.addEventListener("mousedown", onDocumentMouseDown);
-		document.addEventListener("keydown", onDocumentKeyDown);
 		return () => {
 			document.removeEventListener("mousedown", onDocumentMouseDown);
-			document.removeEventListener("keydown", onDocumentKeyDown);
 		};
 	}, [menuOpen, themeMenuOpen]);
 	const profileName = profile?.name?.trim() || [profile?.firstName, profile?.lastName].filter(Boolean).join(" ").trim();
 	const initials = profileName?.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() ?? "";
-	const profileLabel = profileName ? `Open profile and preferences for ${profileName}` : profileError ? `Profile details unavailable: ${profileError}` : "Profile details are loading";
-	const showTip = (event, label) => {
-		if (window.matchMedia("(max-width: 860px)").matches) return;
-		const rect = event.currentTarget.getBoundingClientRect();
-		setTip({
-			label,
-			top: rect.top + rect.height / 2,
-			left: rect.right + 12
-		});
+	const onRailPointerEnter = (event) => {
+		if (event.pointerType !== "mouse") return;
+		clearTimeout(closeTimer.current);
+		clearTimeout(openTimer.current);
+		openTimer.current = setTimeout(() => setHoverOpen(true), 100);
 	};
-	const hideTip = () => setTip(null);
+	const onRailPointerLeave = (event) => {
+		if (event.pointerType !== "mouse") return;
+		setHoverTarget(null);
+		clearTimeout(openTimer.current);
+		clearTimeout(closeTimer.current);
+		closeTimer.current = setTimeout(() => setHoverOpen(false), 200);
+	};
+	const onRailFocus = (event) => {
+		if (!event.target.matches(":focus-visible")) return;
+		setFocusOpen(true);
+		const item = event.target.closest("[data-admin-rail-item]");
+		setFocusTarget(item?.getAttribute("data-admin-rail-item") ?? null);
+	};
+	const onRailBlur = (event) => {
+		if (event.currentTarget.contains(event.relatedTarget)) return;
+		setFocusOpen(false);
+		setFocusTarget(null);
+	};
+	const onItemPointerEnter = (event, target) => {
+		if (event.pointerType === "mouse") setHoverTarget(target);
+	};
+	const onItemPointerLeave = (event) => {
+		if (event.pointerType === "mouse") setHoverTarget(null);
+	};
 	const selectTheme = (nextTheme) => {
 		window.localStorage.setItem("cdns-admin-theme", nextTheme);
 		document.documentElement.dataset.theme = nextTheme;
@@ -1002,7 +1056,7 @@ function Sidebar({ route, profile, profileError }) {
 	};
 	if (isMobile) {
 		return /* @__PURE__ */ _jsxs("header", {
-			className: "pl-mobile-bar",
+			className: "pl-mobile-bar admin-mobile-bar",
 			children: [/* @__PURE__ */ _jsx("div", {
 				className: "pl-mobile-bar__left",
 				children: /* @__PURE__ */ _jsx(Link, {
@@ -1039,6 +1093,7 @@ function Sidebar({ route, profile, profileError }) {
 							return /* @__PURE__ */ _jsxs(Link, {
 								to: toPublicRoute(item.path),
 								className: `pl-mobile-nav__item${isNavigationActive(item.path, route) ? " is-active" : ""}`,
+								"aria-current": isNavigationActive(item.path, route) ? "page" : undefined,
 								onClick: () => setMobileMenuOpen(false),
 								children: [/* @__PURE__ */ _jsx(Icon, {
 									size: 18,
@@ -1070,6 +1125,7 @@ function Sidebar({ route, profile, profileError }) {
 						/* @__PURE__ */ _jsxs(Link, {
 							className: "pl-mobile-nav__item",
 							to: "/admin/profile",
+							"aria-current": route.startsWith("/admin/profile") ? "page" : undefined,
 							onClick: () => setMobileMenuOpen(false),
 							children: [/* @__PURE__ */ _jsx(Settings, {
 								size: 18,
@@ -1113,9 +1169,18 @@ function Sidebar({ route, profile, profileError }) {
 			})]
 		});
 	}
-	return /* @__PURE__ */ _jsxs(_Fragment, { children: [/* @__PURE__ */ _jsxs("aside", {
-		className: "sidebar admin-sidebar",
+	return /* @__PURE__ */ _jsxs("aside", {
+		className: `sidebar admin-sidebar${railOpen ? " admin-sidebar--open" : ""}`,
 		"aria-label": "Admin sidebar",
+		onPointerEnter: onRailPointerEnter,
+		onPointerLeave: onRailPointerLeave,
+		onPointerDown: (event) => {
+			if (event.pointerType !== "mouse") return;
+			setFocusOpen(false);
+			setFocusTarget(null);
+		},
+		onFocus: onRailFocus,
+		onBlur: onRailBlur,
 		children: [
 			/* @__PURE__ */ _jsx(Link, {
 				to: "/admin",
@@ -1132,21 +1197,30 @@ function Sidebar({ route, profile, profileError }) {
 				"aria-label": "Main navigation",
 				children: navigation.map((item) => {
 					const Icon = item.Icon;
+					const isCurrent = isNavigationActive(item.path, route);
+					const isTarget = targetKey === item.path;
 					return /* @__PURE__ */ _jsx(Link, {
 						to: toPublicRoute(item.path),
-						className: `nav-item pl-rail__item ${isNavigationActive(item.path, route) ? "selected is-active" : ""}`,
+						"data-admin-rail-item": item.path,
+						className: `nav-item pl-rail__item admin-sidebar__item${isTarget ? " selected admin-sidebar__item--target" : ""}`,
 						"aria-label": item.label,
-						"aria-current": isNavigationActive(item.path, route) ? "page" : undefined,
-						onMouseEnter: (event) => showTip(event, item.label),
-						onMouseLeave: hideTip,
-						onFocus: (event) => showTip(event, item.label),
-						onBlur: hideTip,
-						onClick: hideTip,
-						children: /* @__PURE__ */ _jsx(Icon, {
-							className: "nav-icon",
-							size: 20,
-							"aria-hidden": "true"
-						})
+						"aria-current": isCurrent ? "page" : undefined,
+						onPointerEnter: (event) => onItemPointerEnter(event, item.path),
+						onPointerLeave: onItemPointerLeave,
+						children: [
+							/* @__PURE__ */ _jsx("span", {
+								className: "admin-sidebar__icon-slot",
+								"aria-hidden": "true",
+								children: /* @__PURE__ */ _jsx(Icon, {
+									className: "nav-icon",
+									size: 20
+								})
+							}),
+							/* @__PURE__ */ _jsx("span", {
+								className: "admin-sidebar__label",
+								children: item.label
+							})
+						]
 					}, item.path);
 				})
 			}),
@@ -1159,25 +1233,32 @@ function Sidebar({ route, profile, profileError }) {
 						children: [/* @__PURE__ */ _jsx("button", {
 							ref: themeTriggerRef,
 							type: "button",
-							className: `nav-item utility pl-rail__item${themeMenuOpen ? " is-active" : ""}`,
+							"data-admin-rail-item": "theme",
+							className: `nav-item utility pl-rail__item admin-sidebar__item${targetKey === "theme" ? " selected admin-sidebar__item--target" : ""}`,
 							"aria-label": "Theme options",
 							"aria-haspopup": "menu",
 							"aria-expanded": themeMenuOpen,
 							"aria-pressed": themeMenuOpen,
 							"aria-controls": themeMenuOpen ? "admin-theme-menu" : undefined,
 							onClick: () => {
-								hideTip();
 								setMenuOpen(false);
 								setThemeMenuOpen((open) => !open);
 							},
-							onMouseEnter: (event) => showTip(event, `Theme: ${themeOptions.find((option) => option.value === theme)?.label ?? "System"}`),
-							onMouseLeave: hideTip,
-							onFocus: (event) => showTip(event, `Theme: ${themeOptions.find((option) => option.value === theme)?.label ?? "System"}`),
-							onBlur: hideTip,
-							children: /* @__PURE__ */ _jsx(SunMoon, {
-								size: 20,
-								"aria-hidden": "true"
-							})
+							onPointerEnter: (event) => onItemPointerEnter(event, "theme"),
+							onPointerLeave: onItemPointerLeave,
+							children: [
+								/* @__PURE__ */ _jsx("span", {
+									className: "admin-sidebar__icon-slot",
+									"aria-hidden": "true",
+									children: /* @__PURE__ */ _jsx(SunMoon, {
+										size: 20
+									})
+								}),
+								/* @__PURE__ */ _jsx("span", {
+									className: "admin-sidebar__label",
+									children: "Theme"
+								})
+							]
 						}), themeMenuOpen && /* @__PURE__ */ _jsx("div", {
 							id: "admin-theme-menu",
 							className: "pl-rail__menu pl-rail__theme-menu",
@@ -1197,19 +1278,26 @@ function Sidebar({ route, profile, profileError }) {
 						})]
 					}),
 					/* @__PURE__ */ _jsx(Link, {
-						className: `nav-item utility pl-rail__item${route.startsWith("/admin/profile") ? " is-active" : ""}`,
+						"data-admin-rail-item": "settings",
+						className: `nav-item utility pl-rail__item admin-sidebar__item${targetKey === "settings" ? " selected admin-sidebar__item--target" : ""}`,
 						to: "/admin/profile",
 						"aria-label": "Settings",
 						"aria-current": route.startsWith("/admin/profile") ? "page" : undefined,
-						onMouseEnter: (event) => showTip(event, "Settings"),
-						onMouseLeave: hideTip,
-						onFocus: (event) => showTip(event, "Settings"),
-						onBlur: hideTip,
-						onClick: hideTip,
-						children: /* @__PURE__ */ _jsx(Settings, {
-							size: 20,
-							"aria-hidden": "true"
-						})
+						onPointerEnter: (event) => onItemPointerEnter(event, "settings"),
+						onPointerLeave: onItemPointerLeave,
+						children: [
+							/* @__PURE__ */ _jsx("span", {
+								className: "admin-sidebar__icon-slot",
+								"aria-hidden": "true",
+								children: /* @__PURE__ */ _jsx(Settings, {
+									size: 20
+								})
+							}),
+							/* @__PURE__ */ _jsx("span", {
+								className: "admin-sidebar__label",
+								children: "Settings"
+							})
+						]
 					}),
 					/* @__PURE__ */ _jsxs("div", {
 						className: "pl-rail__avatar-wrap",
@@ -1217,27 +1305,34 @@ function Sidebar({ route, profile, profileError }) {
 						children: [/* @__PURE__ */ _jsx("button", {
 							ref: menuTriggerRef,
 							type: "button",
-							className: "avatar pl-rail__avatar",
+							"data-admin-rail-item": "account",
+							className: `avatar pl-rail__avatar admin-sidebar__account${targetKey === "account" ? " admin-sidebar__account--target" : ""}`,
 							"aria-haspopup": "menu",
 							"aria-expanded": menuOpen,
 							"aria-controls": menuOpen ? "admin-account-menu" : undefined,
 							"aria-label": profileName ? `Account menu for ${profileName}` : "Account menu",
 							title: sidebarImageError?.key === profileImageKey ? `Profile image could not be loaded: ${sidebarImageError.message}` : undefined,
 							onClick: () => {
-								hideTip();
 								setThemeMenuOpen(false);
 								setMenuOpen((open) => !open);
 							},
-							onMouseEnter: (event) => showTip(event, profileLabel),
-							onMouseLeave: hideTip,
-							onFocus: (event) => showTip(event, profileLabel),
-							onBlur: hideTip,
-							children: sidebarImage?.key === profileImageKey ? /* @__PURE__ */ _jsx("img", {
-								src: sidebarImage.src,
-								alt: "",
-								className: "pl-rail__avatar-img",
-								"aria-hidden": "true"
-							}) : initials || (profileError ? "!" : "…")
+							onPointerEnter: (event) => onItemPointerEnter(event, "account"),
+							onPointerLeave: onItemPointerLeave,
+							children: [
+								/* @__PURE__ */ _jsx("span", {
+									className: "admin-sidebar__account-icon",
+									"aria-hidden": "true",
+									children: sidebarImage?.key === profileImageKey ? /* @__PURE__ */ _jsx("img", {
+										src: sidebarImage.src,
+										alt: "",
+										className: "pl-rail__avatar-img"
+									}) : initials || (profileError ? "!" : "…")
+								}),
+								/* @__PURE__ */ _jsx("span", {
+									className: "admin-sidebar__label",
+									children: profileName || "Account"
+								})
+							]
 						}), menuOpen && /* @__PURE__ */ _jsxs("div", {
 							id: "admin-account-menu",
 							className: "pl-rail__menu",
@@ -1282,15 +1377,7 @@ function Sidebar({ route, profile, profileError }) {
 				]
 			})
 		]
-	}), tip && createPortal(/* @__PURE__ */ _jsx("div", {
-		className: "pl-tooltip",
-		role: "tooltip",
-		style: {
-			top: tip.top,
-			left: tip.left
-		},
-		children: tip.label
-	}), document.body)] });
+	});
 }
 function DashboardOverviewState({ query }) {
 	if (query.loading) {
