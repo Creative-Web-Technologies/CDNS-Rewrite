@@ -1,0 +1,381 @@
+import { useState, useEffect, useContext } from 'react';
+import { useNavigate, Navigate } from 'react-router-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { ArrowLeft, AlertCircle, RefreshCw, ShieldAlert, EyeOff, Inbox } from 'lucide-react';
+import { Button, Card, DataTable, EmptyState, PageTransition, Pill, PillTabs } from '../../../components/ui';
+import { PortalChromeContext } from '../../../components/portal/portalChrome';
+import { apiGet } from '../../../lib/api';
+import { colomboDateTime } from '../../../lib/colomboTime';
+import { useNumericIdParam } from '../../../lib/useNumericIdParam';
+import { statusTone, flaggedRules, describeRule, FLAG_RULES, HIDDEN_REASON } from './memberFormat';
+import UnfinishedCusDecsTab from './UnfinishedCusDecsTab';
+import './members.css';
+
+
+const LOGIN_SIZES = [10, 25, 50];
+const ACTIVITY_SIZE = 20;
+const SUBSCRIPTION_SIZE = 20;
+
+const SUBSCRIPTION_COLUMNS = [
+  { key: 'subscriptionNumber', header: 'Sub. no.', render: (s) => s.subscriptionNumber ?? '—' },
+  { key: 'subscriptionName', header: 'Plan' },
+  { key: 'subscriptionType', header: 'Type' },
+  { key: 'startDate', header: 'Start', render: (s) => colomboDateTime(s.startDate, false) },
+  { key: 'expiryDate', header: 'Expiry', render: (s) => (s.expiryDate ? colomboDateTime(s.expiryDate, false) : '—') },
+  { key: 'status', header: 'Status', render: (s) => <Pill tone={statusTone(s.statusLabel)}>{s.statusLabel}</Pill> },
+];
+
+const LOGIN_COLUMNS = [
+  { key: 'loginDateTime', header: 'When (Colombo)', render: (l) => colomboDateTime(l.loginDateTime) },
+  { key: 'device', header: 'Device' },
+];
+
+const ACTIVITY_COLUMNS = [
+  { key: 'occurredAt', header: 'When (Colombo)', render: (a) => colomboDateTime(a.occurredAt) },
+  {
+    key: 'category', header: 'Area',
+    render: (a) => <Pill tone={a.category === 'Account' ? 'grey' : a.category === 'CusDec' ? 'blue' : 'amber'}>{a.category}</Pill>,
+  },
+  { key: 'action', header: 'Action' },
+  { key: 'actor', header: 'By' },
+  { key: 'detail', header: 'Detail', render: (a) => a.detail ?? '—' },
+];
+
+// Loads one page of a list. A 404 means the activity is hidden for this member; anything else is an error.
+function usePagedList(url, enabled) {
+  const [state, setState] = useState({ status: 'idle', data: null });
+  const [retryKey, setRetryKey] = useState(0);
+
+  useEffect(() => {
+    if (!enabled || !url) return undefined;
+    let alive = true;
+    setState({ status: 'loading', data: null });
+    apiGet(url)
+      .then((data) => { if (alive) setState({ status: 'ready', data }); })
+      .catch((err) => { if (alive) setState({ status: err.status === 404 ? 'hidden' : 'error', data: null }); });
+    return () => { alive = false; };
+  }, [url, enabled, retryKey]);
+
+  return { ...state, retry: () => setRetryKey((k) => k + 1) };
+}
+
+function Pager({ page, pageSize, total, onChange }) {
+  if (total <= pageSize) return null;
+  const end = Math.min(page * pageSize, total);
+  return (
+    <div className="mm-pagination">
+      <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => onChange(page - 1)}>Previous</Button>
+      <span className="mm-page-info">Showing {(page - 1) * pageSize + 1}–{end} of {total}</span>
+      <Button variant="secondary" size="sm" disabled={end >= total} onClick={() => onChange(page + 1)}>Next</Button>
+    </div>
+  );
+}
+
+function TabMessage({ icon, title, message, onRetry }) {
+  return (
+    <EmptyState
+      icon={icon}
+      title={title}
+      message={message}
+      action={onRetry ? <Button variant="secondary" icon={RefreshCw} onClick={onRetry}>Retry</Button> : undefined}
+    />
+  );
+}
+
+function SubscriptionsTab({ memberId }) {
+  const [page, setPage] = useState(1);
+  const list = usePagedList(`/api/master/members/${memberId}/subscriptions?page=${page}&pageSize=${SUBSCRIPTION_SIZE}`, true);
+
+  if (list.status === 'loading' || list.status === 'idle') return <div className="mm-loading" aria-busy="true">Loading…</div>;
+  if (list.status === 'error') return <TabMessage icon={AlertCircle} title="Couldn't load subscriptions" message="Something went wrong." onRetry={list.retry} />;
+
+  const rows = list.data.items;
+  return (
+    <>
+      <DataTable
+        columns={SUBSCRIPTION_COLUMNS}
+        rows={rows}
+        rowKey={(r) => r.memberSubscriptionId}
+        empty={(
+          <div className="ui-table-scroll">
+            <TabMessage icon={Inbox} title="No subscriptions yet" message="This member has a pending or rejected request with your companies, but no subscription." />
+          </div>
+        )}
+      />
+      <Pager page={page} pageSize={SUBSCRIPTION_SIZE} total={list.data?.totalCount ?? 0} onChange={setPage} />
+    </>
+  );
+}
+
+function LoginsTab({ memberId, activityVisible }) {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const list = usePagedList(
+    `/api/master/members/${memberId}/logins?page=${page}&pageSize=${pageSize}`,
+    activityVisible,
+  );
+
+  if (!activityVisible || list.status === 'hidden') {
+    return <TabMessage icon={EyeOff} title="Logins are hidden" message={HIDDEN_REASON} />;
+  }
+  if (list.status === 'loading' || list.status === 'idle') return <div className="mm-loading" aria-busy="true">Loading…</div>;
+  if (list.status === 'error') return <TabMessage icon={AlertCircle} title="Couldn't load logins" message="Something went wrong." onRetry={list.retry} />;
+
+  const rows = list.data.items;
+  return (
+    <>
+      <div className="mm-tab-tools">
+        <label className="mm-label" htmlFor="mm-login-size">Per page</label>
+        <select
+          id="mm-login-size"
+          className="mm-select mm-select--small"
+          value={pageSize}
+          onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
+        >
+          {LOGIN_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </div>
+      <DataTable
+        columns={LOGIN_COLUMNS}
+        rows={rows}
+        rowKey={(r) => r.memberUserLoginDetailId}
+        empty={(
+          <div className="ui-table-scroll">
+            <TabMessage icon={Inbox} title="No logins recorded" message="This member has not logged in yet." />
+          </div>
+        )}
+      />
+      <Pager page={page} pageSize={pageSize} total={list.data?.totalCount ?? 0} onChange={setPage} />
+    </>
+  );
+}
+
+function ActivityTab({ memberId, activityVisible }) {
+  const [page, setPage] = useState(1);
+  const list = usePagedList(
+    `/api/master/members/${memberId}/activity?page=${page}&pageSize=${ACTIVITY_SIZE}`,
+    activityVisible,
+  );
+
+  if (!activityVisible || list.status === 'hidden') {
+    return <TabMessage icon={EyeOff} title="Activity is hidden" message={HIDDEN_REASON} />;
+  }
+  if (list.status === 'loading' || list.status === 'idle') return <div className="mm-loading" aria-busy="true">Loading…</div>;
+  if (list.status === 'error') return <TabMessage icon={AlertCircle} title="Couldn't load activity" message="Something went wrong." onRetry={list.retry} />;
+
+  const rows = list.data.items;
+  return (
+    <>
+      <DataTable
+        columns={ACTIVITY_COLUMNS}
+        rows={rows}
+        rowKey={(r) => r.key}
+        empty={(
+          <div className="ui-table-scroll">
+            <TabMessage icon={Inbox} title="No activity yet" message="Account, CusDec and subscription events appear here." />
+          </div>
+        )}
+      />
+      <Pager page={page} pageSize={ACTIVITY_SIZE} total={list.data?.totalCount ?? 0} onChange={setPage} />
+    </>
+  );
+}
+
+function FlagsCard({ flags }) {
+  return (
+    <Card title="Unusual activity" subtitle="Last 7 days. Thresholds are set by the platform.">
+      <ul className="mm-flags">
+        {FLAG_RULES.map(({ key, label }) => {
+          const rule = flags[key];
+          return (
+            <li key={key} className="mm-flag">
+              <div className="mm-flag__head">
+                <span className="mm-flag__label">{label}</span>
+                {rule.flagged ? <Pill tone="red">Flagged</Pill> : <Pill tone="grey">Not flagged</Pill>}
+              </div>
+              <p className="mm-flag__rule">{describeRule(key, rule)}</p>
+              <p className="mm-flag__meta">
+                {rule.countLast7Days} in the last 7 days
+                {' · '}
+                {rule.lastTriggeredAt ? `last ${colomboDateTime(rule.lastTriggeredAt)}` : 'never triggered'}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+}
+
+export default function MasterMemberDetailPage() {
+  const id = useNumericIdParam();
+  const navigate = useNavigate();
+  const reduce = useReducedMotion();
+  const { setChrome } = useContext(PortalChromeContext);
+
+  const [member, setMember] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [tab, setTab] = useState('subscriptions');
+
+  useEffect(() => {
+    if (id === null) return undefined;
+    let alive = true;
+    setLoading(true);
+    setLoadError(null);
+    apiGet(`/api/master/members/${id}`)
+      .then((data) => { if (alive) { setMember(data); setLoading(false); } })
+      .catch((err) => {
+        if (alive) {
+          setMember(null);
+          setLoadError(err.status === 404 ? 'not_found' : 'error');
+          setLoading(false);
+        }
+      });
+    return () => { alive = false; };
+  }, [id]);
+
+  const headerTitle = member && member.memberId === id ? member.name : 'Member';
+  useEffect(() => {
+    setChrome({ title: headerTitle, subtitle: 'Member details, subscriptions and activity.' });
+  }, [setChrome, headerTitle]);
+  useEffect(() => () => setChrome({}), [setChrome]);
+
+  if (id === null) return <Navigate to="/company/members" replace />;
+
+  const back = (
+    <button type="button" className="mm-back" onClick={() => navigate('/company/members')}>
+      <ArrowLeft size={16} aria-hidden="true" /> Back to members
+    </button>
+  );
+
+  if (loading) {
+    return <PageTransition><div className="mm-loading" aria-busy="true">Loading…</div></PageTransition>;
+  }
+
+  if (loadError === 'not_found') {
+    return (
+      <PageTransition>
+        <div className="mm-stack">
+          {back}
+          <Card>
+            <EmptyState
+              icon={ShieldAlert}
+              title="Member not found"
+              message="This member is not connected to your companies, or you do not have permission to view them."
+              action={<Button variant="secondary" onClick={() => navigate('/company/members')}>Back to members</Button>}
+            />
+          </Card>
+        </div>
+      </PageTransition>
+    );
+  }
+
+  if (loadError === 'error' || !member) {
+    return (
+      <PageTransition>
+        <div className="mm-stack">
+          {back}
+          <Card>
+            <EmptyState
+              icon={AlertCircle}
+              title="Couldn't load this member"
+              message="Something went wrong while fetching the member."
+              action={<Button variant="secondary" icon={RefreshCw} onClick={() => window.location.reload()}>Retry</Button>}
+            />
+          </Card>
+        </div>
+      </PageTransition>
+    );
+  }
+
+  const flagged = flaggedRules(member.flags);
+  const panelMotion = reduce
+    ? { initial: false, animate: { opacity: 1 }, exit: { opacity: 1 }, transition: { duration: 0 } }
+    : { initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0 }, transition: { duration: 0.2 } };
+
+  return (
+    <PageTransition>
+      <div className="mm-stack">
+        {back}
+
+        <div className="mm-detail-layout">
+          <div className="mm-detail-main">
+            <Card
+              title={member.name}
+              subtitle={member.email}
+              actions={<Pill tone={statusTone(member.statusLabel)}>{member.statusLabel}</Pill>}
+            >
+              <dl className="mm-facts">
+                <div><dt>Subscriptions with your companies</dt><dd>{member.subscriptionCount}</dd></div>
+                <div><dt>Requests to your companies</dt><dd>{member.requestCount}</dd></div>
+                <div>
+                  <dt>Last login</dt>
+                  <dd>
+                    {member.activityVisible
+                      ? (member.lastLoginDateTime ? colomboDateTime(member.lastLoginDateTime) : 'Never')
+                      : <span className="mm-hidden"><EyeOff size={14} aria-hidden="true" /> Hidden</span>}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Recorded logins</dt>
+                  <dd>{member.activityVisible ? member.loginCount ?? 0 : '—'}</dd>
+                </div>
+              </dl>
+              {!member.activityVisible && (
+                <p className="mm-hidden-note" role="note">
+                  <EyeOff size={14} aria-hidden="true" /> {member.activityHiddenReason ?? HIDDEN_REASON}
+                </p>
+              )}
+            </Card>
+
+            <PillTabs
+              idPrefix="mm"
+              label="Member details"
+              value={tab}
+              onChange={setTab}
+              tabs={[
+                { key: 'subscriptions', label: 'Subscriptions', count: member.subscriptionCount },
+                { key: 'logins', label: 'Logins', count: member.activityVisible ? member.loginCount : null },
+                { key: 'activity', label: 'Activity' },
+                { key: 'unfinished', label: 'Unfinished CusDecs' },
+              ]}
+            />
+
+            <div id={`mm-tabpanel-${tab}`} role="tabpanel" aria-labelledby={`mm-tab-${tab}`} className="mm-tabpanel">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div key={tab} {...panelMotion}>
+                  <Card>
+                    {tab === 'subscriptions' && <SubscriptionsTab memberId={member.memberId} />}
+                    {tab === 'logins' && <LoginsTab memberId={member.memberId} activityVisible={member.activityVisible} />}
+                    {tab === 'activity' && <ActivityTab memberId={member.memberId} activityVisible={member.activityVisible} />}
+                    {tab === 'unfinished' && (
+                      <UnfinishedCusDecsTab
+                        memberId={member.memberId}
+                        memberName={member.name}
+                        activityVisible={member.activityVisible}
+                      />
+                    )}
+                  </Card>
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </div>
+
+          <aside className="mm-detail-side">
+            {member.flags ? (
+              <>
+                <FlagsCard flags={member.flags} />
+                {flagged.length === 0 && <p className="mm-muted mm-side-note">No unusual activity in the last 7 days.</p>}
+              </>
+            ) : (
+              <Card title="Unusual activity">
+                <p className="mm-hidden-note"><EyeOff size={14} aria-hidden="true" /> {HIDDEN_REASON}</p>
+              </Card>
+            )}
+          </aside>
+        </div>
+      </div>
+    </PageTransition>
+  );
+}

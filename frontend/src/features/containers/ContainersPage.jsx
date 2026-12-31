@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertCircle, Package, RefreshCw, ShieldOff } from 'lucide-react';
-import { Button, Card, EmptyState, PageTransition } from '../../components/ui';
+import { Button, Card, EmptyState, PageTransition, PhoneFilters } from '../../components/ui';
 import DotPagination from '../../components/ui/DotPagination';
 import { usePortalChrome } from '../../components/portal/portalChrome';
 import { useToast } from '../../components/ui/Toast';
@@ -28,11 +28,12 @@ function DestinationDot({ status }) {
   );
 }
 
-function StatusBadge({ status }) {
+function DestinationBadge({ status }) {
   return (
-    <span className="ct-status-badge">
+    <span className="ct-status-badge" title={`Destination: ${status}`}>
+      <span className="cd-visually-hidden">Destination: </span>
       <DestinationDot status={status} />
-      <span className="ct-status-badge__text">{status || '—'}</span>
+      <span className="ct-status-badge__text">{status}</span>
     </span>
   );
 }
@@ -54,7 +55,7 @@ function ContainerRow({ item, onOpen }) {
       </div>
 
       <div className="ct-row__info">
-        {item.currentStatus && <StatusBadge status={item.currentStatus} />}
+        {item.currentStatus && <DestinationBadge status={item.currentStatus} />}
         <div className="ct-row__meta-line">
           {item.location && <span className="ct-row__location">{item.location}</span>}
           {item.location && item.arrivalDate && <span className="ct-meta-sep" aria-hidden="true" />}
@@ -506,46 +507,48 @@ export default function ContainersPage({ portal }) {
         {!gateBlocked && strip && (
           <>
             {/* Filter bar */}
-            <div className="ct-filterbar">
-              <div className="ct-filter-block ct-filter-block--search">
-                <label htmlFor="ct-search" className="cd-label">Search</label>
-                <input
-                  id="ct-search"
-                  type="search"
-                  className="cd-input"
-                  placeholder="Container #, CusDec, location…"
-                  value={searchInput}
-                  onChange={(e) => handleFilterInput('search', e.target.value)}
-                />
+            <PhoneFilters activeCount={[urlSearch, urlLocation, urlStatus].filter(Boolean).length}>
+              <div className="ct-filterbar">
+                <div className="ct-filter-block ct-filter-block--search">
+                  <label htmlFor="ct-search" className="cd-label">Search</label>
+                  <input
+                    id="ct-search"
+                    type="search"
+                    className="cd-input"
+                    placeholder="Container #, CusDec, location…"
+                    value={searchInput}
+                    onChange={(e) => handleFilterInput('search', e.target.value)}
+                  />
+                </div>
+                <div className="ct-filter-block ct-filter-block--location">
+                  <label htmlFor="ct-location" className="cd-label">Location</label>
+                  <input
+                    id="ct-location"
+                    type="search"
+                    className="cd-input"
+                    placeholder="e.g. ECT"
+                    value={locationInput}
+                    onChange={(e) => handleFilterInput('location', e.target.value)}
+                  />
+                </div>
+                <div className="ct-filter-block ct-filter-block--status">
+                  <label htmlFor="ct-status" className="cd-label">Destination</label>
+                  <input
+                    id="ct-status"
+                    type="search"
+                    className="cd-input"
+                    placeholder="e.g. RELEASE"
+                    value={statusInput}
+                    onChange={(e) => handleFilterInput('status', e.target.value)}
+                  />
+                </div>
+                {hasTextFilters && (
+                  <button type="button" className="cd-clear-btn" onClick={clearTextFilters}>
+                    Clear
+                  </button>
+                )}
               </div>
-              <div className="ct-filter-block ct-filter-block--location">
-                <label htmlFor="ct-location" className="cd-label">Location</label>
-                <input
-                  id="ct-location"
-                  type="search"
-                  className="cd-input"
-                  placeholder="e.g. ECT"
-                  value={locationInput}
-                  onChange={(e) => handleFilterInput('location', e.target.value)}
-                />
-              </div>
-              <div className="ct-filter-block ct-filter-block--status">
-                <label htmlFor="ct-status" className="cd-label">Status</label>
-                <input
-                  id="ct-status"
-                  type="search"
-                  className="cd-input"
-                  placeholder="e.g. RELEASE"
-                  value={statusInput}
-                  onChange={(e) => handleFilterInput('status', e.target.value)}
-                />
-              </div>
-              {hasTextFilters && (
-                <button type="button" className="cd-clear-btn" onClick={clearTextFilters}>
-                  Clear
-                </button>
-              )}
-            </div>
+            </PhoneFilters>
 
             {/* CusDec chip + filter warning */}
             {(cusDecId || cusDecFilterError) && (

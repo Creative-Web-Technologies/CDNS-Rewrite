@@ -1127,6 +1127,12 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("channel");
 
+                    b.Property<bool>("ConsigneeAutoCompleteBlocked")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("consignee_auto_complete_blocked");
+
                     b.Property<long?>("ConsigneeClaimedById")
                         .HasColumnType("bigint")
                         .HasColumnName("consignee_claimed_by_id");
@@ -1182,6 +1188,12 @@ namespace Cdns.Infrastructure.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("cus_dec_type");
+
+                    b.Property<bool>("DeclarantAutoCompleteBlocked")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("declarant_auto_complete_blocked");
 
                     b.Property<long?>("DeclarantClaimedById")
                         .HasColumnType("bigint")
@@ -1346,6 +1358,73 @@ namespace Cdns.Infrastructure.Migrations
                         .HasFilter("declarant_claimed_by_id IS NULL AND declarant_disclaimed_by_id IS NULL");
 
                     b.ToTable("cus_decs", (string)null);
+                });
+
+            modelBuilder.Entity("Cdns.Domain.Entities.CusdecTables.CusDecCompletionRule", b =>
+                {
+                    b.Property<int>("CompletionRuleId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("completion_rule_id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("CompletionRuleId"));
+
+                    b.Property<bool>("CountsAsExit")
+                        .HasColumnType("boolean")
+                        .HasColumnName("counts_as_exit");
+
+                    b.Property<string>("OfficeCode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("")
+                        .HasColumnName("office_code");
+
+                    b.Property<string>("StatusValue")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("status_value");
+
+                    b.HasKey("CompletionRuleId")
+                        .HasName("pk_cus_dec_completion_rules");
+
+                    b.HasIndex("StatusValue", "OfficeCode")
+                        .IsUnique()
+                        .HasDatabaseName("ix_cus_dec_completion_rules_status_value_office_code");
+
+                    b.ToTable("cus_dec_completion_rules", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            CompletionRuleId = -1,
+                            CountsAsExit = true,
+                            OfficeCode = "",
+                            StatusValue = "700"
+                        },
+                        new
+                        {
+                            CompletionRuleId = -2,
+                            CountsAsExit = true,
+                            OfficeCode = "",
+                            StatusValue = "Totally exited"
+                        },
+                        new
+                        {
+                            CompletionRuleId = -3,
+                            CountsAsExit = false,
+                            OfficeCode = "",
+                            StatusValue = "900"
+                        },
+                        new
+                        {
+                            CompletionRuleId = -4,
+                            CountsAsExit = false,
+                            OfficeCode = "",
+                            StatusValue = "Cancelled"
+                        });
                 });
 
             modelBuilder.Entity("Cdns.Domain.Entities.CusdecTables.CusDecContainer", b =>
@@ -2271,8 +2350,10 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("member_id");
 
-                    b.Property<Guid>("SessionId")
-                        .HasColumnType("uuid")
+                    b.Property<string>("SessionIdHash")
+                        .IsRequired()
+                        .HasMaxLength(43)
+                        .HasColumnType("character varying(43)")
                         .HasColumnName("session_id");
 
                     b.Property<string>("UserName")
@@ -2286,7 +2367,7 @@ namespace Cdns.Infrastructure.Migrations
                     b.HasIndex("MemberId")
                         .HasDatabaseName("ix_member_login_sessions_member_id");
 
-                    b.HasIndex("SessionId")
+                    b.HasIndex("SessionIdHash")
                         .IsUnique()
                         .HasDatabaseName("ix_member_login_sessions_session_id");
 
@@ -2342,6 +2423,16 @@ namespace Cdns.Infrastructure.Migrations
                     b.Property<string>("Password")
                         .HasColumnType("text")
                         .HasColumnName("password");
+
+                    b.Property<DateTimeOffset?>("PasswordAttemptWindowStart")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("password_attempt_window_start");
+
+                    b.Property<int>("PasswordAttemptsUsed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("password_attempts_used");
 
                     b.Property<string>("PasswordSalt")
                         .HasColumnType("text")
@@ -2423,6 +2514,10 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnName("member_id");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("MemberId"));
+
+                    b.Property<DateTimeOffset?>("AutoCompleteEnabledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("auto_complete_enabled_at");
 
                     b.Property<int?>("DefaultSubscriptionType")
                         .HasColumnType("integer")
@@ -2594,11 +2689,6 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("first_name");
 
-                    b.Property<string>("GlobalIdentity")
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)")
-                        .HasColumnName("global_identity");
-
                     b.Property<bool>("IsDeleted")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -2635,6 +2725,11 @@ namespace Cdns.Infrastructure.Migrations
                     b.Property<string>("ProfileImage")
                         .HasColumnType("text")
                         .HasColumnName("profile_image");
+
+                    b.Property<string>("SignupTokenHash")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("global_identity");
 
                     b.HasKey("TemporaryMemberId")
                         .HasName("pk_temporary_members");

@@ -43,6 +43,10 @@ public class MemberDeclarationStatusTests
         public Task<List<MemberSubscription>> GetUsableAsync(
             IQueryable<MemberSubscription> scopedSource, DateTimeOffset today, CancellationToken ct = default)
             => Task.FromResult(usable.ToList());
+
+        public Task<List<MemberSubscription>> GetExpiredUsableAsync(
+            IQueryable<MemberSubscription> scopedSource, DateTimeOffset today, CancellationToken ct = default)
+            => Task.FromResult(new List<MemberSubscription>());
     }
 
     private static MemberSubscription MakeSub(int companyId, SubscriptionType side) =>
@@ -563,12 +567,13 @@ public class MemberDeclarationStatusTests
         Assert.Equal(new DeclarationStatusCounts(0, 0, 0), counts);
     }
 
-    // ── Scenario N4: Mapped label 'Cancelled' via default mapping → Cancelled ─
+    // ── Scenarios N4 to N9: only cus_dec_completion_rules decides cancelled, from ASYCUDA's
+    // own word. A mapped label "Cancelled" never does, whatever its office or visibility.
 
     [Fact]
-    public async Task Cancelled_MappedThroughDefaultMapping_IsCancelled()
+    public async Task MappedLabelCancelled_IsNotCancelled()
     {
-        var db = TestHelpers.CreateDb(nameof(Cancelled_MappedThroughDefaultMapping_IsCancelled));
+        var db = TestHelpers.CreateDb(nameof(MappedLabelCancelled_IsNotCancelled));
         EnsureMember(db);
         AddCusDec(db, 1, declarantCompanyId: DeclCompany, declarantClaimedBy: Me);
         AddRawStatus(db, 1, "PROC_REL");  // not raw 'Cancelled'
@@ -582,15 +587,13 @@ public class MemberDeclarationStatusTests
         });
         await db.SaveChangesAsync();
         var counts = await GetStatusAsync(db, [MakeSub(DeclCompany, SubscriptionType.Declarant)]);
-        Assert.Equal(new DeclarationStatusCounts(InProgress: 0, Completed: 0, Cancelled: 1), counts);
+        Assert.Equal(new DeclarationStatusCounts(InProgress: 1, Completed: 0, Cancelled: 0), counts);
     }
 
-    // ── Scenario N5: Mapped 'Cancelled' only in inspect table ────────────────
-
     [Fact]
-    public async Task Cancelled_MappedOnlyInInspectTable_IsCancelled()
+    public async Task MappedLabelCancelled_InInspectTable_IsNotCancelled()
     {
-        var db = TestHelpers.CreateDb(nameof(Cancelled_MappedOnlyInInspectTable_IsCancelled));
+        var db = TestHelpers.CreateDb(nameof(MappedLabelCancelled_InInspectTable_IsNotCancelled));
         EnsureMember(db);
         AddCusDec(db, 1, declarantCompanyId: DeclCompany, declarantClaimedBy: Me);
         AddRawStatus(db, 1, "INSP_HOLD", inspect: true);  // in inspect table, mapped to Cancelled
@@ -604,12 +607,8 @@ public class MemberDeclarationStatusTests
         });
         await db.SaveChangesAsync();
         var counts = await GetStatusAsync(db, [MakeSub(DeclCompany, SubscriptionType.Declarant)]);
-        Assert.Equal(new DeclarationStatusCounts(InProgress: 0, Completed: 0, Cancelled: 1), counts);
+        Assert.Equal(new DeclarationStatusCounts(InProgress: 1, Completed: 0, Cancelled: 0), counts);
     }
-
-    // ── Scenario N6: Raw 'cancelled' (lowercase) + mapping maps it to 'CANCELLED'
-    // The raw check is case-sensitive (misses it); the mapped check is case-insensitive
-    // and catches it via 'CANCELLED'.ToLower() == "cancelled".
 
     [Fact]
     public async Task Cancelled_LowercaseRawWithUppercaseMappedLabel_IsCancelled()
@@ -617,12 +616,12 @@ public class MemberDeclarationStatusTests
         var db = TestHelpers.CreateDb(nameof(Cancelled_LowercaseRawWithUppercaseMappedLabel_IsCancelled));
         EnsureMember(db);
         AddCusDec(db, 1, declarantCompanyId: DeclCompany, declarantClaimedBy: Me);
-        AddRawStatus(db, 1, "cancelled");  // lowercase — raw check misses it
+        AddRawStatus(db, 1, "cancelled");
         db.CusDecStatusMappings.Add(new Domain.Entities.CusdecTables.CusDecStatusMapping
         {
             CusDecStatusMappingId = 1003,
             AsycudaStatus = "cancelled",
-            CdnsStatus = "CANCELLED",   // uppercase CdnsStatus — ToLower() == "cancelled" matches
+            CdnsStatus = "CANCELLED",
             OfficeCode = null,
             IsShow = true,
         });
@@ -631,12 +630,10 @@ public class MemberDeclarationStatusTests
         Assert.Equal(new DeclarationStatusCounts(InProgress: 0, Completed: 0, Cancelled: 1), counts);
     }
 
-    // ── Scenario N7: Hidden mapping (IsShow=false) maps to 'Cancelled' → Cancelled
-
     [Fact]
-    public async Task Cancelled_HiddenMapping_StillCancelled()
+    public async Task MappedLabelCancelled_Hidden_IsNotCancelled()
     {
-        var db = TestHelpers.CreateDb(nameof(Cancelled_HiddenMapping_StillCancelled));
+        var db = TestHelpers.CreateDb(nameof(MappedLabelCancelled_Hidden_IsNotCancelled));
         EnsureMember(db);
         AddCusDec(db, 1, declarantCompanyId: DeclCompany, declarantClaimedBy: Me);
         AddRawStatus(db, 1, "HIDDEN_STAT");
@@ -646,19 +643,17 @@ public class MemberDeclarationStatusTests
             AsycudaStatus = "HIDDEN_STAT",
             CdnsStatus = "Cancelled",
             OfficeCode = null,
-            IsShow = false,  // hidden — but cancelled detection includes hidden rows
+            IsShow = false,
         });
         await db.SaveChangesAsync();
         var counts = await GetStatusAsync(db, [MakeSub(DeclCompany, SubscriptionType.Declarant)]);
-        Assert.Equal(new DeclarationStatusCounts(InProgress: 0, Completed: 0, Cancelled: 1), counts);
+        Assert.Equal(new DeclarationStatusCounts(InProgress: 1, Completed: 0, Cancelled: 0), counts);
     }
 
-    // ── Scenario N8: Office-specific mapping overrides default → Cancelled via office
-
     [Fact]
-    public async Task Cancelled_OfficeSpecificOverridesDefault_CancelledViaOfficeMapping()
+    public async Task MappedLabelCancelled_ForTheOffice_IsNotCancelled()
     {
-        var db = TestHelpers.CreateDb(nameof(Cancelled_OfficeSpecificOverridesDefault_CancelledViaOfficeMapping));
+        var db = TestHelpers.CreateDb(nameof(MappedLabelCancelled_ForTheOffice_IsNotCancelled));
         EnsureMember(db);
         // CusDec is at office "OFF1"
         var c = AddCusDec(db, 1, declarantCompanyId: DeclCompany, declarantClaimedBy: Me);
@@ -670,7 +665,7 @@ public class MemberDeclarationStatusTests
             CusDecStatusMappingId = 1005,
             AsycudaStatus = "PROC_X", CdnsStatus = "Active", OfficeCode = null, IsShow = true,
         });
-        // Office-specific mapping for OFF1: PROC_X → Cancelled (wins over default)
+        // Office-specific mapping for OFF1: PROC_X → Cancelled
         db.CusDecStatusMappings.Add(new Domain.Entities.CusdecTables.CusDecStatusMapping
         {
             CusDecStatusMappingId = 1006,
@@ -678,15 +673,13 @@ public class MemberDeclarationStatusTests
         });
         await db.SaveChangesAsync();
         var counts = await GetStatusAsync(db, [MakeSub(DeclCompany, SubscriptionType.Declarant)]);
-        Assert.Equal(new DeclarationStatusCounts(InProgress: 0, Completed: 0, Cancelled: 1), counts);
+        Assert.Equal(new DeclarationStatusCounts(InProgress: 1, Completed: 0, Cancelled: 0), counts);
     }
 
-    // ── Scenario N9: Office-specific mapping overrides default → NOT cancelled via office
-
     [Fact]
-    public async Task Cancelled_OfficeSpecificOverridesDefault_NotCancelledViaOfficeMapping()
+    public async Task MappedLabelCancelled_ForOtherOffices_IsNotCancelled()
     {
-        var db = TestHelpers.CreateDb(nameof(Cancelled_OfficeSpecificOverridesDefault_NotCancelledViaOfficeMapping));
+        var db = TestHelpers.CreateDb(nameof(MappedLabelCancelled_ForOtherOffices_IsNotCancelled));
         EnsureMember(db);
         var c = AddCusDec(db, 1, declarantCompanyId: DeclCompany, declarantClaimedBy: Me);
         c.OfficeCode = "OFF1";
@@ -697,7 +690,7 @@ public class MemberDeclarationStatusTests
             CusDecStatusMappingId = 1007,
             AsycudaStatus = "PROC_Y", CdnsStatus = "Cancelled", OfficeCode = null, IsShow = true,
         });
-        // Office-specific mapping for OFF1: PROC_Y → Active (overrides default → not cancelled)
+        // Office-specific mapping for OFF1: PROC_Y → Active
         db.CusDecStatusMappings.Add(new Domain.Entities.CusdecTables.CusDecStatusMapping
         {
             CusDecStatusMappingId = 1008,
@@ -705,7 +698,6 @@ public class MemberDeclarationStatusTests
         });
         await db.SaveChangesAsync();
         var counts = await GetStatusAsync(db, [MakeSub(DeclCompany, SubscriptionType.Declarant)]);
-        // Office mapping wins → not cancelled → InProgress
         Assert.Equal(new DeclarationStatusCounts(InProgress: 1, Completed: 0, Cancelled: 0), counts);
     }
 
@@ -728,7 +720,7 @@ public class MemberDeclarationStatusTests
         });
         await db.SaveChangesAsync();
         var counts = await GetStatusAsync(db, [MakeSub(DeclCompany, SubscriptionType.Declarant)]);
-        // ANY cancelled row → Cancelled regardless of subsequent rows
+        // An ordinary status is not a finishing row, so it does not undo the cancellation.
         Assert.Equal(new DeclarationStatusCounts(InProgress: 0, Completed: 0, Cancelled: 1), counts);
     }
 
@@ -791,15 +783,15 @@ public class MemberDeclarationStatusTests
         Assert.Equal(new DeclarationStatusCounts(InProgress: 1, Completed: 0, Cancelled: 0), counts);
     }
 
-    // ── Scenario B: status history ends in '700' → InProgress (not cancelled) ──
+    // ── Scenario B: status history ends in 'Totally exited' → InProgress (not cancelled) ──
 
     [Fact]
-    public async Task DeclSub_ClaimedByMe_StatusCode700_IsInProgress()
+    public async Task DeclSub_ClaimedByMe_TotallyExited_IsInProgress()
     {
-        var db = TestHelpers.CreateDb(nameof(DeclSub_ClaimedByMe_StatusCode700_IsInProgress));
+        var db = TestHelpers.CreateDb(nameof(DeclSub_ClaimedByMe_TotallyExited_IsInProgress));
         EnsureMember(db);
         AddCusDec(db, 1, declarantCompanyId: DeclCompany, declarantClaimedBy: Me);
-        AddRawStatus(db, 1, "700");  // numeric code — not 'cancelled' in any form
+        AddRawStatus(db, 1, "Totally exited");  // exited, but not completed by the member
         await db.SaveChangesAsync();
         var counts = await GetStatusAsync(db, [MakeSub(DeclCompany, SubscriptionType.Declarant)]);
         Assert.Equal(new DeclarationStatusCounts(InProgress: 1, Completed: 0, Cancelled: 0), counts);
@@ -819,10 +811,7 @@ public class MemberDeclarationStatusTests
     // DATABASE PROVIDER NOTE: The InMemory tests above prove business logic.
     // Differences on PostgreSQL vs InMemory:
     //   - ToLower() → LOWER() — ASCII-safe for 'Cancelled'.
-    //   - !Any(...) → NOT EXISTS.
-    //   - Null handling: InMemory short-circuits on null via C#; Npgsql uses SQL
-    //     three-valued logic. The explicit `m.CdnsStatus != null` guard keeps both
-    //     consistent.
+    //   - The outcome rule itself runs on both providers in CusDecOutcomeTests.
 
     [Fact]
     public void SqlTranslation_ConcatGroupBy_TranslatesOnNpgsql()
@@ -842,7 +831,8 @@ public class MemberDeclarationStatusTests
 
         // Uses the production DeclarationStatusQuery — the same complete query the
         // service executes, including the final GROUP BY 1 + SUM aggregation.
-        var countQuery = DeclarationStatusQuery.Build(db, memberId, declCompanyIds, consCompanyIds);
+        var countQuery = DeclarationStatusQuery.Build(
+            db, TestHelpers.FinishingRules(), memberId, declCompanyIds, consCompanyIds);
 
         // If EF cannot translate, ToQueryString() throws InvalidOperationException.
         var sql = countQuery.ToQueryString();

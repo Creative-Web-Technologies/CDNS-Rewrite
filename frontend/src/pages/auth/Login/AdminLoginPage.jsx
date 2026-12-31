@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { AlertCircle, ArrowRight, Eye, EyeOff, Info, Lock, ArrowLeft, WifiOff } from 'lucide-react';
 import AuthShell, { AuthLogoRow } from '../AuthShell';
-import { apiPost, clearAuthToken, setAuthToken } from '../../../lib/api';
+import { apiPost } from '../../../lib/api';
 import { useAuth } from '../../../contexts/useAuth';
 import { checkPassword } from '../../../utils/passwordPolicy';
 import TurnstileWidget from '../TurnstileWidget';
@@ -57,7 +57,18 @@ function LoadingOverlay() {
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { refreshUser } = useAuth();
+  const activationNoticeShown = useRef(false);
+
+  useEffect(() => {
+    const message = location.state?.activationSuccess;
+    if (typeof message !== 'string' || activationNoticeShown.current) return;
+
+    activationNoticeShown.current = true;
+    window.alert(message);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location, navigate]);
 
   const [view, setView] = useState('login');
   const [showLoader, setShowLoader] = useState(false);
@@ -68,6 +79,7 @@ export default function LoginPage() {
   const [loginLoading, setLoginLoading] = useState(false);
   // 'invalid' | 'locked' | 'network' | 'verification' | 'empty-username' | 'empty-password' | null
   const [loginError, setLoginError] = useState(null);
+  const [loginServerMessage, setLoginServerMessage] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileError, setTurnstileError] = useState('');
   const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0);
@@ -136,6 +148,7 @@ export default function LoginPage() {
 
     setLoginLoading(true);
     setLoginError(null);
+    setLoginServerMessage('');
 
     // Anti-flash: only show the overlay if the round-trip takes longer than 300 ms
     const loaderTimer = scheduleTimeout(() => setShowLoader(true), 300);
@@ -145,9 +158,8 @@ export default function LoginPage() {
         setLoginError('verification');
         return;
       }
-      let data;
       try {
-        data = await apiPost('/api/admin/auth/login', {
+        await apiPost('/api/admin/auth/login', {
           userName: username.trim(),
           password,
           turnstileToken,
@@ -156,12 +168,9 @@ export default function LoginPage() {
         // The token is single-use: reset after every attempt, success or failure.
         resetTurnstile();
       }
-      setAuthToken(data.token);
-
       const u = await refreshUser();
 
       if (!u) {
-        clearAuthToken();
         setLoginError('network');
         return;
       }
@@ -178,9 +187,15 @@ export default function LoginPage() {
       } else if (err.code === 'AccountLocked') {
         setPassword('');
         setLoginError('locked');
-      } else {
+      } else if (err.status === 401) {
         setPassword('');
         setLoginError('invalid');
+      } else if (err.status === 403) {
+        setLoginServerMessage(err.message || 'This account is not permitted to sign in. Contact an administrator.');
+        setLoginError('access-denied');
+      } else {
+        setLoginServerMessage(err.message || 'The sign-in request could not be completed.');
+        setLoginError('server');
       }
     } finally {
       clearTimeout(loaderTimer);
@@ -349,6 +364,16 @@ export default function LoginPage() {
               />
             </Rise>
           )}
+          {(loginError === 'access-denied' || loginError === 'server') && (
+            <Rise delay={0}>
+              <Banner
+                variant="warning"
+                icon={<Info size={20} color="#6B3D06" />}
+                title={loginError === 'access-denied' ? 'Account access needs attention' : 'Sign-in could not be completed'}
+                body={loginServerMessage}
+              />
+            </Rise>
+          )}
           {loginError === 'locked' && (
             <Rise delay={0}>
               <Banner
@@ -389,7 +414,7 @@ export default function LoginPage() {
                   className={`auth-input${loginError === 'empty-username' ? ' auth-input--error' : ''}`}
                   type="text"
                   value={username}
-                  onChange={e => { setUsername(e.target.value); if (loginError) setLoginError(null); }}
+                  onChange={e => { setUsername(e.target.value); if (loginError) setLoginError(null); setLoginServerMessage(''); }}
                   placeholder="name@company.lk"
                   autoComplete="username"
                   aria-invalid={loginError === 'empty-username' || loginError === 'invalid'}
@@ -414,7 +439,7 @@ export default function LoginPage() {
                     className={`auth-input${loginError === 'empty-password' ? ' auth-input--error' : ''}`}
                     type={showPassword ? 'text' : 'password'}
                     value={password}
-                    onChange={e => { setPassword(e.target.value); if (loginError) setLoginError(null); }}
+                    onChange={e => { setPassword(e.target.value); if (loginError) setLoginError(null); setLoginServerMessage(''); }}
                     placeholder="Enter your password"
                     autoComplete="current-password"
                     aria-invalid={loginError === 'empty-password' || loginError === 'invalid'}

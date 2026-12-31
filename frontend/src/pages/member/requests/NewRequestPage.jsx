@@ -9,6 +9,7 @@ export default function NewRequestPage() {
   const navigate = useNavigate();
 
   const [tin, setTin] = useState('');
+  const [tinError, setTinError] = useState(null);
   const [lookupStatus, setLookupStatus] = useState('idle');
   const [foundCompany, setFoundCompany] = useState(null);
   const [subType, setSubType] = useState(null);
@@ -16,13 +17,32 @@ export default function NewRequestPage() {
   const [submitStatus, setSubmitStatus] = useState('idle');
   const [submitError, setSubmitError] = useState(null);
 
+  // Digits only, 9 at most. Anything else is refused with a message, not cleaned up:
+  // dropping a letter or cutting a pasted number short would look up a different TIN.
+  function handleTinChange(e) {
+    const value = e.target.value.trim();
+    if (!/^[0-9]{0,9}$/.test(value)) {
+      setTinError('A TIN can only have digits, 9 at most.');
+      return;
+    }
+    setTinError(null);
+    if (value === tin) return;
+    setTin(value);
+    setLookupStatus('idle');
+    setFoundCompany(null);
+  }
+
   async function handleLookup() {
-    if (!tin.trim()) return;
+    if (tin.length !== 9) {
+      setTinError('Enter the 9-digit company TIN.');
+      return;
+    }
+    setTinError(null);
     setLookupStatus('loading');
     setFoundCompany(null);
     setSubType(null);
     try {
-      const company = await apiGet(`/api/member/companies/lookup?tin=${encodeURIComponent(tin.trim())}`);
+      const company = await apiGet(`/api/member/companies/lookup?tin=${tin}`);
       setFoundCompany(company);
       setLookupStatus('found');
     } catch (err) {
@@ -75,25 +95,29 @@ export default function NewRequestPage() {
                     <input
                       id="nr-tin"
                       type="text"
+                      inputMode="numeric"
                       className="nr-input"
                       placeholder="123456789"
-                      maxLength={12}
                       value={tin}
-                      onChange={(e) => { setTin(e.target.value); setLookupStatus('idle'); setFoundCompany(null); }}
+                      onChange={handleTinChange}
                       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleLookup(); } }}
-                      aria-describedby="nr-lookup-msg"
+                      aria-invalid={tinError ? 'true' : undefined}
+                      aria-describedby={tinError ? 'nr-tin-error' : 'nr-lookup-msg'}
                     />
                     <Button
                       type="button"
                       variant="secondary"
                       icon={Search}
-                      disabled={!tin.trim() || lookupStatus === 'loading'}
+                      disabled={!tin || lookupStatus === 'loading'}
                       onClick={handleLookup}
                     >
                       Look up company
                     </Button>
                   </div>
 
+                  {tinError && (
+                    <p id="nr-tin-error" className="nr-error-msg" role="alert">{tinError}</p>
+                  )}
                   {lookupStatus === 'loading' && (
                     <p id="nr-lookup-msg" className="nr-hint">Looking up…</p>
                   )}
@@ -105,7 +129,7 @@ export default function NewRequestPage() {
                   )}
                   {lookupStatus === 'notfound' && (
                     <p id="nr-lookup-msg" className="nr-error-msg" role="alert">
-                      No company found for TIN {tin.trim()}.
+                      No company found for TIN {tin}.
                     </p>
                   )}
                   {lookupStatus === 'error' && (

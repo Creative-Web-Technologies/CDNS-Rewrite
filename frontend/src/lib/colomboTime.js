@@ -10,6 +10,11 @@ function colomboDayKey(value) {
   return d.toLocaleDateString('en-CA', { timeZone: COLOMBO });
 }
 
+// Calendar days in Colombo from today to an ISO date: 0 on the last day, never below 0.
+export function daysUntil(iso) {
+  return Math.max(0, Math.round((Date.parse(colomboDayKey(iso)) - Date.parse(colomboDayKey(Date.now()))) / 86_400_000));
+}
+
 // "Today" / "Yesterday" / "Earlier" bucket for an ISO timestamp (Colombo day).
 export function groupLabel(iso) {
   const key = colomboDayKey(iso);

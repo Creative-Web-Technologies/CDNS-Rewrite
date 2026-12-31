@@ -10,6 +10,10 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Cdns.Infrastructure.Services.Auth;
+using Cdns.Infrastructure.Tests.Activity;
+using Cdns.Infrastructure.Tests.AuthLimits;
+using Cdns.Infrastructure.Tests.Email;
 
 namespace Cdns.Infrastructure.Tests;
 
@@ -30,7 +34,7 @@ public class ProfileServiceTests
     }
 
     private static (ProfileService svc, CdnsDbContext db, FileSystemProfileImageStorage storage, HttpContextAccessor http)
-        Build(string name, long memberId, Guid? currentSession = null)
+        Build(string name, long memberId, string? currentSession = null)
     {
         var db = TestHelpers.CreateDb(name);
 
@@ -44,8 +48,10 @@ public class ProfileServiceTests
         if (currentSession is { } sid)
             http.HttpContext!.Request.Headers.Cookie = $"session_id={sid}";
 
+        var otp = new OtpChallengeStore(TestCache.Create(), TimeProvider.System);
         var svc = new ProfileService(db, new FakeCurrentUser(memberId), Hasher, storage,
-            new MemoryCache(new MemoryCacheOptions()), http);
+            http, ActivityTestDoubles.RealLogger(db), LockoutTestKit.Store(db),
+            otp, new EmailedCodeSender(otp, new FakeMailService(result: true)));
         return (svc, db, storage, http);
     }
 
@@ -72,6 +78,72 @@ public class ProfileServiceTests
             },
         });
         db.SaveChanges();
+    }
+
+    [Fact]
+    public async Task ChangePassword_Success_WritesOnePasswordChangedRow()
+    {
+        var (svc, db, _, _) = Build(nameof(ChangePassword_Success_WritesOnePasswordChangedRow), 1);
+        await using var _db = db;
+        SeedMemberUser(db, 1, "Current#123");
+
+        var result = await svc.ChangePasswordAsync("Current#123", "NewPass#123");
+
+        Assert.IsType<ChangePasswordResult.Success>(result);
+        var row = Assert.Single(db.MemberActivityLogs);
+        Assert.Equal(1, row.MemberId);
+        Assert.Equal("PasswordChanged", row.Activity);
+        Assert.DoesNotContain("NewPass", row.ActivityJson ?? "");
+        Assert.DoesNotContain("Current#123", row.ActivityJson ?? "");
+    }
+
+    [Fact]
+    public async Task ChangePassword_WrongCurrent_WritesOnePasswordChangeFailedRow()
+    {
+        var (svc, db, _, _) = Build(nameof(ChangePassword_WrongCurrent_WritesOnePasswordChangeFailedRow), 1);
+        await using var _db = db;
+        SeedMemberUser(db, 1, "Current#123");
+
+        await svc.ChangePasswordAsync("wrong", "NewPass#123");
+
+        // One history row, which never holds the password; the attempt itself is on member_users.
+        Assert.Equal(1, db.MemberUsers.Single().PasswordAttemptsUsed);
+        var row = Assert.Single(db.MemberActivityLogs);
+        Assert.Equal("PasswordChangeFailed", row.Activity);
+        Assert.Contains("WrongCurrentPassword", row.ActivityJson);
+        Assert.DoesNotContain("wrong\"", row.ActivityJson);
+    }
+
+    [Fact]
+    public async Task ChangeNotificationEmail_WritesOneRowWithoutTheAddress()
+    {
+        var (svc, db, _, _) = Build(nameof(ChangeNotificationEmail_WritesOneRowWithoutTheAddress), 1);
+        await using var _db = db;
+        SeedMemberUser(db, 1, "Current#123");
+
+        await svc.ChangeNotificationEmailAsync("alerts@x.lk");
+
+        var row = Assert.Single(db.MemberActivityLogs);
+        Assert.Equal("NotificationEmailChanged", row.Activity);
+        Assert.Equal(1, row.MemberId);
+        Assert.DoesNotContain("alerts@x.lk", row.ActivityJson ?? "");
+    }
+
+    [Theory]
+    [InlineData(true, "acct@x.lk", "acct@x.lk")]
+    [InlineData(false, " ", "user1@x.lk")]
+    public async Task GetProfile_ShowsTheSignInCodeSetting_AndTheAddressItUses(bool on, string email, string expected)
+    {
+        var (svc, db, _, _) = Build(ActivityTestDoubles.NewDbName(), 1);
+        await using var _db = db;
+        SeedMemberUser(db, 1, "Current#123", email, notificationEmail: "alerts@x.lk");
+        db.MemberUsers.Single().IsActiveOtp = on;
+        await db.SaveChangesAsync();
+
+        var profile = await svc.GetProfileAsync();
+
+        Assert.Equal(on, profile.LoginOtpEnabled);
+        Assert.Equal(expected, profile.LoginOtpEmail);
     }
 
     [Fact]
@@ -112,6 +184,32 @@ public class ProfileServiceTests
     }
 
     [Fact]
+    public async Task ChangePassword_Failures_ShareTheLoginCount_AndWriteTheirOwnEvent()
+    {
+        var (svc, db, _, _) = Build(nameof(ChangePassword_Failures_ShareTheLoginCount_AndWriteTheirOwnEvent), 1);
+        await using var _db = db;
+        SeedMemberUser(db, 1, "Current#123");
+        var login = LockoutTestKit.Login(db, ActivityTestDoubles.RealLogger(db), LockoutTestKit.Store(db));
+
+        // 2 login failures + 2 change-password failures = 4: not locked yet.
+        Assert.IsType<Cdns.Application.Auth.LoginResult.InvalidCredentials>(await login.LoginAsync("user1@x.lk", "wrong"));
+        Assert.IsType<Cdns.Application.Auth.LoginResult.InvalidCredentials>(await login.LoginAsync("user1@x.lk", "wrong"));
+        Assert.IsType<ChangePasswordResult.IncorrectCurrentPassword>(await svc.ChangePasswordAsync("wrong", "NewPass#123"));
+        Assert.IsType<ChangePasswordResult.IncorrectCurrentPassword>(await svc.ChangePasswordAsync("wrong", "NewPass#123"));
+        Assert.False(db.MemberUsers.Single().IsWrongAttempt);
+
+        // The 5th, from change-password, locks the account for login too.
+        Assert.IsType<ChangePasswordResult.AccountLocked>(await svc.ChangePasswordAsync("wrong", "NewPass#123"));
+        Assert.True(db.MemberUsers.Single().IsWrongAttempt);
+        Assert.IsType<Cdns.Application.Auth.LoginResult.AccountLocked>(await login.LoginAsync("user1@x.lk", "Current#123"));
+
+        var failed = db.MemberActivityLogs.Where(r => r.Activity == "PasswordChangeFailed").ToList();
+        Assert.Equal(3, failed.Count);
+        Assert.All(failed, r => Assert.Contains("WrongCurrentPassword", r.ActivityJson));
+        Assert.Equal(1, db.MemberActivityLogs.Count(r => r.Activity == "AccountLocked"));
+    }
+
+    [Fact]
     public async Task ChangePassword_SameAsCurrent_Rejected()
     {
         var (svc, db, _, _) = Build(nameof(ChangePassword_SameAsCurrent_Rejected), 1);
@@ -138,14 +236,14 @@ public class ProfileServiceTests
     [Fact]
     public async Task ChangePassword_Success_UpdatesHash_AndDeletesOtherSessions_KeepingCurrent()
     {
-        var current = Guid.NewGuid();
-        var other = Guid.NewGuid();
+        var current = SecretToken.New();
+        var other = SecretToken.New();
         var (svc, db, _, _) = Build(nameof(ChangePassword_Success_UpdatesHash_AndDeletesOtherSessions_KeepingCurrent), 1, current);
         await using var _db = db;
         SeedMemberUser(db, 1, "Current#123");
         db.MemberLoginSessions.AddRange(
-            new MemberLoginSession { MemberId = 1, UserName = "user1@x.lk", SessionId = current, LoginDateTime = DateTimeOffset.UtcNow },
-            new MemberLoginSession { MemberId = 1, UserName = "user1@x.lk", SessionId = other, LoginDateTime = DateTimeOffset.UtcNow });
+            new MemberLoginSession { MemberId = 1, UserName = "user1@x.lk", SessionIdHash = SecretToken.Hash(current)!, LoginDateTime = DateTimeOffset.UtcNow },
+            new MemberLoginSession { MemberId = 1, UserName = "user1@x.lk", SessionIdHash = SecretToken.Hash(other)!, LoginDateTime = DateTimeOffset.UtcNow });
         db.SaveChanges();
 
         var r = await svc.ChangePasswordAsync("Current#123", "NewPass#123");
@@ -153,8 +251,8 @@ public class ProfileServiceTests
         Assert.IsType<ChangePasswordResult.Success>(r);
         var mu = db.MemberUsers.Single();
         Assert.True(Hasher.Verify("NewPass#123", mu.Password!, mu.PasswordSalt!));
-        var sessions = db.MemberLoginSessions.Select(s => s.SessionId).ToList();
-        Assert.Equal(new[] { current }, sessions); // only the current session remains
+        var sessions = db.MemberLoginSessions.Select(s => s.SessionIdHash).ToList();
+        Assert.Equal(new[] { SecretToken.Hash(current)! }, sessions); // only the current session remains
     }
 
     [Fact]

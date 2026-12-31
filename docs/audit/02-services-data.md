@@ -15,17 +15,18 @@ Branch: `feature/QA-Testing` · Commit: `4792955f96869d055a762e0fca204c08071e4d4
 **Callers:** `AuthEndpoints.cs:16` → `POST /api/auth/login`
 
 **Business rules:**
-- Failed-attempt lockout: 5 consecutive failures within a 20-minute window set `IsWrongAttempt = true` on `MemberUser`; subsequent requests return `AccountLocked` until 20 minutes elapse from `LastLoginAttemptDateTime`, after which the flag auto-clears on the next attempt.
-- Counter lives in `IMemoryCache` (singleton), keyed by `AuthCacheKeys.WrongAttempts(userName)`. The in-memory counter resets on restart; the DB flag persists.
-- Master activation path: if `MemberType == CompanyMasterMember && RequiredEregVerification`, credentials are validated against `IEregService.ValidateMasterActivation` (currently `FakeEregService` in Dev, `ClosedEregService` in production — always false). On success returns `MasterActivationRequired(GlobalIdentity)`. The failed-attempt lockout applies here too.
-- Status check (`UserStatusType != Active`) is deliberately placed *after* the eReg branch so pre-activated masters (legitimately `NotActive`) are not blocked.
-- On success: clears the in-memory counter, writes `LastLoginAttemptDateTime`, calls `IAuthResultIssuer.IssueAsync`.
+- Attempt lockout: at most 5 password checks per 20-minute window, measured from the window's first attempt. The fifth failure sets `IsWrongAttempt = true` on `MemberUser`; requests return `AccountLocked` until more than 20 minutes have passed since `LastLoginAttemptDateTime`, when the next attempt clears the lock and opens a new window.
+- The counter is on `member_users` (`PasswordAttemptsUsed`, `PasswordAttemptWindowStart`; `ILoginLockoutStore` / `LoginLockoutStore`, limits in `LoginLockoutPolicy`). An attempt is reserved by one conditional UPDATE before the password check or eReg call; if that write fails, nothing is checked. Locking, giving an attempt back and completing a login are also single conditional UPDATEs, tied to the window the attempt was reserved in. The counter survives restarts and is shared by every instance. `member_activity_logs` rows are written afterwards, best effort, as history only.
+- Master activation path: if `MemberType == CompanyMasterMember && RequiredEregVerification`, credentials are validated against `IEregService.ValidateMasterActivation` (`FakeEregService` in Development, otherwise the real `EregService`, or `ClosedEregService` when eReg is not configured). No answer from eReg is `EregUnavailableException`: the attempt is given back and login returns 503 `EregUnavailable`. On success returns `MasterActivationRequired(GlobalIdentity)`. The failed-attempt lockout applies here too.
+- Status check: a Master waiting for activation may be `NotActive` or `Active` (`PendingMaster.cs`); `Suspended` and `Deactivated` ones are refused before eReg is called, and again when activation completes. Every other account must be `Active`.
+- Sign-in code: when `IsActiveOtp` is on, a correct password gives back its own attempt only (earlier failures still count) and `LoginOtpService` emails a code to the account email. Its `VerifyAsync` reserves an attempt per code, and on the right one does the success step below. Signing in again while the send limit applies reuses the live code. Added 27 Dec 2026.
+- On success: writes `LastLoginAttemptDateTime`, calls `IAuthResultIssuer.IssueAsync`, and logs `LoginSucceeded`, which restarts the failure count.
 
-**Queries:** `MemberUsers.Include(Member).FirstOrDefaultAsync` — no AsNoTracking (tracked unnecessarily for a read-only gate). One `SaveChangesAsync` on success or lockout.
+**Queries:** `MemberUsers.Include(Member).FirstOrDefaultAsync` with `AsNoTracking`. One UPDATE to reserve the attempt and one to settle it (lock on the fifth failure, clear on success), each in its own scope, so no connection is held while the password is checked.
 
 **Cancellation:** `CancellationToken` passed through all async calls.
 
-**Problems:** See SVC-17 (ClosedEregService always fails production master login).
+**Problems:** None open. SVC-6 (ClosedEregService always fails production master login) was resolved on 24 Dec 2026.
 
 ---
 
@@ -52,10 +53,10 @@ Branch: `feature/QA-Testing` · Commit: `4792955f96869d055a762e0fca204c08071e4d4
 **Callers:** `AuthEndpoints.cs:124` (send), `:132` (verify — dead from frontend), `:146` (reset)
 
 **Business rules:**
-- OTP: `RandomNumberGenerator.GetInt32(100_000, 1_000_000)` → 6-digit, stored as `ActivationCode` on `MemberUser`; `IsActiveOtp = true`.
-- `VerifyOtpAsync`: validates format, marks `IsWrongAttempt = false` (unlocks account). Zero DB round-trips after.
-- `ResetPasswordAsync`: validates OTP inline (no separate verify call needed); if valid, loads and deletes ALL existing sessions, hashes new password, clears `IsActiveOtp`, clears `IsWrongAttempt`, removes in-memory wrong-attempt cache key.
-- `IEmailService` stub means OTP is only logged, not delivered. See SVC-4.
+- OTP: 6 digits, held only in memory: valid for 10 minutes, 5 wrong tries, single use (`OtpChallengeStore`). `ActivationCode` is set to 0 (empty). `IsActiveOtp` is not touched.
+- `VerifyOtpAsync`: validates format, clears `IsWrongAttempt` (unlocks account) and the attempt counter in one save, then logs `AccountUnlocked`.
+- `ResetPasswordAsync`: validates OTP inline (no separate verify call needed); if valid, loads and deletes ALL existing sessions, hashes new password, clears `IsWrongAttempt` and the attempt counter, all in one save, then logs `PasswordReset`.
+- The code is emailed by `MailService`. In Development it is also printed to the terminal. See SVC-4 (resolved).
 
 ---
 
@@ -76,7 +77,7 @@ Branch: `feature/QA-Testing` · Commit: `4792955f96869d055a762e0fca204c08071e4d4
 
 ### A5. Auth — AuthCacheKeys (`Services/Auth/AuthCacheKeys.cs`, 7 lines)
 
-Static helper: `WrongAttempts(userName)` → `"wrong-attempts:{username.lower}"`. Used by `LoginService` and `ProfileService` to key the shared lockout counter.
+Static helper for OTP and send-limit cache keys. The former `WrongAttempts(userName)` key was removed: the attempt counter is now on `member_users` (see A1).
 
 ---
 
@@ -88,9 +89,9 @@ Static helper: `WrongAttempts(userName)` → `"wrong-attempts:{username.lower}"`
 
 **Business rules:**
 - TIN verification calls PostgreSQL function `check_tin_signup_status({tin})` via raw SQL (`SqlQueryRaw`). Return codes: 1 = ok; 2–6 = various error states. Function defined in `Persistence/Sql/Functions/check_tin_signup_status.sql`.
-- Register: normalises all fields; validates via `ProfileValidator.ValidateSignup`; re-runs TIN gate (same logic, can't drift); checks master username clash; checks duplicate email in `MemberUsers` and `Members`; soft-deletes stale `TemporaryMember` rows for the same email; creates new `TemporaryMember` with OTP.
-- OTP verify: looks up `TemporaryMember` by `GlobalIdentity && !IsDeleted`; on match sets `OneTimePassword = 0` as a "verified" sentinel.
-- Set password: finds `TemporaryMember` with `OneTimePassword == 0` (OTP already cleared); validates password policy; creates `Member` and `MemberUser`; hard-deletes `TemporaryMember`.
+- Register: normalises all fields; validates via `ProfileValidator.ValidateSignup`; re-runs TIN gate (same logic, can't drift); checks master username clash; checks duplicate email in `MemberUsers` and `Members`; soft-deletes stale `TemporaryMember` rows for the same email; creates new `TemporaryMember` (the OTP is not saved on it).
+- OTP verify: looks up `TemporaryMember` by `GlobalIdentity && !IsDeleted`, checks the code in memory, and grants a 15-minute, single-use ticket. No database write.
+- Set password: refused without that ticket; validates password policy; creates `Member` and `MemberUser`; hard-deletes `TemporaryMember`.
 - Uses `DateTimeOffset.UtcNow` and `DateTime.UtcNow` directly (not clock abstraction). See SVC-9.
 
 **Queries:** Multiple sequential queries per step; no AsNoTracking on stale-row load (tracked unnecessarily).
@@ -386,7 +387,8 @@ Same calculation formulas as MemberDashboard with these scope differences:
 **Callers:** `MemberProfileController.cs`
 
 **Business rules:**
-- Password change: respects the same lockout as login (checks `IsWrongAttempt`; increments in-memory counter using the same cache key). On success, invalidates OTHER sessions (keeps current session by `session_id` cookie). Three separate queries + saves.
+- Password change: respects the same lockout as login (same attempt counter on `member_users`, reserved before the current password is checked). The counter is cleared in the same save as the new password. On success, invalidates OTHER sessions (keeps current session by `session_id` cookie). Three separate queries + saves.
+- Sign-in code: turning it on needs the current password and an emailed code (own key, same rules as the other codes); turning it off needs the current password. Password checks use the login attempts. Logs `LoginOtpEnabled`, `LoginOtpDisabled` or `LoginOtpChangeFailed`.
 - Notification email: `MailAddress` parsing for format validation; `null` clears (falls back to account email).
 - Upload photo: magic-number detection (`ImageSniffer.Detect`); 2 MB limit; write new file → update DB → delete old file (safe ordering).
 - `NotificationEmailResolver.Resolve`: notification email > account email > username.
@@ -427,10 +429,11 @@ Same calculation formulas as MemberDashboard with these scope differences:
 
 ---
 
-### A29. FakeEregService + ClosedEregService (`ExternalServices/FakeEregService.cs`, 36 lines)
+### A29. EregService, FakeEregService + ClosedEregService (`ExternalServices/`)
 
-- **FakeEregService** (Dev / `Ereg:UseFake=true`): validates against `Ereg:FakeValidPassword` (default `"Ereg@12345"`).
-- **ClosedEregService** (Production default): always returns `false`, logs `LogError`. See **SVC-17**.
+- **EregService** (outside Development, when configured): one signed POST, 10-second timeout, no retries. Only `true` and `false` judge the password.
+- **FakeEregService** (Development only): accepts only `Ereg:FakeValidPassword`; there is no default.
+- **ClosedEregService** (outside Development, when not configured): throws `EregUnavailableException`, logs `LogError`. See **SVC-6** (resolved).
 
 ---
 
@@ -467,9 +470,9 @@ Same calculation formulas as MemberDashboard with these scope differences:
 
 ---
 
-### A32. LoggingEmailService (`Notifications/LoggingEmailService.cs`, 18 lines)
+### A32. MailService (`Email/MailService.cs`)
 
-Stub. Logs OTP via `ILogger.LogInformation`. No email sent. See SVC-4.
+Sends email over SMTP. It replaced the `LoggingEmailService` stub on 11 Dec 2026. In Development it prints the code of a code email before sending, and counts that email as sent even if SMTP is off or fails. Elsewhere the code is never logged and a failed email is a failure.
 
 ---
 
@@ -770,7 +773,7 @@ The following DbSet entries have no corresponding service code that queries or m
 | `SystemActivityLog` | Schema exists; no service reads or writes |
 | `SystemErrorLog` | Schema exists; no service reads or writes |
 | `SmtpMailSetting` | Schema exists; no service reads or writes |
-| `MemberActivityLog` | Schema exists; no service writes (entity has no writer) |
+| `MemberActivityLog` | **Corrected 24 Dec 2026:** in use. `MemberActivityLogger` writes account events; `MasterMemberService` reads them |
 | `LoginUserActivity` (AdminPortal) | Schema exists; no service reads or writes |
 | `CustomerSupportTicket` | Schema exists; no service reads or writes |
 | `CusDecReadyToProcessSetting` | Schema exists; no service reads or writes |
@@ -868,8 +871,7 @@ The UI pages for status timeline, containers, items, taxes, inspections, and pay
 
 | Component | State | File:line |
 |-----------|-------|-----------|
-| `IEregService` (production) | `ClosedEregService` — always returns false, logs error. No real eReg HTTP client exists. | `FakeEregService.cs:23-36` |
-| `IEmailService` | `LoggingEmailService` — OTP logged only, not sent. No SMTP/SendGrid integration. | `LoggingEmailService.cs` |
+| `IEregService` (production) | `EregService` when `Ereg:ApiUrl` and `Ereg:Secret` are set, otherwise `ClosedEregService` (unavailable). | `EregSetup.cs` |
 | `MasterActivationService.SetupDefaultSubscription` | Explicit stub — logs warning, does nothing. | `MasterActivationService.cs:123-133` |
 | All child-table syncs (status, items, containers, taxes, inspections, payments) | No code exists for any of these. | — |
 | `OfficeCode` table population | No sync or seed populates this. Referenced by FK on `CusDecReadyToProcessSetting`. | — |
@@ -921,11 +923,13 @@ After a master activates their account, no subscription is created. The master m
 
 ---
 
-### SVC-4 — High — Email delivery is a stub; all OTPs are only logged — CONFIRMED
+### SVC-4 — High — Email delivery is a stub; all OTPs are only logged — CONFIRMED — RESOLVED 11 Dec 2026
 
 **File:** `LoggingEmailService.cs:14-18`
 
 `IEmailService.SendOtpAsync` logs the OTP via `ILogger.LogInformation`. No SMTP or email API is wired. Password-reset, signup OTPs, and future notification emails are silently dropped in all environments. CONFIRMED.
+
+**Resolved 11 Dec 2026:** `MailService` sends signup and password-reset codes over SMTP (`Smtp:*` settings).
 
 ---
 
@@ -935,11 +939,13 @@ No sync code writes to `cus_dec_status`, `cus_dec_inspect_status`, `cus_dec_cont
 
 ---
 
-### SVC-6 — High — `ClosedEregService` permanently blocks production master login — CONFIRMED
+### SVC-6 — High — `ClosedEregService` permanently blocks production master login — CONFIRMED — RESOLVED 24 Dec 2026
 
 **File:** `FakeEregService.cs:23-36`
 
 In non-Development environments without `Ereg:UseFake=true`, `ClosedEregService` is used. It always returns `false` and logs `LogError`. Any master with `RequiredEregVerification = true` (pre-activated masters) cannot log in because their credentials can never pass eReg validation. No real eReg HTTP client exists. CONFIRMED.
+
+**Resolved 24 Dec 2026:** `Ereg:UseFake` and the hard-coded password were removed. Development runs `FakeEregService`; elsewhere the real `EregService` runs when `Ereg:ApiUrl` (https) and `Ereg:Secret` are set and are not placeholders, otherwise `ClosedEregService`, which answers "unavailable" (no login attempt used) with a startup warning. The rule is in `EregSetup.cs`.
 
 ---
 
@@ -1030,7 +1036,9 @@ All other Company FKs use Restrict or Cascade. `SetNull` on Company delete would
 
 ### SVC-17 — Low — 24 AdminPortal and infrastructure tables have no service reader or writer — CONFIRMED
 
-Listed in Section D2. All are in the DbContext, all have EF configurations; none are accessed by any application service. These include the entire AdminPortal access-control hierarchy (User, Employee, Group, Module, Menu, etc.), `SystemSerial`, `SystemActivityLog`, `SystemErrorLog`, `SmtpMailSetting`, `MemberActivityLog`, `CustomerSupportTicket`, `CusDecReadyToProcessSetting`, `ReadyToProcessConsignee`, `OfficeCode`, `CompanyStatusDetail`, `CusDecInspectionMapping`, `CusDecInspectionSectionTabStatusMapping`. CONFIRMED.
+Listed in Section D2. All are in the DbContext, all have EF configurations; none are accessed by any application service. These include the entire AdminPortal access-control hierarchy (User, Employee, Group, Module, Menu, etc.), `SystemSerial`, `SystemActivityLog`, `SystemErrorLog`, `SmtpMailSetting`, `CustomerSupportTicket`, `CusDecReadyToProcessSetting`, `ReadyToProcessConsignee`, `OfficeCode`, `CompanyStatusDetail`, `CusDecInspectionMapping`, `CusDecInspectionSectionTabStatusMapping`. CONFIRMED.
+
+**Corrected 24 Dec 2026:** `MemberActivityLog` was in this list and in the 24 of the title. It is in use: see Section D2.
 
 ---
 

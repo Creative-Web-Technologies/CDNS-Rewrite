@@ -6,6 +6,7 @@ using Cdns.Infrastructure.Email;
 using Cdns.Infrastructure.ExternalServices;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
+using Cdns.Infrastructure.Services.Activity;
 using Cdns.Infrastructure.Services.Auth;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -28,6 +29,7 @@ using Cdns.Infrastructure.Services.Profile;
 using Cdns.Infrastructure.Services.Subscriptions;
 using Cdns.Infrastructure.Services.Support;
 using Cdns.Infrastructure.Sync;
+using Cdns.Infrastructure.Services.Members;
 
 
 namespace Cdns.Infrastructure;
@@ -65,21 +67,26 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(8));
         services.AddScoped<ISignupService, SignupService>();
 
-        var useFake = environment.IsDevelopment() || configuration.GetValue<bool>("Ereg:UseFake");
-        if (useFake)
-            services.AddScoped<IEregService, FakeEregService>();
-        else
-            services.AddScoped<IEregService, ClosedEregService>();
+        services.AddEreg(configuration, environment);
+
+        // eReg sync reader. The fake is for Development only: anywhere else, any source but MariaDb
+        // registers nothing, so a sync fails instead of writing made-up companies.
         services.Configure<EregSyncOptions>(configuration.GetSection(EregSyncOptions.SectionName));
         var eregSyncSource = configuration.GetValue<string>($"{EregSyncOptions.SectionName}:Source");
         if (string.Equals(eregSyncSource, "MariaDb", StringComparison.OrdinalIgnoreCase))
             services.AddScoped<IEregTradeUserSource, MariaDbEregTradeUserSource>();
-        else if (environment.IsDevelopment()
-                 || string.Equals(eregSyncSource, "Fake", StringComparison.OrdinalIgnoreCase))
-        services.AddScoped<IEregTradeUserSource, FakeEregTradeUserSource>();
+        else if (environment.IsDevelopment())
+            services.AddScoped<IEregTradeUserSource, FakeEregTradeUserSource>();
 
         services.AddEmail(configuration);
         services.AddScoped<IAuthResultIssuer, MemberLoginSessionIssuer>();
+        services.AddScoped<IMemberActivityLogger, MemberActivityLogger>();
+        // Singleton: its line limit and name-tag key are shared by every request.
+        services.AddSingleton<RefusedLoginLog>();
+        // Attempt counter and lock on member_users (survives restarts, shared by instances).
+        services.AddScoped<ILoginLockoutStore, LoginLockoutStore>();
+        services.AddSingleton<EmailedCodeSender>();
+        services.AddScoped<ILoginOtpService, LoginOtpService>();
         services.AddScoped<ILoginService, LoginService>();
         services.AddScoped<IMasterActivationService, MasterActivationService>();
         services.AddScoped<IPasswordResetService, PasswordResetService>();
@@ -95,8 +102,10 @@ public static class DependencyInjection
         services.AddScoped<ISubscriptionAccessService, SubscriptionAccessService>();
         services.AddScoped<IMasterSubscriptionRequestService, MasterSubscriptionRequestService>();
         services.AddScoped<IMasterSubscriptionService, MasterSubscriptionService>();
+        services.AddScoped<IMasterMemberService, MasterMemberService>();
         services.AddScoped<CusDecSubscriptionScope>();
         services.AddScoped<ICusDecService, CusDecService>();
+        services.AddScoped<ICusDecAutoCompleteService, CusDecAutoCompleteService>();
         services.AddScoped<IContainerService, ContainerService>();
 
         // Member-portal "other sections": notifications, support, settings.
@@ -111,16 +120,40 @@ public static class DependencyInjection
         return services;
     }
 
+    /// <summary>Registers the one eReg service <see cref="EregSetup"/> chose for this environment.</summary>
+    private static void AddEreg(
+        this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
+    {
+        var setup = EregSetup.From(configuration, environment);
+        services.AddSingleton(setup);
+
+        switch (setup.Mode)
+        {
+            case EregMode.Fake:
+                services.AddScoped<IEregService, FakeEregService>();
+                break;
+            case EregMode.Real:
+                services.AddHttpClient<IEregService, EregService>(client => client.Timeout = EregSetup.Timeout)
+                    // A redirect must not carry the credentials to another address; it counts as unavailable.
+                    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })
+                    // No client logging (address, headers, exceptions): EregService logs the status code only.
+                    .RemoveAllLoggers();
+                break;
+            default:
+                services.AddScoped<IEregService, ClosedEregService>();
+                break;
+        }
+    }
+
     /// <summary>
-    /// SMTP options (bound from "Smtp", validated at startup) and the mail service. Shared by the
-    /// API and the Worker; with Smtp:Enabled=false nothing is required, so the Worker starts.
+    /// SMTP options (bound from "Smtp" and validated when sending) and the mail service. Shared
+    /// by the API and the Worker; with Smtp:Enabled=false nothing is required, so the Worker starts.
     /// </summary>
     private static IServiceCollection AddEmail(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<SmtpOptions>()
-            .Bind(configuration.GetSection(SmtpOptions.SectionName))
-            .ValidateOnStart();
-        services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<SmtpOptions>, SmtpOptionsValidator>();
+            .Bind(configuration.GetSection(SmtpOptions.SectionName));
+        services.AddSingleton<SmtpOptionsValidator>();
         services.AddSingleton<ISmtpTransport, SmtpClientTransport>();
         services.AddSingleton<IMailService, MailService>();
         return services;

@@ -9,9 +9,11 @@ export function AuthLogoRow() {
   );
 }
 
-export default function AuthShell({ leftTop, compact = false, wideForm = false, children }) {
+// `portal` marks the Member and Master sign-in pages. On phones they hide the harbour picture
+// and use less empty space (AuthShell.css). The Admin sign-in does not set it.
+export default function AuthShell({ leftTop, compact = false, wideForm = false, portal = false, children }) {
   return (
-    <div className="auth-shell">
+    <div className={`auth-shell${portal ? ' auth-shell--portal' : ''}`}>
       <section className="auth-left">
         <div className={`auth-left-top${compact ? ' auth-left-top--compact' : ''}`}>
           {leftTop}

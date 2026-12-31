@@ -74,7 +74,8 @@ Local setup: copy `src/Cdns.Worker/appsettings.Development.example.json` to `app
 
 ## Deployment checklist
 
-1. Apply migrations up to `EregSyncSchema` (creates the function).
+1. Run a normal database update to the **latest** migration, with no migration name: `dotnet ef database update --project src/Cdns.Infrastructure --startup-project src/Cdns.Api` (from `backend/`). `EregSyncSchema` is included and creates the function.
+   **Never name a migration as the target**: `database update EregSyncSchema` would roll back every later migration and drop its columns and tables.
 2. Set the environment variables above on the server (never in a committed file).
 3. Smoke test against real eReg first: `--ereg-sync-once`, check the log and `task_schedule_app_details`. (Not yet tried against MariaDB 5.5: check the TLS/connector settings.)
 4. Then set `EregSync__Enabled=true` and start the Worker.
@@ -85,4 +86,4 @@ Local setup: copy `src/Cdns.Worker/appsettings.Development.example.json` to `app
 - Team to confirm: `default_subscription_type = 1` and `first_name = ''` for new masters (copied from legacy).
 - Teammates: every other path that saves or searches member emails must use `lower(trim(email))` (spec A8).
 - Not built yet: alerting on failed runs; reporting eReg email changes (spec D5).
-- Worker: `ValidateOnBuild` is off because `AddInfrastructure` also registers web-only services. Cleaner fix: split it into shared and Api-only parts.
+- Worker: `ValidateOnBuild` is no longer turned off. `WorkerSetup.cs` registers the two services that only the Api provided, so the Worker passes the normal startup check in Development.

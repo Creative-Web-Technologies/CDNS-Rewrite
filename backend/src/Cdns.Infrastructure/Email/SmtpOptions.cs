@@ -1,6 +1,6 @@
 namespace Cdns.Infrastructure.Email;
 
-/// <summary>StartTls is the legacy EmailSsl=1 (SmtpClient.EnableSsl = true); None is EmailSsl=0.</summary>
+/// <summary>StartTls enables SMTP transport encryption; None leaves it disabled.</summary>
 public enum SmtpTlsMode
 {
     None,
@@ -9,7 +9,9 @@ public enum SmtpTlsMode
 
 /// <summary>
 /// Bound from the "Smtp" section; environment variables Smtp__* override the json files.
-/// Smtp:Enabled replaces legacy's SmtpMailSetting "row 1001" gate; that table is not read.
+/// The mail sender uses configuration rather than querying SMTP settings from the database.
+/// Gmail submission uses smtp.gmail.com:587 with StartTls and requires a Gmail App Password;
+/// placeholder credentials are rejected during SMTP authentication.
 /// </summary>
 public sealed class SmtpOptions
 {
@@ -20,10 +22,10 @@ public sealed class SmtpOptions
     public int Port { get; set; } = 25;
     public SmtpTlsMode TlsMode { get; set; } = SmtpTlsMode.None;
 
-    /// <summary>Optional. When empty the login name is <see cref="FromAddress"/>, as legacy did.</summary>
+    /// <summary>Optional. When empty, the login name defaults to <see cref="FromAddress"/>.</summary>
     public string? Username { get; set; }
 
-    /// <summary>Environment variable (Smtp__Password) or user-secrets only; never a committed file.</summary>
+    /// <summary>Use an App Password via user-secrets or ignored local settings; never commit it.</summary>
     public string? Password { get; set; }
 
     /// <summary>Header From and envelope sender.</summary>

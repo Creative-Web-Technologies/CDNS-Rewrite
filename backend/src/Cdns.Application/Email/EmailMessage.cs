@@ -18,8 +18,8 @@ public sealed record EmailMessage
     public string? TextBody { get; init; }
 
     /// <summary>
-    /// Written to the log only when SMTP is disabled in Development (for example the OTP, so a
-    /// developer can finish signup without a mail server). Never logged in any other case.
+    /// The one-time code, set on code emails only. In Development the mail service prints it before
+    /// sending, because test addresses are not real. Never logged outside Development.
     /// </summary>
-    public string? DevelopmentLogNote { get; init; }
+    public string? OneTimeCode { get; init; }
 }

@@ -1,12 +1,13 @@
 using Cdns.Application.Feature.Dashboard;
 using Cdns.Infrastructure.Persistence;
+using Cdns.Infrastructure.Services.Cusdec;
 
 namespace Cdns.Infrastructure.Services.Dashboard;
 
 /// <summary>
 /// Builds the complete member declaration status count query.
 /// Called by MemberDashboardService and the SQL translation test.
-/// Cancelled detection uses correlated EXISTS subqueries via HasCancelledStatus.
+/// Cancelled comes from the shared rule in <see cref="CusDecOutcomes"/>.
 /// Rank: 0=Cancelled, 1=InProgress, 2=Completed. MIN wins across both sides.
 /// </summary>
 internal static class DeclarationStatusQuery
@@ -19,58 +20,44 @@ internal static class DeclarationStatusQuery
     /// </summary>
     internal static IQueryable<DeclarationStatusCounts> Build(
         CdnsDbContext db,
+        CusDecFinishingRules rules,
         long memberId,
         IReadOnlyList<int> declCompanyIds,
         IReadOnlyList<int> consCompanyIds)
     {
-        var cancelledPred = CusDecSpecifications.HasCancelledStatus(db);
-
         // Declarant side: completed by me (rank 2), claimed by me and open (rank 1),
         // or claimed/completed by me and cancelled (rank 0, wins via MIN).
-        var declRows = db.CusDecs
-            .Where(c =>
-                c.DeclarantCompanyId.HasValue &&
-                declCompanyIds.Contains(c.DeclarantCompanyId.Value) &&
-                c.DeclarantDisclaimedById == null)
-            .Select(c => new
-            {
-                c.CusDecId,
-                c.DeclarantClaimedById,
-                c.DeclarantCompletedById,
-                // correlated EXISTS via HasCancelledStatus; generates EXISTS on cus_dec_id
-                IsCancelled = db.CusDecs.Where(cc => cc.CusDecId == c.CusDecId).Any(cancelledPred),
-            })
+        var declRows = CusDecOutcomes.For(db, rules, db.CusDecs
+                .Where(c =>
+                    c.DeclarantCompanyId.HasValue &&
+                    declCompanyIds.Contains(c.DeclarantCompanyId.Value) &&
+                    c.DeclarantDisclaimedById == null &&
+                    (c.DeclarantCompletedById == memberId || c.DeclarantClaimedById == memberId)))
             .Where(x =>
-                x.DeclarantCompletedById == memberId ||
-                (x.DeclarantClaimedById == memberId &&
-                 (x.DeclarantCompletedById == null || x.IsCancelled)))
+                x.CusDec.DeclarantCompletedById == memberId ||
+                x.CusDec.DeclarantCompletedById == null ||
+                x.CountsAsExit == false)
             .Select(x => new
             {
-                x.CusDecId,
-                Rank = x.IsCancelled ? 0 : x.DeclarantCompletedById == memberId ? 2 : 1,
+                x.CusDec.CusDecId,
+                Rank = x.CountsAsExit == false ? 0 : x.CusDec.DeclarantCompletedById == memberId ? 2 : 1,
             });
 
         // Consignee side — same rank rules.
-        var consRows = db.CusDecs
-            .Where(c =>
-                c.ConsigneeCompanyId.HasValue &&
-                consCompanyIds.Contains(c.ConsigneeCompanyId.Value) &&
-                c.ConsigneeDisclaimedById == null)
-            .Select(c => new
-            {
-                c.CusDecId,
-                c.ConsigneeClaimedById,
-                c.ConsigneeCompletedById,
-                IsCancelled = db.CusDecs.Where(cc => cc.CusDecId == c.CusDecId).Any(cancelledPred),
-            })
+        var consRows = CusDecOutcomes.For(db, rules, db.CusDecs
+                .Where(c =>
+                    c.ConsigneeCompanyId.HasValue &&
+                    consCompanyIds.Contains(c.ConsigneeCompanyId.Value) &&
+                    c.ConsigneeDisclaimedById == null &&
+                    (c.ConsigneeCompletedById == memberId || c.ConsigneeClaimedById == memberId)))
             .Where(x =>
-                x.ConsigneeCompletedById == memberId ||
-                (x.ConsigneeClaimedById == memberId &&
-                 (x.ConsigneeCompletedById == null || x.IsCancelled)))
+                x.CusDec.ConsigneeCompletedById == memberId ||
+                x.CusDec.ConsigneeCompletedById == null ||
+                x.CountsAsExit == false)
             .Select(x => new
             {
-                x.CusDecId,
-                Rank = x.IsCancelled ? 0 : x.ConsigneeCompletedById == memberId ? 2 : 1,
+                x.CusDec.CusDecId,
+                Rank = x.CountsAsExit == false ? 0 : x.CusDec.ConsigneeCompletedById == memberId ? 2 : 1,
             });
 
         IQueryable<int> minRankQuery;

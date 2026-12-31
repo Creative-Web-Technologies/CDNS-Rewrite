@@ -35,10 +35,10 @@ WHERE cus_dec_external_system_number >= 960000001;
 
 
 -- =============================================================================
--- SECTION B: Hidden status mapping  (code 600)
+-- SECTION B: Hidden status mapping  (Internal check; '600' before status-words-convert.sql)
 -- =============================================================================
 DELETE FROM cus_dec_status_mappings
-WHERE asycuda_status = '600'
+WHERE asycuda_status IN ('Internal check', '600')
   AND cdns_status    = 'Internal check';
 
 

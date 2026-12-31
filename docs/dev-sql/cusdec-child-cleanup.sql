@@ -12,7 +12,7 @@
 --   cus_dec_inspections            – SEED- frd_nfr marker
 --   cus_dec_taxes                  – SEED- tax_code marker
 --
--- Never deletes: pre-existing statuses, existing code-700 rows seeded by
+-- Never deletes: pre-existing statuses, existing Totally exited rows seeded by
 -- MemberPortalSeedData, or any row outside the reserved ext_num bands.
 -- =============================================================================
 

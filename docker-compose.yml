@@ -20,10 +20,12 @@ services:
     working_dir: /src
     volumes:
       - ./backend:/src/backend
+      - admin_data_protection_keys:/var/lib/cdns/dataprotection
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://0.0.0.0:5030
       ConnectionStrings__Default: "Host=postgres;Port=5432;Database=cdns_dev;Username=cdns;Password=AdminDb-7mP4!kQ9z2"
+      DataProtection__KeyRingPath: "/var/lib/cdns/dataprotection"
     depends_on:
       postgres:
         condition: service_healthy
@@ -33,3 +35,4 @@ services:
 
 volumes:
   postgres_data:
+  admin_data_protection_keys:

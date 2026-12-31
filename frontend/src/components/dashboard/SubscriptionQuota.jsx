@@ -1,8 +1,13 @@
-import { Link, useNavigate } from 'react-router-dom';
-import { BadgeCheck } from 'lucide-react';
-import { Card, EmptyState, Button } from '../ui';
+import { useNavigate } from 'react-router-dom';
+import { AlertCircle, BadgeCheck, RefreshCw } from 'lucide-react';
+import { Card, EmptyState, Button, Pill } from '../ui';
+import CardLink from './CardLink';
 import Skeleton from './Skeleton';
-import { formatNumber, formatDate } from './format';
+import { countOf, formatNumber } from './format';
+import { colomboDateTime, daysUntil } from '../../lib/colomboTime';
+
+const MAX_ITEMS = 2;
+const EXPIRES_SOON_DAYS = 30;
 
 function MiniTiles({ counts }) {
   const tiles = [
@@ -22,19 +27,53 @@ function MiniTiles({ counts }) {
   );
 }
 
-// SubscriptionQuota (member only) — Pending/Active/Expired tiles at the top,
-// then one of three body states: active subscription details, pending-only
-// message, or an empty state inviting the member to request a subscription.
-export default function SubscriptionQuota({ nearest, counts, loading }) {
+function daysLeftText(days) {
+  return days === 0 ? 'Last day' : `${countOf(days, 'day')} left`;
+}
+
+// Up to two active subscriptions, the one that expires first at the top.
+function ActiveList({ subscriptions }) {
+  const sorted = [...subscriptions].sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate));
+  const more = sorted.length - MAX_ITEMS;
+
+  return (
+    <>
+      <ul className="dash-quota__sub-list">
+        {sorted.slice(0, MAX_ITEMS).map((s) => {
+          const days = daysUntil(s.expiryDate);
+          return (
+            <li className="dash-quota__sub-item" key={s.memberSubscriptionId}>
+              <div className="dash-quota__sub-text">
+                <span className="dash-quota__sub-company" title={s.companyName}>{s.companyName}</span>
+                <span className="dash-quota__sub-meta">{s.subscriptionType}</span>
+              </div>
+              <div className="dash-quota__sub-end">
+                <span className="dash-quota__sub-meta">Expires {colomboDateTime(s.expiryDate, false)}</span>
+                {days <= EXPIRES_SOON_DAYS && <Pill tone="amber">{daysLeftText(days)}</Pill>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {more > 0 && <p className="dash-quota__more">+{formatNumber(more)} more</p>}
+    </>
+  );
+}
+
+// SubscriptionQuota (member only) — "Subscriptions": Pending/Active/Expired tiles, then the
+// active subscriptions. `counts` comes from the dashboard summary. `list` is the result of
+// useDashboardSummary for /api/member/subscriptions: the summary itself names only the
+// subscription that expires first, and both use the same rule for "active".
+export default function SubscriptionQuota({ counts, list, loading }) {
   const navigate = useNavigate();
 
   if (loading) {
     return (
-      <Card eyebrow="Subscription" title="Subscription quota">
+      <Card title="Subscriptions">
         <div className="dash-quota__tiles">
-          {[0, 1, 2].map((i) => <Skeleton key={i} h={52} radius={8} />)}
+          {[0, 1, 2].map((i) => <Skeleton key={i} h={41} radius={8} />)}
         </div>
-        <Skeleton h={52} w="100%" radius={8} />
+        <Skeleton h={48} radius={8} />
       </Card>
     );
   }
@@ -43,48 +82,47 @@ export default function SubscriptionQuota({ nearest, counts, loading }) {
   const pending = counts?.pending ?? 0;
 
   return (
-    <Card eyebrow="Subscription" title="Subscription quota">
+    <Card title="Subscriptions">
       <MiniTiles counts={counts} />
 
       {active > 0 && (
         <>
-          {nearest && (
-            <div className="dash-quota__sub-list">
-              <div className="dash-quota__sub-item">
-                <span className="dash-quota__sub-company">{nearest.companyName}</span>
-                <span className="dash-quota__sub-expiry">Expires {formatDate(nearest.expiryDate)}</span>
-              </div>
+          {list.status === 'loading' && (
+            <div className="dash-skel-list">
+              {Array.from({ length: Math.min(active, MAX_ITEMS) }, (_, i) => <Skeleton key={i} h={48} radius={8} />)}
             </div>
           )}
-          <div className="dash-quota__viewall">
-            <Link className="dash-quota__link" to="/member/subscriptions">
-              View all subscriptions
-            </Link>
-          </div>
+          {list.status === 'error' && (
+            <div className="dash-quota__error" role="alert">
+              <AlertCircle size={16} aria-hidden="true" />
+              <span>Couldn’t load the list.</span>
+              <Button variant="secondary" size="sm" icon={RefreshCw} onClick={list.reload}>Retry</Button>
+            </div>
+          )}
+          {list.status === 'ready' && <ActiveList subscriptions={list.summary ?? []} />}
+          <CardLink to="/member/subscriptions">View all subscriptions</CardLink>
         </>
       )}
 
-      {active === 0 && pending > 0 && (
-        <div className="dash-quota__pending-msg">
-          {pending === 1 ? '1 request awaiting approval' : `${formatNumber(pending)} requests awaiting approval`}
-          {' — '}
-          <Link className="dash-quota__link" to="/member/requests">view requests</Link>
-        </div>
-      )}
-
-      {active === 0 && pending === 0 && (
-        <div className="dash-card-empty">
-          <EmptyState
-            icon={BadgeCheck}
-            message="Request a subscription to a company to start tracking declarations."
-            className="dash-empty--compact"
-            action={(
-              <Button onClick={() => navigate('/member/requests/new')}>
-                Request a subscription
-              </Button>
-            )}
-          />
-        </div>
+      {active === 0 && (
+        <>
+          <div className="dash-card-empty">
+            <EmptyState
+              icon={BadgeCheck}
+              title="No active subscriptions"
+              message={pending > 0
+                ? `${countOf(pending, 'request')} awaiting approval.`
+                : 'Request a subscription to a company to start tracking CusDecs.'}
+              className="dash-empty--compact"
+              action={pending > 0 ? undefined : (
+                <Button onClick={() => navigate('/member/requests/new')}>
+                  Request a subscription
+                </Button>
+              )}
+            />
+          </div>
+          {pending > 0 && <CardLink to="/member/requests">View requests</CardLink>}
+        </>
       )}
     </Card>
   );

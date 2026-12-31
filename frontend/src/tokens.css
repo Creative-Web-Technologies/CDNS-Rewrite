@@ -3,13 +3,14 @@
 
 :root {
   /* Core palette */
-  --bg: #E3F2FD;
+  --bg: #E6F2FC;
   --surface: #FFFFFF;
   --line: #E1EAEF;
   --ink: #0F2A35;
   --muted: #536974;
   --primary: #1C4E5E;
   --primary-soft: #E4F0F4;
+  --line-strong: #C3D3DC;
   --chart: #2F6F7E;
 
   /* Pill tones — each tone has a soft background and a readable foreground */

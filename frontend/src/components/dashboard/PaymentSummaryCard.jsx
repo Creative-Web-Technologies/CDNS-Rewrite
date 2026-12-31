@@ -14,7 +14,7 @@ export default function PaymentSummaryCard({ payment, loading }) {
   ];
 
   return (
-    <Card eyebrow="Payments" title="Payment summary">
+    <Card title="Payment summary">
       {loading ? (
         <div className="dash-pay">
           {rows.map((r) => <Skeleton key={r.label} h={34} radius={8} />)}

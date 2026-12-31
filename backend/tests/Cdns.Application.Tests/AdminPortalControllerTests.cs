@@ -1,4 +1,5 @@
 using Cdns.Api.Controllers;
+using Cdns.Application.Feature.EmployeeAccounts;
 using Cdns.Domain.Entities.AdminPortal;
 using Cdns.Domain.Entities.CusdecTables;
 using Cdns.Infrastructure.Persistence;
@@ -15,6 +16,27 @@ namespace Cdns.Application.Tests;
 
 public sealed class AdminPortalControllerTests
 {
+    private sealed class UnusedEmployeeAccountService : IEmployeeAccountService
+    {
+        private static Task<EmployeeAccountActionResult> NotUsed() =>
+            Task.FromResult(EmployeeAccountActionResult.Failed("Unused", "Unused", "Unused"));
+
+        public Task<EmployeeAccountActionResult> CreateUserAsync(
+            long employeeId, long createdByEmployeeId, CancellationToken ct = default) => NotUsed();
+
+        public Task<EmployeeAccountActionResult> SendPasswordResetAsync(
+            long employeeId, long requestedByEmployeeId, CancellationToken ct = default) => NotUsed();
+
+        public Task<EmployeeAccountActionResult> ResendActivationEmailAsync(
+            long employeeId, long requestedByEmployeeId, CancellationToken ct = default) => NotUsed();
+
+        public Task<EmployeeAccountActionResult> ActivateUserAsync(
+            string activationKey, string activationCode, string password, CancellationToken ct = default) => NotUsed();
+
+        public Task<EmployeeAccountActionResult> ResetPasswordAsync(
+            string activationKey, string activationCode, string password, CancellationToken ct = default) => NotUsed();
+    }
+
     private static CdnsDbContext CreateInMemoryDbContext()
     {
         var options = new DbContextOptionsBuilder<CdnsDbContext>()
@@ -28,6 +50,7 @@ public sealed class AdminPortalControllerTests
         => new(
             db,
             new TestPasswordHasher(),
+            new UnusedEmployeeAccountService(),
             new TestWebHostEnvironment(),
             NullLogger<AdminPortalController>.Instance);
 

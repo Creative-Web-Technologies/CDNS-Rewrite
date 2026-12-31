@@ -10,8 +10,6 @@ const UNAUTHORIZED_EXEMPT = [
   '/api/auth/login',
   '/api/admin/auth/login',
 ];
-const LOGIN_ENDPOINTS = ['/api/auth/login', '/api/admin/auth/login'];
-const AUTH_TOKEN_KEY = 'cdns_admin_token';
 
 // AuthContext registers a handler here so a 401 can clear the in-memory user
 // before we hard-navigate to /login.
@@ -24,7 +22,6 @@ function handleUnauthorized(url) {
   if (UNAUTHORIZED_EXEMPT.some((path) => url.startsWith(path))) return;
 
   // Clear the current user, then return to the login page for the current portal.
-  clearAuthToken();
   if (onUnauthorized) onUnauthorized();
   const pathname = window.location.pathname.toLowerCase();
   const isAdminPath =
@@ -37,32 +34,11 @@ function handleUnauthorized(url) {
   }
 }
 
-export function getAuthToken() {
-  return localStorage.getItem(AUTH_TOKEN_KEY);
-}
-
-export function setAuthToken(token) {
-  if (typeof token !== 'string' || token.length === 0) {
-    throw new TypeError('A non-empty access token is required.');
-  }
-  localStorage.setItem(AUTH_TOKEN_KEY, token);
-}
-
-export function clearAuthToken() {
-  localStorage.removeItem(AUTH_TOKEN_KEY);
-}
-
 async function request(url, options, responseType = 'json') {
   const headers = new Headers(options.headers);
-  const token = getAuthToken();
-  if (token && !LOGIN_ENDPOINTS.some((path) => url.startsWith(path))) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
-
   const res = await fetch(url, { credentials: 'include', ...options, headers });
 
   if (res.status === 401) {
-    clearAuthToken();
     handleUnauthorized(url);
   }
 
@@ -76,20 +52,29 @@ async function request(url, options, responseType = 'json') {
       data.message || validationMessages[0] || data.title || `HTTP ${res.status}`,
     );
     error.status = res.status;
+    error.title = data.title;
+    error.alertType = data.alertType;
     // Surface code from both plain { code } bodies and ProblemDetails { extensions: { code } }
     error.code = data.code ?? data.extensions?.code;
     error.field = data.field;
+    // The whole error body, for callers that need more than the code (e.g. a conflict's current row).
+    error.data = data;
     // Set by rate-limited responses (429), e.g. signup resend.
     error.retryAfterSeconds = data.retryAfterSeconds;
     throw error;
   }
 
   if (responseType === 'blob') return res.blob();
-  return res.json().catch(() => null);
+  return res.json().catch((error) => {
+    // Timed out while the body was arriving: a failure, not an empty answer.
+    if (options.signal?.aborted) throw error;
+    return null;
+  });
 }
 
-export function apiGet(url) {
-  return request(url, { method: 'GET' });
+// `signal` is optional: an AbortSignal that gives up on the request (e.g. a timeout).
+export function apiGet(url, { signal } = {}) {
+  return request(url, { method: 'GET', signal });
 }
 
 export function apiGetBlob(url) {

@@ -1,3 +1,4 @@
+using Cdns.Application.Email;
 using Cdns.Infrastructure.Email;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -6,7 +7,7 @@ using Microsoft.Extensions.Options;
 
 namespace Cdns.Infrastructure.Tests.Email;
 
-/// <summary>Binding, validation and startup behaviour of the "Smtp" section. No network, no database.</summary>
+/// <summary>Binding and validation of the "Smtp" section. No network, no database.</summary>
 public class SmtpOptionsTests
 {
     private static ValidateOptionsResult Validate(SmtpOptions o) => new SmtpOptionsValidator().Validate(null, o);
@@ -54,6 +55,25 @@ public class SmtpOptionsTests
     {
         var o = ValidEnabled(); o.Port = port;
         Assert.True(Validate(o).Succeeded);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(int.MaxValue)]
+    public void Enabled_InvalidTimeout_FailsNamingKey(int timeout)
+    {
+        var o = ValidEnabled();
+        o.TimeoutSeconds = timeout;
+        Assert.Contains("Smtp:TimeoutSeconds", Validate(o).FailureMessage);
+    }
+
+    [Fact]
+    public void Enabled_InvalidTlsMode_FailsNamingKey()
+    {
+        var o = ValidEnabled();
+        o.TlsMode = (SmtpTlsMode)99;
+        Assert.Contains("Smtp:TlsMode", Validate(o).FailureMessage);
     }
 
     [Theory]
@@ -147,8 +167,14 @@ public class SmtpOptionsTests
         var configuration = new ConfigurationBuilder().AddJsonFile(path, optional: false).Build();
 
         var o = Bind(configuration);
+        var gmailExample = relativePath.EndsWith(".example.json", StringComparison.Ordinal);
         Assert.False(o.Enabled);
-        Assert.Equal(25, o.Port);
+        Assert.Equal(gmailExample ? 587 : 25, o.Port);
+        if (gmailExample)
+        {
+            Assert.Equal("smtp.gmail.com", o.Host);
+            Assert.Equal(SmtpTlsMode.StartTls, o.TlsMode);
+        }
         Assert.Equal(15, o.TimeoutSeconds);
         Assert.Null(configuration["Smtp:Password"]);
     }
@@ -161,7 +187,7 @@ public class SmtpOptionsTests
         return dir?.FullName ?? throw new InvalidOperationException("Cdns.slnx not found above the test folder.");
     }
 
-    // ── Startup (Worker-style host, Production) ──────────────────────────
+    // ── Invalid settings surface through the mail result ─────────────────
 
     private static IHost BuildHost(Dictionary<string, string?> smtp)
     {
@@ -193,7 +219,7 @@ public class SmtpOptionsTests
     }
 
     [Fact]
-    public async Task Host_FailsAtStartup_NamingKey_WhenEnabledWithoutHost()
+    public async Task HostStarts_WhenSmtpIsMisconfigured_AndMailReturnsFailure()
     {
         using var host = BuildHost(new()
         {
@@ -201,7 +227,18 @@ public class SmtpOptionsTests
             ["Smtp:FromAddress"] = "noreply@example.test"
         });
 
-        var ex = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
-        Assert.Contains("Smtp:Host", ex.Message);
+        await host.StartAsync();
+        var mail = host.Services.GetRequiredService<IMailService>();
+
+        var result = await mail.SendEmailAsync(new EmailMessage
+        {
+            Type = "MisconfiguredSmtpTest",
+            To = ["recipient@example.test"],
+            Subject = "Test",
+            HtmlBody = "<p>Test</p>"
+        });
+
+        Assert.Equal(MailSendStatus.Failed, result.Status);
+        await host.StopAsync();
     }
 }

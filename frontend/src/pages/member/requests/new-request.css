@@ -13,6 +13,10 @@
   cursor: pointer;
   padding: 4px 0;
 }
+/* Touch: 44px tap area. The negative margin keeps the spacing as it was. */
+@media (pointer: coarse) {
+  .nr-back { min-height: 44px; margin-block: -9px; }
+}
 .nr-back:hover { color: var(--primary); }
 
 .nr-layout {
@@ -44,6 +48,11 @@
   transition: border-color 0.15s;
 }
 .nr-input:focus { border-color: var(--primary); }
+.nr-input[aria-invalid="true"] { border-color: var(--pill-red-fg); }
+/* Touch: 16px text would widen the box and push the button further out. Fits 9 digits. */
+@media (pointer: coarse) {
+  .nr-input { min-width: 120px; }
+}
 
 .nr-textarea {
   width: 100%;
@@ -102,6 +111,15 @@
   border-radius: var(--radius-sm);
   padding: 10px 14px;
   font-size: 14px;
+}
+
+/* Phones: the look-up button goes under the TIN field and the type cards stack.
+   flex: none, because flex: 1 would set their height in a column. */
+@media (max-width: 768px) {
+  .nr-tin-row,
+  .nr-type-cards { flex-direction: column; }
+  .nr-input { flex: none; width: 100%; }
+  .nr-type-card { flex: none; }
 }
 
 .nr-form-actions { display: flex; gap: 10px; }
