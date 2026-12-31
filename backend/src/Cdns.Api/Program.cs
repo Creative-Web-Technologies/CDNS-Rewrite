@@ -4,12 +4,14 @@ using Cdns.Api.Endpoints.Dev;
 using Cdns.Api.Filters;
 using Cdns.Api.Middleware;
 using Cdns.Api.Security;
+using Cdns.Application.Feature.EmployeeAccounts;
 using Cdns.Application.Interfaces;
 using Cdns.Infrastructure;
 using Cdns.Infrastructure.ExternalServices;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Persistence.Seed;
 using Cdns.Infrastructure.Security;
+using Cdns.Infrastructure.Services.AdminPortal;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -26,6 +28,8 @@ builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<LoginAttemptTracker>();
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
+// API only: it needs Data Protection (below), which the Worker does not register.
+builder.Services.AddScoped<IEmployeeAccountService, EmployeeAccountService>();
 
 builder.Services.AddSingleton<AdminSessionBlockList>();
 
