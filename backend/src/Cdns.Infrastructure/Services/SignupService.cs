@@ -222,9 +222,9 @@ public class SignupService : ISignupService
         _dbContext.TemporaryMembers.Add(tempMember);
         await _dbContext.SaveChangesAsync();
 
-        var sent = await _mail.SendEmailAsync(
+        var sendResult = await _mail.SendEmailAsync(
             AuthEmailTemplates.SignupOtp(email, otp, (int)OtpChallengeStore.CodeLifetime.TotalMinutes));
-        if (!sent)
+        if (sendResult.Status == MailSendStatus.Failed)
         {
             await DiscardUnsentSignupAsync(tempMember, email, permit);
             return new RegisterResponse

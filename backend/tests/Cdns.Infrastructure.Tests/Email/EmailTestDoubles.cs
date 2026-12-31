@@ -68,18 +68,29 @@ internal sealed class FakeSmtpTransport : ISmtpTransport
     }
 }
 
-/// <summary>An IMailService that returns a fixed answer and keeps the messages.</summary>
-internal sealed class FakeMailService(bool result) : IMailService
+/// <summary>An IMailService that returns a fixed outcome and keeps the messages.</summary>
+internal sealed class FakeMailService : IMailService
 {
+    private readonly MailSendResult _result;
+
+    public FakeMailService(bool result)
+        : this(result ? MailSendResult.Delivered() : MailSendResult.Failure("TestFailure"))
+    {
+    }
+
+    public FakeMailService(MailSendResult result)
+    {
+        _result = result;
+    }
+
     public List<EmailMessage> Sent { get; } = new();
 
     /// <summary>The code in the last email, as its reader sees it. The database never holds it.</summary>
     public string Code => EmailCode.In(Sent[^1].TextBody!);
-
-    public Task<bool> SendEmailAsync(EmailMessage message, CancellationToken ct = default)
+    public Task<MailSendResult> SendEmailAsync(EmailMessage message, CancellationToken ct = default)
     {
         Sent.Add(message);
-        return Task.FromResult(result);
+        return Task.FromResult(_result);
     }
 }
 

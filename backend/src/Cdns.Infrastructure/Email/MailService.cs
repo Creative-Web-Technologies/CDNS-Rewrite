@@ -22,7 +22,7 @@ public interface ISmtpTransport
     Task SendAsync(SmtpSendSettings settings, MailMessage message, CancellationToken ct);
 }
 
-/// <summary>One new <see cref="SmtpClient"/> per send, disposed afterwards (as legacy did).</summary>
+/// <summary>Creates and disposes one <see cref="SmtpClient"/> per send.</summary>
 public sealed class SmtpClientTransport : ISmtpTransport
 {
     public async Task SendAsync(SmtpSendSettings settings, MailMessage message, CancellationToken ct)
@@ -36,7 +36,7 @@ public sealed class SmtpClientTransport : ISmtpTransport
             Timeout = settings.TimeoutMilliseconds
         };
         // SmtpClient only logs in when the server advertises AUTH; otherwise it sends without
-        // logging in, which is how legacy behaved.
+        // logging in, which allows unauthenticated SMTP relays when configured that way.
         if (settings.Credentials is not null)
             client.Credentials = settings.Credentials;
 
@@ -45,63 +45,104 @@ public sealed class SmtpClientTransport : ISmtpTransport
 }
 
 /// <summary>
-/// The legacy SendSmtpMail, on System.Net.Mail: build the message, open a client, send.
-/// Without legacy's faults: it has a timeout, logs every failure, never reports a failed send
-/// as sent, adds each recipient once, skips null lists, and reads no hard-coded host or login.
+/// Sends email with System.Net.Mail, applies a timeout, logs failures without message content,
+/// deduplicates recipients, and uses the configured host and sender identity.
 /// </summary>
 public sealed class MailService(
     IOptions<SmtpOptions> options,
     ISmtpTransport transport,
     IHostEnvironment environment,
-    ILogger<MailService> logger) : IMailService
+    ILogger<MailService> logger,
+    SmtpOptionsValidator validator) : IMailService
 {
-    public async Task<bool> SendEmailAsync(EmailMessage message, CancellationToken ct = default)
+    public async Task<MailSendResult> SendEmailAsync(EmailMessage message, CancellationToken ct = default)
     {
-        var settings = options.Value;
         var recipient = EmailMask.MaskRecipients(message);
+        SmtpOptions? settings = null;
 
         // Development only: test addresses are not real, so the code is printed before the send,
-        // whether SMTP is on, off or failing. An email that is not delivered then still counts as
-        // sent, or signup would cancel the code just printed. Never true outside Development.
+        // whether SMTP is on, off or failing. An email that is not delivered is then reported as
+        // skipped, not failed, so signup does not cancel the code just printed.
+        // Never true outside Development.
         var codePrinted = environment.IsDevelopment() && !string.IsNullOrEmpty(message.OneTimeCode);
         if (codePrinted)
             logger.LogInformation("Development only: the {EmailType} code for {Recipient} is {OneTimeCode}",
                 message.Type, recipient, message.OneTimeCode);
 
-        if (!settings.Enabled)
-        {
-            logger.LogWarning(
-                "Email {EmailType} to {Recipient}: email not sent, SMTP disabled (Smtp:Enabled is false)",
-                message.Type, recipient);
-            return codePrinted;
-        }
-
         try
         {
+            settings = options.Value;
+            var validation = validator.Validate(Options.DefaultName, settings);
+            if (validation.Failed)
+            {
+                var reason = string.Join("; ", validation.Failures);
+                LogOutcome(settings, message.Type, recipient, "Failed:ConfigurationValidation", LogLevel.Warning, reason);
+                return codePrinted ? MailSendResult.Skipped() : MailSendResult.Failure("ConfigurationInvalid");
+            }
+
+            if (!settings.Enabled)
+            {
+                if (environment.IsDevelopment())
+                {
+                    LogOutcome(
+                        settings,
+                        message.Type,
+                        recipient,
+                        "Skipped:Disabled",
+                        LogLevel.Information);
+                    return MailSendResult.Skipped();
+                }
+
+                LogOutcome(settings, message.Type, recipient, "Failed:Disabled", LogLevel.Warning, "Smtp:Enabled is false");
+                return MailSendResult.Failure("Disabled");
+            }
+
             using var mail = BuildMailMessage(message, settings);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
 
             await transport.SendAsync(BuildSendSettings(settings), mail, timeout.Token);
 
-            logger.LogInformation("Email {EmailType} to {Recipient}: sent", message.Type, recipient);
-            return true;
+            LogOutcome(settings, message.Type, recipient, "Sent", LogLevel.Information);
+            return MailSendResult.Delivered();
         }
         catch (Exception ex)
         {
-            // Type, recipient (masked) and error only: never the body, code, link or password.
             var status = (ex as SmtpException ?? ex.InnerException as SmtpException)?.StatusCode;
-            logger.LogWarning(
-                "Email {EmailType} to {Recipient}: not sent, {ExceptionType}, SMTP status {SmtpStatus}",
-                message.Type, recipient, ex.GetType().Name, status?.ToString() ?? "none");
-            return codePrinted;
+            var reason = status is null
+                ? ex.GetType().Name
+                : $"{ex.GetType().Name}:{status}";
+            LogOutcome(settings, message.Type, recipient, $"Failed:{reason}", LogLevel.Warning, reason);
+            return codePrinted ? MailSendResult.Skipped() : MailSendResult.Failure(reason);
         }
+    }
+
+    private void LogOutcome(
+        SmtpOptions? settings,
+        string emailType,
+        string recipient,
+        string outcome,
+        LogLevel level,
+        string? reason = null)
+    {
+        logger.Log(
+            level,
+            "SMTP attempt: EmailType={EmailType}, Enabled={Enabled}, Host={Host}, Port={Port}, TlsMode={TlsMode}, From={From}, To={To}, Outcome={Outcome}, Reason={Reason}",
+            emailType,
+            settings?.Enabled,
+            settings?.Host ?? "<unavailable>",
+            settings?.Port,
+            settings?.TlsMode.ToString() ?? "<unavailable>",
+            settings is null ? "<unavailable>" : StripLineBreaks(settings.FromAddress),
+            recipient,
+            outcome,
+            reason ?? "none");
     }
 
     internal static SmtpSendSettings BuildSendSettings(SmtpOptions settings)
     {
         // Log in only when a username or password is configured; the login name is the
-        // username, or the From address when none is set (legacy always used the From address).
+        // username, or the From address when none is set.
         NetworkCredential? credentials = null;
         if (!string.IsNullOrEmpty(settings.Username) || !string.IsNullOrEmpty(settings.Password))
             credentials = new NetworkCredential(
@@ -117,8 +158,8 @@ public sealed class MailService(
     }
 
     /// <summary>
-    /// Builds the message in legacy order: From, To, Cc, Bcc, Subject, body. Throws on an
-    /// invalid address or no recipient; <see cref="SendEmailAsync"/> turns that into false.
+    /// Builds the message in this order: From, To, Cc, Bcc, Subject, body. Throws on an
+    /// invalid address or no recipient; <see cref="SendEmailAsync"/> turns that into a failure result.
     /// </summary>
     internal static MailMessage BuildMailMessage(EmailMessage message, SmtpOptions settings)
     {

@@ -1,6 +1,9 @@
 export interface ApiError extends Error {
   status?: number;
   details?: unknown;
+  title?: string;
+  alertType?: string;
+  code?: string;
   // The whole error body; a 409 conflict carries the current row as `item`.
   data?: unknown;
 }

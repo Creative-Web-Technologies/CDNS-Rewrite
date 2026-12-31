@@ -134,15 +134,14 @@ public static class DependencyInjection
     }
 
     /// <summary>
-    /// SMTP options (bound from "Smtp", validated at startup) and the mail service. Shared by the
-    /// API and the Worker; with Smtp:Enabled=false nothing is required, so the Worker starts.
+    /// SMTP options (bound from "Smtp" and validated when sending) and the mail service. Shared
+    /// by the API and the Worker; with Smtp:Enabled=false nothing is required, so the Worker starts.
     /// </summary>
     private static IServiceCollection AddEmail(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<SmtpOptions>()
-            .Bind(configuration.GetSection(SmtpOptions.SectionName))
-            .ValidateOnStart();
-        services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<SmtpOptions>, SmtpOptionsValidator>();
+            .Bind(configuration.GetSection(SmtpOptions.SectionName));
+        services.AddSingleton<SmtpOptionsValidator>();
         services.AddSingleton<ISmtpTransport, SmtpClientTransport>();
         services.AddSingleton<IMailService, MailService>();
         return services;

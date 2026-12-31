@@ -70,10 +70,10 @@ public class PasswordResetService : IPasswordResetService
 
         // Sent inline. The endpoint answers 200 whatever happens here.
         var toEmail = ResolveRecipient(memberUser.Member.Email, memberUser.UserName);
-        var sent = await _mail.SendEmailAsync(
+        var sendResult = await _mail.SendEmailAsync(
             AuthEmailTemplates.PasswordResetOtp(toEmail, otp, (int)OtpChallengeStore.CodeLifetime.TotalMinutes),
             ct);
-        if (!sent)
+        if (sendResult.Status == MailSendStatus.Failed)
         {
             // Never delivered: give back the cooldown and the hourly slot.
             _otp.ReleaseSend(AuthCacheKeys.ResetSends(userName), permit);

@@ -10,6 +10,12 @@ public static class AuthCacheKeys
 
     public static string ResetSends(string userName) => $"reset:{NormalizeEmail(userName)}";
 
+    public static string EmployeeActivation(long employeeId) =>
+        $"employee-activation:{employeeId.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+
+    public static string EmployeePasswordReset(long employeeId) =>
+        $"employee-password-reset:{employeeId.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+
     public static string SignupOtp(string signupTokenHash) => $"signup:{signupTokenHash}";
 
     public static string SignupSends(string email) => $"signup:{NormalizeEmail(email)}";

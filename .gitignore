@@ -70,3 +70,6 @@ Thumbs.db
 backend/src/Cdns.Api/uploads/
 
 .env
+
+# Data protection keys (secret)
+**/App_Data/DataProtection-Keys/

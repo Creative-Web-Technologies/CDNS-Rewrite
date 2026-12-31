@@ -44,7 +44,9 @@ public sealed class EmailedCodeSender(OtpChallengeStore otp, IMailService mail)
         }
 
         var code = otp.Issue(key);
-        if (await mail.SendEmailAsync(buildEmail(code, (int)OtpChallengeStore.CodeLifetime.TotalMinutes), ct))
+        var sendResult = await mail.SendEmailAsync(
+            buildEmail(code, (int)OtpChallengeStore.CodeLifetime.TotalMinutes), ct);
+        if (sendResult.Status is MailSendStatus.Sent or MailSendStatus.SkippedDisabled)
             return new CodeSendResult(CodeSendStatus.Sent, (int)OtpChallengeStore.ResendCooldown.TotalSeconds);
 
         otp.Revoke(key);

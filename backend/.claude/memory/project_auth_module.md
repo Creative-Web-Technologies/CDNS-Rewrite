@@ -47,12 +47,21 @@ Chirath's signup/OTP slice is on `feature/signup-otp-activation` — do not touc
 ## Endpoints
 | Method | Path | Notes |
 |--------|------|-------|
-| POST | /api/auth/login | Returns `{ type, sessionToken }` or `{ type, activationToken }` |
+| POST | /api/auth/login | Sets the Member session cookie and returns `{ type, portal }` |
 | POST | /api/auth/master-activation/profile | Fill FirstName/LastName/Mobile/Nic/Designation |
 | POST | /api/auth/master-activation/password | Set password, issues session, triggers CusDec claim |
 | POST | /api/auth/password-reset/forgot-password | Always 200 (no enumeration) |
 | POST | /api/auth/password-reset/verify-otp | Unlocks account on valid OTP |
 | POST | /api/auth/password-reset/reset-password | Verifies OTP + sets new password |
+
+## Admin cookie authentication
+
+Admin authentication uses ASP.NET Core cookie scheme `Admin` with cookie name `cdns_admin`.
+The login response contains no token. The cookie is HTTP-only, `SameSite=Strict`, and secure outside Development.
+Validation enforces a 60-minute sliding expiry and eight-hour absolute expiry from `login_at`.
+`OnValidatePrincipal` rechecks employee status and password fingerprint and rejects logout block-list entries.
+Logout signs out the cookie and adds the session id to the IMemoryCache block list.
+Admin authorization uses the `AdminOnly` policy; roles and permissions are loaded from the database per request.
 
 ## Seed accounts
 - `master-a@test.cdns` / `Test@12345` → normal login (master, RequiredEregVerification=false)
