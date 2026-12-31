@@ -280,7 +280,7 @@ public class AuthEmailFlowTests
         var log = new ListLogger<MailService>();
         var smtp = new SmtpOptions { Enabled = true, Host = "smtp.example.test", FromAddress = "noreply@example.test" };
         var mail = new MailService(Options.Create(smtp), new FakeSmtpTransport { Throw = new InvalidOperationException() },
-            new TestEnvironment(environment), log);
+            new TestEnvironment(environment), log, new SmtpOptionsValidator());
         var service = new TinOkSignupService(db, mail, _otp, _passes, _tickets);
 
         var response = await service.RegisterAsync(Request());
@@ -342,13 +342,13 @@ public class AuthEmailFlowTests
     /// <summary>Reports a failed send after removing the new row behind the service's back, so its own removal fails.</summary>
     private sealed class RowRemovingMail(string dbName) : IMailService
     {
-        public async Task<bool> SendEmailAsync(EmailMessage message, CancellationToken ct = default)
+        public async Task<MailSendResult> SendEmailAsync(EmailMessage message, CancellationToken ct = default)
         {
             using var other = TestHelpers.CreateDb(dbName);
             var row = await other.TemporaryMembers.SingleAsync(t => !t.IsDeleted, ct);
             other.TemporaryMembers.Remove(row);
             await other.SaveChangesAsync(ct);
-            return false;
+            return MailSendResult.Failure("TestFailure");
         }
     }
 

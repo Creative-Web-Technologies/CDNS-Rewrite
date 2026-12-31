@@ -32,13 +32,16 @@ public class LoginOtpTests
     private sealed class SwitchableMail : IMailService
     {
         public bool Works { get; set; } = true;
+        public MailSendResult? Result { get; set; }
         public List<EmailMessage> Sent { get; } = new();
         public string Code => EmailCode.In(Sent[^1].TextBody!);
 
-        public Task<bool> SendEmailAsync(EmailMessage message, CancellationToken ct = default)
+        public Task<MailSendResult> SendEmailAsync(EmailMessage message, CancellationToken ct = default)
         {
             if (Works) Sent.Add(message);
-            return Task.FromResult(Works);
+            return Task.FromResult(Result ?? (Works
+                ? MailSendResult.Delivered()
+                : MailSendResult.Failure("TestFailure")));
         }
     }
 
@@ -276,6 +279,17 @@ public class LoginOtpTests
         k.Mail.Works = true;
         Assert.IsType<ResendLoginOtpResult.Sent>(await k.Codes.ResendAsync(step.Ticket));
         Assert.IsType<LoginOtpResult.Success>(await k.Codes.VerifyAsync(step.Ticket, k.Mail.Code));
+    }
+
+    [Fact]
+    public async Task SkippedEmail_WithDevelopmentCodeLogging_StillAllowsCodeChallenge()
+    {
+        using var k = new Kit();
+        k.Mail.Result = MailSendResult.Skipped();
+
+        await k.CodeStepAsync();
+
+        Assert.True(k.Otp.HasLiveCode(AuthCacheKeys.LoginOtp(MemberId)));
     }
 
     // ── A: the attempt counter ────────────────────────────────────────────────

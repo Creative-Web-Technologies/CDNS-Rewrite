@@ -89,8 +89,7 @@ public sealed class MailService(
                         message.Type,
                         recipient,
                         "Skipped:Disabled",
-                        LogLevel.Information,
-                        developmentNote: codePrinted ? null : message.DevelopmentLogNote);
+                        LogLevel.Information);
                     return MailSendResult.Skipped();
                 }
 
@@ -124,12 +123,11 @@ public sealed class MailService(
         string recipient,
         string outcome,
         LogLevel level,
-        string? reason = null,
-        string? developmentNote = null)
+        string? reason = null)
     {
         logger.Log(
             level,
-            "SMTP attempt: EmailType={EmailType}, Enabled={Enabled}, Host={Host}, Port={Port}, TlsMode={TlsMode}, From={From}, To={To}, Outcome={Outcome}, Reason={Reason}, DevelopmentNote={DevelopmentNote}",
+            "SMTP attempt: EmailType={EmailType}, Enabled={Enabled}, Host={Host}, Port={Port}, TlsMode={TlsMode}, From={From}, To={To}, Outcome={Outcome}, Reason={Reason}",
             emailType,
             settings?.Enabled,
             settings?.Host ?? "<unavailable>",
@@ -138,8 +136,7 @@ public sealed class MailService(
             settings is null ? "<unavailable>" : StripLineBreaks(settings.FromAddress),
             recipient,
             outcome,
-            reason ?? "none",
-            environment.IsDevelopment() ? developmentNote ?? string.Empty : string.Empty);
+            reason ?? "none");
     }
 
     internal static SmtpSendSettings BuildSendSettings(SmtpOptions settings)

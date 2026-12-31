@@ -126,7 +126,7 @@ public static class EmployeeAccountEmailTemplates
             To = [user.Employee.Email ?? user.UserName],
             Subject = subject,
             HtmlBody = html,
-            DevelopmentLogNote = $"OTP {activationCode}"
+            OneTimeCode = activationCode
         };
     }
 }
