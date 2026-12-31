@@ -110,9 +110,9 @@
   .mm-detail-side { position: sticky; top: 16px; }
 }
 
-/* Touch: stick below the 60px top bar */
+/* Touch: stick below the top bar */
 @media (pointer: coarse) and (min-width: 1024px) {
-  .mm-detail-side { top: 76px; }
+  .mm-detail-side { top: calc(var(--pl-bar-h) + 16px); }
 }
 
 /* Phones: the member list is stacked, so names and emails wrap in the value column */

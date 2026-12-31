@@ -11,7 +11,11 @@ import TurnstileWidget from '../TurnstileWidget';
 import shipSvg from '../../../assets/svg/ship.svg';
 import './LoginPage.css';
 
-const RATE_LIMITED_MESSAGE = 'Too many attempts. Please wait and try again.';
+function rateLimitedMessage(err) {
+  return err.retryAfterSeconds
+    ? `Too many attempts. Try again in ${waitText(err.retryAfterSeconds)}.`
+    : 'Too many attempts. Please wait and try again.';
+}
 
 function Rise({ delay = 0, children }) {
   return (
@@ -104,7 +108,7 @@ export default function LoginPage() {
   const [codeError, setCodeError] = useState('');
   const [codeBusy, setCodeBusy] = useState(false);
   const [codeWait, startCodeWait] = useCountdown();
-  const [codeRetryAfter, setCodeRetryAfter] = useState(0); // seconds, for the 'code-wait' banner
+  const [retryAfter, setRetryAfter] = useState(0); // seconds, for the 'code-wait' and 'rate-limited' banners
 
   // Every view has its own widget instance, which unmounts with the view. Drop the
   // token on every switch so a token from one form is never sent by another.
@@ -201,9 +205,10 @@ export default function LoginPage() {
         // Also a 503. The password was right, but there is no way past the code step.
         setLoginError('code-not-sent');
       } else if (err.code === 'TooManyRequests') {
-        setCodeRetryAfter(err.retryAfterSeconds);
+        setRetryAfter(err.retryAfterSeconds);
         setLoginError('code-wait');
       } else if (err.status === 429) {
+        setRetryAfter(err.retryAfterSeconds);
         setLoginError('rate-limited');
       } else if (!err.status || err.status >= 500) {
         setLoginError('network');
@@ -256,7 +261,7 @@ export default function LoginPage() {
       } else if (err.code === 'OtpExpired') {
         setCodeError('That code has expired. Request a new one.');
       } else if (err.status === 429) {
-        setCodeError(RATE_LIMITED_MESSAGE);
+        setCodeError(rateLimitedMessage(err));
       } else {
         setCodeError('Something went wrong. Check your connection and try again.');
       }
@@ -280,7 +285,7 @@ export default function LoginPage() {
         startCodeWait(err.retryAfterSeconds);
         setCodeError(`Too many codes requested. You can ask for another in ${waitText(err.retryAfterSeconds)}.`);
       } else if (err.code === 'RateLimited') {
-        setCodeError(RATE_LIMITED_MESSAGE);
+        setCodeError(rateLimitedMessage(err));
       } else if (err.code === 'EmailSendFailed') {
         setCodeError('We could not send your sign-in code. Please try again in a moment.');
       } else {
@@ -317,7 +322,7 @@ export default function LoginPage() {
       if (err.code === 'CaptchaFailed') {
         setCaptchaMessage(err.message);
       } else if (err.code === 'RateLimited') {
-        setForgotError(RATE_LIMITED_MESSAGE);
+        setForgotError(rateLimitedMessage(err));
       } else {
         setForgotError(
           !err.status || err.status >= 500
@@ -369,7 +374,7 @@ export default function LoginPage() {
       if (err.code === 'WeakPassword') {
         setResetPwError('That password does not meet the rules above.');
       } else if (err.code === 'RateLimited') {
-        setResetOtpError(RATE_LIMITED_MESSAGE);
+        setResetOtpError(rateLimitedMessage(err));
       } else if (!err.status || err.status >= 500) {
         setResetOtpError('Something went wrong. Check your connection and try again.');
       } else {
@@ -500,7 +505,7 @@ export default function LoginPage() {
                 variant="warning"
                 icon={<Info size={20} color="#6B3D06" />}
                 title="Please wait before signing in"
-                body={`We can't send another sign-in code yet. Try again in ${waitText(codeRetryAfter)}.`}
+                body={`We can't send another sign-in code yet. Try again in ${waitText(retryAfter)}.`}
               />
             </Rise>
           )}
@@ -520,7 +525,7 @@ export default function LoginPage() {
                 variant="warning"
                 icon={<Info size={20} color="#6B3D06" />}
                 title="Too many attempts."
-                body="Please wait and try again."
+                body={retryAfter ? `Try again in ${waitText(retryAfter)}.` : 'Please wait and try again.'}
               />
             </Rise>
           )}

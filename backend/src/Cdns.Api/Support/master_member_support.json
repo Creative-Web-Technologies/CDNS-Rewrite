@@ -32,7 +32,7 @@
           },
           {
             "label": "Forgot Password?",
-            "response": "On the login screen, click on the 'Forgot Password?' link. Enter your registered email address to receive password reset instructions."
+            "response": "<ul> <li>On the sign-in page, click <strong>Forgot password?</strong>.</li> <li>Enter your <strong>username</strong> and click <strong>Send reset code</strong>. We will email you a 6-digit code.</li> <li>Enter the code and a new password, then click <strong>Reset password</strong>.</li> </ul>"
           },
             {
             "label": "Account seems to be locked",
@@ -59,7 +59,7 @@
                   },
                   {
                     "label":"what package should I choose ?",
-                    "response":"this is now in evsluation period no charges"
+                    "response":"CDNS is currently in its evaluation period, so there are no charges."
                   }
                 ]
               
@@ -95,7 +95,7 @@
           },
           {
             "label": "Subscription Fees",
-            "response": "This is now in evsluation period no charges"
+            "response": "CDNS is currently in its evaluation period, so there are no charges."
           },
           {
             "label": "How to check subscription status",
@@ -151,7 +151,7 @@
           },
           {
             "label": "Notifying Sri Lanka Customs",
-            "response": "Click  <a href='javascript: void(0);' class='create-new-supportRequest' data-action-url='/CustomerSupport/Create'>Contact us</a> or call<br/> <strong>011 222 1794</strong> to notify Sri Lanka Customs about unrecognized CusDecs."
+            "response": "Call <strong>011 222 1794</strong> to notify Sri Lanka Customs about unrecognized CusDecs."
           }
         ]
       }
@@ -187,11 +187,11 @@
           },
           {
             "label": "Release Order and Channel Selection",
-            "response": "Go to CusDec tab, click View CusDecs button, then clikc Tracking option, Next click Track, Then you can see the Release order and Channel Selection in the card<br/>cusdec - > tracking -> track > release<br/>cusdec - > tracking -> in the card"
+            "response": "<ul> <li>Open <strong>Company CusDecs</strong> from the menu.</li> <li>Click the card of the subscription you want. If you have only one, it opens by itself.</li> <li>Click <strong>Details</strong> on the CusDec.</li> <li>Under <strong>Status & Shipment</strong>, <strong>Channel</strong> shows the selected channel. A dash means that no channel is recorded yet.</li> <li><strong>Released</strong> shows the release date. You see it only when a release date is recorded.</li> </ul>CDNS does not show the release order itself."
           },
           {
             "label": "Valuation and Amendment of CusDecs",
-            "response": "Go to CusDec tab, click View CusDecs button, then clikc Tracking option, Next click Track, Then you can see the Release order and Channel Selection in the card<br/>cusdec - > tracking -> how can I see my cusdec is refer to valuation, below declrent"
+            "response": "CDNS does not show whether a CusDec has been sent for valuation, and you cannot amend a CusDec in CDNS."
           }
         ]
       }
@@ -203,7 +203,7 @@
         "options": [
           {
             "label": "Receiving Notifications",
-            "response": "you can see notification bell icon on the top right corner, click there to see all notifications"
+            "response": "Click the bell icon at the top right of any page, or open <strong>Notifications</strong> from the menu, to see all your notifications. A red dot on the bell means that you have unread notifications."
           },
           {
             "label": "Alerts from Sri Lanka Customs",
@@ -223,7 +223,7 @@
           },
           {
             "label": "Contacting Customer Support",
-            "response": "Click  <a href='javascript: void(0);' class='create-new-supportRequest' data-action-url='/CustomerSupport/Create'>Contact us</a> or call <br/> <strong>011 222 1794</strong> to  Sri Lanka Customs."
+            "response": "Call <strong>011 222 1794</strong> to contact Sri Lanka Customs."
           }
         ]
       }

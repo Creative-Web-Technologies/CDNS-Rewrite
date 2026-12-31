@@ -1,11 +1,15 @@
 /* Portal shell: a narrow icon-only rail on the left, a plain header and the
    scrollable content on the right. Depends on tokens.css. */
 
+/* Height of the Member and Master top bar, with the phone's notch area on top.
+   cusdec.css counts on its 60px. */
+:root { --pl-bar-h: calc(60px + env(safe-area-inset-top, 0px)); }
+
 .pl-skip {
   position: absolute;
   left: -9999px;
   top: 0;
-  z-index: 100;
+  z-index: 110; /* above the top bar (100) */
   padding: 10px 14px;
   background: var(--primary);
   color: #fff;
@@ -266,8 +270,8 @@
 /* Member and Master only: Admin uses .pl-mobile-nav too, but not .pl-shell. dvh keeps
    Log out above the browser toolbar; the vh line is the fallback. */
 .pl-shell .pl-mobile-nav {
-  max-height: calc(100vh - 76px);
-  max-height: calc(100dvh - 76px);
+  max-height: calc(100vh - 16px - var(--pl-bar-h));
+  max-height: calc(100dvh - 16px - var(--pl-bar-h));
 }
 @keyframes pl-nav-in {
   from { opacity: 0; transform: translateY(-6px); }
@@ -402,10 +406,22 @@
 }
 
 /* The top bar replaces the rail: adjust the shell and hide duplicate controls.
-   Same condition as TOP_BAR_QUERY in PortalLayout.jsx. The shell alone sets the side
-   padding, so the page lines up with the bar. */
+   Same condition as TOP_BAR_QUERY in PortalLayout.jsx. */
 @media (max-width: 768px), (pointer: coarse) {
   .pl-shell { flex-direction: column; padding: 0 14px 14px; gap: 14px; }
+  /* Reaches over the shell's 14px side padding to the screen edges, and has the same
+     14px inside, so the logo and the menu button line up with the page. Under .pl-shell
+     because Admin has its own .pl-mobile-bar. */
+  .pl-shell .pl-mobile-bar {
+    flex-shrink: 0;
+    height: var(--pl-bar-h);
+    margin: 0 -14px;
+    padding: env(safe-area-inset-top, 0px) 14px 0;
+  }
+  .pl-shell .pl-mobile-bar__logo { justify-content: flex-start; }
+  .pl-shell .pl-mobile-bar__logo img { object-position: left; }
+  /* "Skip to content" and keyboard focus stop below the bar, not under it */
+  html:has(.pl-shell > .pl-mobile-bar) { scroll-padding-top: calc(var(--pl-bar-h) + 8px); }
   .pl-header { align-items: center; }
   .pl-main { gap: 12px; }
   /* The bell is in the top bar; hide it from the page header */
@@ -416,7 +432,6 @@
 @media (pointer: coarse) {
   .pl-shell .pl-iconbtn,
   .pl-shell .pl-mobile-bar__logo { width: 44px; height: 44px; }
-  .pl-shell .pl-mobile-bar__logo { justify-content: center; }
 }
 
 /* ── Portal rail contents ────────────────────────────────────────────────────

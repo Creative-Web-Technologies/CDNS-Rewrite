@@ -4,7 +4,7 @@ import {
   Mail, Phone, IdCard, Briefcase, AtSign, ShieldCheck,
   Camera, Trash2, AlertCircle, RefreshCw, Check, Pencil,
 } from 'lucide-react';
-import { Button, Card, Modal, PageTransition, Pill, PillTabs } from '../../../components/ui';
+import { Button, Card, Modal, PageTransition, PasswordInput, Pill, PillTabs } from '../../../components/ui';
 import { useToast } from '../../../components/ui/Toast';
 import { usePortalData } from '../../../components/portal/portalChrome';
 import { useAuth } from '../../../contexts/useAuth';
@@ -448,10 +448,13 @@ function DetailsForm({ profile, base, onSaved, onCancel, onDirtyChange }) {
 }
 
 // ── Change password ──────────────────────────────────────────────────────────
+const ALL_HIDDEN = { current: false, next: false, confirm: false };
+
 function SecurityCard({ addToast, base }) {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [shown, setShown] = useState(ALL_HIDDEN);
   const [busy, setBusy] = useState(false);
 
   const issues = passwordIssues(next);
@@ -466,6 +469,7 @@ function SecurityCard({ addToast, base }) {
     try {
       await apiPost(`${base}/change-password`, { currentPassword: current, newPassword: next });
       setCurrent(''); setNext(''); setConfirm('');
+      setShown(ALL_HIDDEN);
       addToast({ type: 'success', message: 'Password changed. Other devices have been signed out.' });
     } catch (err) {
       addToast({ type: 'error', message: CHANGE_PW_ERRORS[err.code] ?? 'Could not change your password. Please try again.' });
@@ -477,20 +481,42 @@ function SecurityCard({ addToast, base }) {
   return (
     <Card eyebrow="Security" title="Change password" className="profile-card">
       <form className="profile-form" onSubmit={submit}>
-        <label className="profile-field">
-          <span>Current password</span>
-          <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
-        </label>
-        <label className="profile-field">
-          <span>New password</span>
-          <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
-        </label>
-        <label className="profile-field">
-          <span>Confirm new password</span>
-          <input type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-          {mismatch && <span className="profile-field__error">Passwords don’t match.</span>}
-          {sameAsCurrent && <span className="profile-field__error">New password must differ from the current one.</span>}
-        </label>
+        <div className="profile-field">
+          <label htmlFor="password-current">Current password</label>
+          <PasswordInput
+            id="password-current"
+            autoComplete="current-password"
+            value={current}
+            onChange={(e) => setCurrent(e.target.value)}
+            shown={shown.current}
+            onShownChange={(on) => setShown((s) => ({ ...s, current: on }))}
+          />
+        </div>
+        <div className="profile-field">
+          <label htmlFor="password-new">New password</label>
+          <PasswordInput
+            id="password-new"
+            autoComplete="new-password"
+            value={next}
+            onChange={(e) => setNext(e.target.value)}
+            shown={shown.next}
+            onShownChange={(on) => setShown((s) => ({ ...s, next: on }))}
+          />
+        </div>
+        <div className="profile-field">
+          <label htmlFor="password-confirm">Confirm new password</label>
+          <PasswordInput
+            id="password-confirm"
+            autoComplete="new-password"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            shown={shown.confirm}
+            onShownChange={(on) => setShown((s) => ({ ...s, confirm: on }))}
+            aria-describedby={[mismatch && 'password-mismatch', sameAsCurrent && 'password-same'].filter(Boolean).join(' ') || undefined}
+          />
+          {mismatch && <span id="password-mismatch" className="profile-field__error">Passwords don’t match.</span>}
+          {sameAsCurrent && <span id="password-same" className="profile-field__error">New password must differ from the current one.</span>}
+        </div>
 
         {next.length > 0 && issues.length > 0 && (
           <p className="profile-hint">Must contain {issues.join(', ')}.</p>
@@ -520,6 +546,7 @@ function signInCodeError(err) {
 function SignInCodeCard({ profile, setProfile, addToast, base }) {
   const on = profile.loginOtpEnabled;
   const [password, setPassword] = useState('');
+  const [passwordShown, setPasswordShown] = useState(false);
   // Turning on takes two steps: null = password, { sentRecently } = the emailed code.
   const [sent, setSent] = useState(null);
   const [code, setCode] = useState('');
@@ -528,7 +555,7 @@ function SignInCodeCard({ profile, setProfile, addToast, base }) {
   const [wait, startWait] = useCountdown();
 
   function finish(enabled, message) {
-    setPassword(''); setCode(''); setSent(null); setError('');
+    setPassword(''); setPasswordShown(false); setCode(''); setSent(null); setError('');
     setProfile((p) => ({ ...p, loginOtpEnabled: enabled }));
     addToast({ type: 'success', message });
   }
@@ -553,6 +580,7 @@ function SignInCodeCard({ profile, setProfile, addToast, base }) {
   const sendCode = () => run(async () => {
     const res = await apiPost(`${base}/login-otp/send-code`, { currentPassword: password });
     setCode('');
+    setPasswordShown(false);
     setSent({ sentRecently: res.sentRecently });
     startWait(res.resendAfterSeconds);
   });
@@ -602,17 +630,20 @@ function SignInCodeCard({ profile, setProfile, addToast, base }) {
             {error && <span className="profile-field__error" role="alert">{error}</span>}
           </label>
         ) : (
-          <label className="profile-field">
-            <span>Current password</span>
-            <input
-              type="password"
+          <div className="profile-field">
+            <label htmlFor="login-otp-password">Current password</label>
+            <PasswordInput
+              id="login-otp-password"
               autoComplete="current-password"
               value={password}
               aria-invalid={error ? 'true' : undefined}
+              aria-describedby={error ? 'login-otp-password-error' : undefined}
               onChange={(e) => { setPassword(e.target.value); setError(''); }}
+              shown={passwordShown}
+              onShownChange={setPasswordShown}
             />
-            {error && <span className="profile-field__error" role="alert">{error}</span>}
-          </label>
+            {error && <span id="login-otp-password-error" className="profile-field__error" role="alert">{error}</span>}
+          </div>
         )}
 
         <p className="profile-hint">
