@@ -573,6 +573,10 @@ dotnet run -- --backfill --from 2026-01-01 --to 2026-02-01 --chunk-hours 24 --ye
   (default 24; the last may be shorter), no overlap; each chunk is one
   `SyncWindow` passed to `SyncCycleRunner.RunAsync` with the Worker's processors.
   PaymentSummary is not included.
+  - `--limit-cusdecs N` (small trial load): per chunk, writes only the N CusDecs with the lowest
+    `CusDecExternalSystemNumber` and only their child rows (`LimitedAsycudaSyncService`; Oracle is
+    still read in full). **It never creates or changes the resume row**, so a later full backfill
+    does not skip that day. It still reads the row, so it starts from a stored point if that is later.
   - Own row: `AppName = "AsycudaBackfill"`,
     `AppId = a7cca28f-1e58-4668-a14d-0019cc6b04d9` (never change it).
     `LastRunDateTime` = end of the last fully completed chunk. It never reads or

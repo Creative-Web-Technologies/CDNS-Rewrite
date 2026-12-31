@@ -31,6 +31,9 @@ public class BackfillRunnerTests : IAsyncLifetime
     private const long FirstTestExternalId = 777777901L;
     private static readonly long[] TestExternalIds = { 777777901L, 777777902L, 777777903L };
 
+    // For the --limit-cusdecs tests.
+    private static readonly long[] LimitTestIds = { 888800001L, 888800002L, 888800003L };
+
     private static readonly DateOnly From = new(2026, 1, 1);
     private static readonly DateOnly To = new(2026, 1, 4); // three 24 h chunks
     private static readonly DateTime FromUtc = new(2025, 12, 31, 18, 30, 0, DateTimeKind.Utc); // 2026-01-01 00:00 Colombo
@@ -95,7 +98,7 @@ public class BackfillRunnerTests : IAsyncLifetime
         }
     }
 
-    private static ServiceProvider BuildServices(FakeAsycudaSyncService fake)
+    private static ServiceProvider BuildServices(IAsycudaSyncService fake)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Default"] = TestConnectionString })
@@ -155,6 +158,8 @@ public class BackfillRunnerTests : IAsyncLifetime
 
     private static async Task RemoveTestRowsAsync(CdnsDbContext db)
     {
+        db.CusDecItems.RemoveRange(await db.CusDecItems.Where(i => LimitTestIds.Contains(i.CusDecExternalSystemNumber)).ToListAsync());
+        db.CusDecs.RemoveRange(await db.CusDecs.Where(c => LimitTestIds.Contains(c.CusDecExternalSystemNumber)).ToListAsync());
         db.CusDecs.RemoveRange(await db.CusDecs.Where(c => TestExternalIds.Contains(c.CusDecExternalSystemNumber)).ToListAsync());
         db.TaskScheduleAppDetails.RemoveRange(
             await db.TaskScheduleAppDetails.Where(a => a.AppId == BackfillRunner.BackfillAppId).ToListAsync());
@@ -170,7 +175,7 @@ public class BackfillRunnerTests : IAsyncLifetime
         Assert.Equal(_mainRowBefore.AppName, now.AppName);
     }
 
-    private static async Task<(int ExitCode, string Output)> RunBackfillAsync(FakeAsycudaSyncService fake, BackfillArgs args)
+    private static async Task<(int ExitCode, string Output)> RunBackfillAsync(IAsycudaSyncService fake, BackfillArgs args)
     {
         using var provider = BuildServices(fake);
         var output = new StringWriter();
@@ -305,5 +310,109 @@ public class BackfillRunnerTests : IAsyncLifetime
         Assert.False(await db.TaskScheduleAppDetails.AnyAsync(a => a.AppId == BackfillRunner.BackfillAppId));
         Assert.False(await db.CusDecs.AnyAsync(c => TestExternalIds.Contains(c.CusDecExternalSystemNumber)));
         await AssertMainRowUntouchedAsync(db);
+    }
+
+    // Items only: the other child steps get no rows, so this test needs to clean up two tables.
+    // The filter itself is covered for every step in LimitedAsycudaSyncServiceTests.
+    private static ManyRowsAsycudaSyncService LimitFake(bool skip = false, bool fail = false) => new()
+    {
+        CusDecNumbers = [LimitTestIds[2], LimitTestIds[0], LimitTestIds[1]],
+        ChildNumbers = LimitTestIds,
+        SkipInItems = skip,
+        ThrowInItems = fail,
+    };
+
+    [Fact]
+    public async Task LimitedBackfill_WritesOnlyNCusDecsAndTheirChildren_AndSavesNoResumePoint()
+    {
+        // Only the CusDec and item steps may carry rows here.
+        var fake = new ItemsOnly(LimitFake());
+
+        var (exitCode, output) = await RunBackfillAsync(
+            fake, new BackfillArgs(From, From.AddDays(1), 24, Yes: true, LimitCusDecs: 2));
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("CusDec: extracted 3, kept 2", output);
+        Assert.Contains("CusDecItem: extracted 3, kept 2", output);
+        Assert.Contains("Total rows written: CusDec=2, CusDecItem=2", output);
+        Assert.Contains("Resume position NOT saved because --limit-cusdecs was used.", output);
+
+        await using var db = NewDb();
+        var cusDecs = await db.CusDecs.AsNoTracking()
+            .Where(c => LimitTestIds.Contains(c.CusDecExternalSystemNumber))
+            .Select(c => c.CusDecExternalSystemNumber).OrderBy(n => n).ToListAsync();
+        var items = await db.CusDecItems.AsNoTracking()
+            .Where(i => LimitTestIds.Contains(i.CusDecExternalSystemNumber))
+            .Select(i => i.CusDecExternalSystemNumber).OrderBy(n => n).ToListAsync();
+        Assert.Equal(LimitTestIds.Take(2), cusDecs);
+        Assert.Equal(LimitTestIds.Take(2), items);
+        Assert.False(await db.TaskScheduleAppDetails.AnyAsync(a => a.AppId == BackfillRunner.BackfillAppId));
+        await AssertMainRowUntouchedAsync(db);
+    }
+
+    [Theory]
+    [InlineData(false, false, 0)]
+    [InlineData(true, false, 1)]
+    [InlineData(false, true, 1)]
+    public async Task LimitedBackfill_LeavesAnExistingResumeRowUnchanged(bool skip, bool fail, int expectedExit)
+    {
+        var storedPoint = new DateTimeOffset(FromUtc);
+        await using (var db = NewDb())
+        {
+            db.TaskScheduleAppDetails.Add(new TaskScheduleAppDetail
+            {
+                AppId = BackfillRunner.BackfillAppId,
+                AppName = BackfillRunner.AppName,
+                LastRunDateTime = storedPoint,
+                IsSuccess = true,
+                Errors = "before",
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var (exitCode, output) = await RunBackfillAsync(
+            new ItemsOnly(LimitFake(skip, fail)), new BackfillArgs(From, To, 24, Yes: true, LimitCusDecs: 2));
+
+        Assert.Equal(expectedExit, exitCode);
+        Assert.Contains("Resume position NOT saved", output);
+
+        await using var verify = NewDb();
+        var row = await verify.TaskScheduleAppDetails.AsNoTracking().SingleAsync(a => a.AppId == BackfillRunner.BackfillAppId);
+        Assert.Equal(storedPoint, row.LastRunDateTime);
+        Assert.True(row.IsSuccess);
+        Assert.Equal("before", row.Errors);
+    }
+
+    [Fact]
+    public async Task LimitedBackfill_WithoutYes_PrintsLimitAndDatabase_AndWritesNothing()
+    {
+        var (exitCode, output) = await RunBackfillAsync(
+            new ItemsOnly(LimitFake()), new BackfillArgs(From, To, 24, Yes: false, LimitCusDecs: 2));
+
+        Assert.Equal(BackfillRunner.RefusedExitCode, exitCode);
+        Assert.Contains("--limit-cusdecs 2", output);
+        Assert.Contains($"database '{new NpgsqlConnectionStringBuilder(TestConnectionString).Database}'", output);
+        Assert.Contains("Nothing written", output);
+
+        await using var db = NewDb();
+        Assert.False(await db.CusDecs.AnyAsync(c => LimitTestIds.Contains(c.CusDecExternalSystemNumber)));
+        Assert.False(await db.TaskScheduleAppDetails.AnyAsync(a => a.AppId == BackfillRunner.BackfillAppId));
+    }
+
+    /// <summary>Passes CusDecs and items through and returns nothing for the other steps.</summary>
+    private sealed class ItemsOnly(IAsycudaSyncService inner) : IAsycudaSyncService
+    {
+        public Task<SyncExtract<CusDecSyncRow>> GetChangedCusDecsAsync(SyncWindow w, CancellationToken c) => inner.GetChangedCusDecsAsync(w, c);
+        public Task<SyncExtract<CusDecItemSyncRow>> GetChangedCusDecItemsAsync(SyncWindow w, CancellationToken c) => inner.GetChangedCusDecItemsAsync(w, c);
+        public Task<SyncExtract<CusDecContainerSyncRow>> GetChangedCusDecContainersAsync(SyncWindow w, CancellationToken c) => Task.FromResult(SyncExtract<CusDecContainerSyncRow>.Empty);
+        public Task<SyncExtract<CusDecContainerSyncRow>> GetChangedDispatchCusDecContainersAsync(SyncWindow w, CancellationToken c) => Task.FromResult(SyncExtract<CusDecContainerSyncRow>.Empty);
+        public Task<SyncExtract<CusDecContainerStatusSyncRow>> GetChangedCusDecContainerStatusesAsync(SyncWindow w, CancellationToken c) => Task.FromResult(SyncExtract<CusDecContainerStatusSyncRow>.Empty);
+        public Task<SyncExtract<CusDecStatusSyncRow>> GetChangedCusDecStatusesAsync(SyncWindow w, CancellationToken c) => Task.FromResult(SyncExtract<CusDecStatusSyncRow>.Empty);
+        public Task<SyncExtract<CusDecStatusSyncRow>> GetChangedCusDecExitNotesAsync(SyncWindow w, CancellationToken c) => Task.FromResult(SyncExtract<CusDecStatusSyncRow>.Empty);
+        public Task<SyncExtract<CusDecInspectStatusSyncRow>> GetChangedCusDecInspectStatusesAsync(SyncWindow w, CancellationToken c) => Task.FromResult(SyncExtract<CusDecInspectStatusSyncRow>.Empty);
+        public Task<SyncExtract<CusDecTaxSyncRow>> GetChangedCusDecTaxesAsync(SyncWindow w, CancellationToken c) => Task.FromResult(SyncExtract<CusDecTaxSyncRow>.Empty);
+        public Task<SyncExtract<CusDecInspectionSyncRow>> GetChangedCusDecInspectionsAsync(SyncWindow w, CancellationToken c) => Task.FromResult(SyncExtract<CusDecInspectionSyncRow>.Empty);
+        public Task<SyncExtract<CusDecInspectionSectionTabSyncRow>> GetChangedCusDecInspectionSectionTabsAsync(SyncWindow w, CancellationToken c) => Task.FromResult(SyncExtract<CusDecInspectionSectionTabSyncRow>.Empty);
+        public IAsyncEnumerable<IReadOnlyList<CusDecPaymentSummarySyncRow>> ReadPaymentSummaryBatchesAsync(int batchSize, CancellationToken c) => inner.ReadPaymentSummaryBatchesAsync(batchSize, c);
     }
 }

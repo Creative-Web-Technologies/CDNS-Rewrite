@@ -78,6 +78,29 @@ public class WorkerModesTests
         Assert.Equal(new BackfillArgs(new DateOnly(2026, 1, 1), new DateOnly(2026, 2, 1), 6, true), cl.Backfill);
     }
 
+    [Fact]
+    public void Parse_Backfill_LimitCusDecs()
+    {
+        var cl = WorkerCommandLine.Parse(new[] { "--backfill", "--limit-cusdecs", "50", "--from", "2026-01-01" });
+
+        Assert.Null(cl.Error);
+        Assert.Equal(50, cl.Backfill!.LimitCusDecs);
+    }
+
+    [Theory]
+    [InlineData("--backfill", "--from", "2026-01-01", "--limit-cusdecs")]
+    [InlineData("--backfill", "--from", "2026-01-01", "--limit-cusdecs", "0")]
+    [InlineData("--backfill", "--from", "2026-01-01", "--limit-cusdecs", "-1")]
+    [InlineData("--backfill", "--from", "2026-01-01", "--limit-cusdecs", "1.5")]
+    [InlineData("--backfill", "--from", "2026-01-01", "--limit-cusdecs", "5", "--limit-cusdecs", "6")]
+    [InlineData("--smoke", "--limit-cusdecs", "5")]
+    public void Parse_LimitCusDecs_RejectsBadArguments(params string[] args)
+    {
+        var cl = WorkerCommandLine.Parse(args);
+
+        Assert.NotNull(cl.Error);
+    }
+
     [Theory]
     [InlineData("--backfill")]
     [InlineData("--backfill", "--from")]

@@ -24,11 +24,12 @@ public sealed record SmokeArgs(double Hours, string? Only = null, int? StepTimeo
 }
 
 /// <summary>
-/// <c>--backfill --from yyyy-MM-dd [--to yyyy-MM-dd] [--chunk-hours N] [--yes]</c>. Both dates
+/// <c>--backfill --from yyyy-MM-dd [--to yyyy-MM-dd] [--chunk-hours N] [--limit-cusdecs N] [--yes]</c>. Both dates
 /// are Colombo calendar days and mean Colombo midnight at the START of that day; <c>--to</c> is
-/// exclusive (null means "now").
+/// exclusive (null means "now"). <c>--limit-cusdecs</c> (null means no limit) keeps only that many
+/// CusDecs per chunk, with their child rows, and saves no resume position.
 /// </summary>
-public sealed record BackfillArgs(DateOnly From, DateOnly? To, int ChunkHours, bool Yes)
+public sealed record BackfillArgs(DateOnly From, DateOnly? To, int ChunkHours, bool Yes, int? LimitCusDecs = null)
 {
     public const int DefaultChunkHours = 24;
 }
@@ -48,8 +49,10 @@ public sealed record WorkerCommandLine(WorkerMode Mode, SmokeArgs? Smoke, Backfi
         + "  Cdns.Worker                                     run the sync workers (normal service)\n"
         + "  Cdns.Worker --smoke [--hours 2] [--only <Step>] [--step-timeout-seconds N]\n"
         + "      read-only Oracle check, no Postgres; --only runs one step (case-insensitive)\n"
-        + "  Cdns.Worker --backfill --from yyyy-MM-dd [--to yyyy-MM-dd] [--chunk-hours 24] [--yes]\n"
-        + "      dates are Colombo days; --to is exclusive and defaults to now; nothing is written without --yes";
+        + "  Cdns.Worker --backfill --from yyyy-MM-dd [--to yyyy-MM-dd] [--chunk-hours 24]\n"
+        + "                         [--limit-cusdecs N] [--yes]\n"
+        + "      dates are Colombo days; --to is exclusive and defaults to now; nothing is written without --yes\n"
+        + "      --limit-cusdecs loads only N CusDecs per chunk and their child rows; resume position not saved";
 
     public static WorkerCommandLine Parse(IReadOnlyList<string> args)
     {
@@ -121,6 +124,8 @@ public sealed record WorkerCommandLine(WorkerMode Mode, SmokeArgs? Smoke, Backfi
                     }
                     stepTimeout = seconds;
                     break;
+                case "--limit-cusdecs":
+                    return Fail("--limit-cusdecs is only for --backfill, not --smoke.");
                 default:
                     return Fail($"Unknown argument for --smoke: {arg}");
             }
@@ -135,6 +140,7 @@ public sealed record WorkerCommandLine(WorkerMode Mode, SmokeArgs? Smoke, Backfi
         DateOnly? to = null;
         var chunkHours = BackfillArgs.DefaultChunkHours;
         var yes = false;
+        int? limitCusDecs = null;
         var seen = new HashSet<string>();
 
         for (var i = 0; i < args.Count; i++)
@@ -174,6 +180,15 @@ public sealed record WorkerCommandLine(WorkerMode Mode, SmokeArgs? Smoke, Backfi
                         return Fail("--chunk-hours needs a positive whole number of hours.");
                     }
                     break;
+                case "--limit-cusdecs":
+                    if (!TryValue(args, ref i, out var limitText)
+                        || !int.TryParse(limitText, NumberStyles.None, CultureInfo.InvariantCulture, out var limit)
+                        || limit <= 0)
+                    {
+                        return Fail("--limit-cusdecs needs a positive whole number.");
+                    }
+                    limitCusDecs = limit;
+                    break;
                 default:
                     return Fail($"Unknown argument for --backfill: {arg}");
             }
@@ -189,7 +204,7 @@ public sealed record WorkerCommandLine(WorkerMode Mode, SmokeArgs? Smoke, Backfi
             return Fail("--to must be a later date than --from.");
         }
 
-        return new WorkerCommandLine(WorkerMode.Backfill, null, new BackfillArgs(from.Value, to, chunkHours, yes), null);
+        return new WorkerCommandLine(WorkerMode.Backfill, null, new BackfillArgs(from.Value, to, chunkHours, yes, limitCusDecs), null);
     }
 
     private static bool TryValue(IReadOnlyList<string> args, ref int i, out string value)
