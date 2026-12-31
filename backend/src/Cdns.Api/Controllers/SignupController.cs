@@ -71,7 +71,7 @@ public class SignupController : ControllerBase
             SignupVerifyOtpResult.Success =>
                 Ok(new { message = "OTP verified successfully.", success = true }),
             SignupVerifyOtpResult.InvalidToken =>
-                BadRequest(new { success = false, message = "Invalid or expired OTP." }),
+                BadRequest(new { code = "InvalidOtp", success = false, message = "Invalid or expired OTP." }),
             _ => StatusCode(500)
         };
     }
@@ -89,7 +89,7 @@ public class SignupController : ControllerBase
             SignupSetPasswordResult.WeakPassword =>
                 BadRequest(new { code = "WeakPassword" }),
             SignupSetPasswordResult.InvalidToken =>
-                BadRequest(new { success = false, message = "Invalid session or OTP not verified." }),
+                BadRequest(new { code = "OtpExpired", success = false, message = "Invalid session or OTP not verified." }),
             _ => StatusCode(500)
         };
     }

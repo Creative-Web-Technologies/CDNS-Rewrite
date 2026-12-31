@@ -87,11 +87,16 @@ async function request(url, options, responseType = 'json') {
   }
 
   if (responseType === 'blob') return res.blob();
-  return res.json().catch(() => null);
+  return res.json().catch((error) => {
+    // Timed out while the body was arriving: a failure, not an empty answer.
+    if (options.signal?.aborted) throw error;
+    return null;
+  });
 }
 
-export function apiGet(url) {
-  return request(url, { method: 'GET' });
+// `signal` is optional: an AbortSignal that gives up on the request (e.g. a timeout).
+export function apiGet(url, { signal } = {}) {
+  return request(url, { method: 'GET', signal });
 }
 
 export function apiGetBlob(url) {

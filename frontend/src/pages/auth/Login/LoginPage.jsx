@@ -11,6 +11,8 @@ import TurnstileWidget from '../TurnstileWidget';
 import shipSvg from '../../../assets/svg/ship.svg';
 import './LoginPage.css';
 
+const RATE_LIMITED_MESSAGE = 'Too many attempts. Please wait and try again.';
+
 function Rise({ delay = 0, children }) {
   return (
     <motion.div
@@ -76,7 +78,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   // 'invalid' | 'locked' | 'ereg-unavailable' | 'network' | 'captcha' | 'empty-username' | 'empty-password'
-  // | 'code-not-sent' | 'code-wait' | 'code-timeout' | null
+  // | 'code-not-sent' | 'code-wait' | 'code-timeout' | 'rate-limited' | null
   const [loginError, setLoginError] = useState(null);
   // Turnstile tokens are single-use: cleared after every attempt and whenever the form is hidden.
   const [turnstileToken, setTurnstileToken] = useState('');
@@ -201,6 +203,8 @@ export default function LoginPage() {
       } else if (err.code === 'TooManyRequests') {
         setCodeRetryAfter(err.retryAfterSeconds);
         setLoginError('code-wait');
+      } else if (err.status === 429) {
+        setLoginError('rate-limited');
       } else if (!err.status || err.status >= 500) {
         setLoginError('network');
       } else if (err.code === 'AccountLocked') {
@@ -252,7 +256,7 @@ export default function LoginPage() {
       } else if (err.code === 'OtpExpired') {
         setCodeError('That code has expired. Request a new one.');
       } else if (err.status === 429) {
-        setCodeError(`Too many tries. Try again in ${waitText(err.retryAfterSeconds)}.`);
+        setCodeError(RATE_LIMITED_MESSAGE);
       } else {
         setCodeError('Something went wrong. Check your connection and try again.');
       }
@@ -275,6 +279,8 @@ export default function LoginPage() {
       if (err.code === 'TooManyRequests') {
         startCodeWait(err.retryAfterSeconds);
         setCodeError(`Too many codes requested. You can ask for another in ${waitText(err.retryAfterSeconds)}.`);
+      } else if (err.code === 'RateLimited') {
+        setCodeError(RATE_LIMITED_MESSAGE);
       } else if (err.code === 'EmailSendFailed') {
         setCodeError('We could not send your sign-in code. Please try again in a moment.');
       } else {
@@ -310,6 +316,8 @@ export default function LoginPage() {
     } catch (err) {
       if (err.code === 'CaptchaFailed') {
         setCaptchaMessage(err.message);
+      } else if (err.code === 'RateLimited') {
+        setForgotError(RATE_LIMITED_MESSAGE);
       } else {
         setForgotError(
           !err.status || err.status >= 500
@@ -360,6 +368,8 @@ export default function LoginPage() {
     } catch (err) {
       if (err.code === 'WeakPassword') {
         setResetPwError('That password does not meet the rules above.');
+      } else if (err.code === 'RateLimited') {
+        setResetOtpError(RATE_LIMITED_MESSAGE);
       } else if (!err.status || err.status >= 500) {
         setResetOtpError('Something went wrong. Check your connection and try again.');
       } else {
@@ -501,6 +511,16 @@ export default function LoginPage() {
                 icon={<Info size={20} color="#6B3D06" />}
                 title="Your sign-in timed out"
                 body="Please sign in again."
+              />
+            </Rise>
+          )}
+          {loginError === 'rate-limited' && (
+            <Rise delay={0}>
+              <Banner
+                variant="warning"
+                icon={<Info size={20} color="#6B3D06" />}
+                title="Too many attempts."
+                body="Please wait and try again."
               />
             </Rise>
           )}

@@ -89,7 +89,7 @@ export default function UnfinishedCusDecsTab({ memberId, memberName, activityVis
         addToast({ message: `${cusDecs(released)} released. ${next}` });
       }
       if (notReleased > 0) {
-        addToast({ type: 'error', message: `${notReleased} not released, because they changed since this list was loaded.` });
+        addToast({ type: 'error', message: `${cusDecs(notReleased)} not released, because ${notReleased === 1 ? 'it' : 'they'} changed since this list was loaded.` });
       }
     } catch {
       addToast({ type: 'error', message: "Couldn't finish the release. The list shows what is still unfinished." });

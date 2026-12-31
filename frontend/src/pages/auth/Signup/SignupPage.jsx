@@ -88,6 +88,7 @@ const CODE_MESSAGES = {
   TermsNotAccepted:   'Accept the terms to continue.',
   SignupPassInvalid:  'Your signup session has expired. Verify your TIN again to continue; your details are kept.',
   EmailSendFailed:    'We could not send the verification code. Please try again in a moment.',
+  RateLimited:        'Too many attempts. Please wait and try again.',
 };
 
 // Matches the server: one code per 60 seconds per email.
@@ -114,7 +115,7 @@ function validateField(name, value) {
     case 'firstName':
     case 'lastName': {
       const v = (value || '').trim();
-      if (!v || v.length > 50 || !/^[A-Za-z\s\-'.]+$/.test(v)) return CODE_MESSAGES.InvalidName;
+      if (!v || v.length > 50 || !/^[A-Za-z \-'.]+$/.test(v)) return CODE_MESSAGES.InvalidName;
       return null;
     }
     case 'email': {
@@ -329,7 +330,11 @@ export default function Signup() {
     goToStep(prev);
   }
 
+  // Errors that say nothing about what the user typed: the same on every step.
   function netErrMessage(err) {
+    if (err.code === 'RateLimited') {
+      return { code: err.code, message: CODE_MESSAGES.RateLimited, field: null };
+    }
     if (!err.status || err.status >= 500) {
       return { code: null, message: 'Something went wrong. Check your connection and try again.', field: null };
     }
@@ -494,6 +499,7 @@ export default function Signup() {
         cooldown = Number(err.retryAfterSeconds) || RESEND_COOLDOWN_SECONDS;
         setServerErr({ code: err.code, message: tooManyRequestsMessage(err), field: null });
       }
+      if (err.code === 'RateLimited') setServerErr(netErrMessage(err));
       if (err.code === 'EmailSendFailed') {
         // The server did not start the cooldown, so the user may retry at once.
         cooldown = 0;

@@ -8,6 +8,8 @@ import {
 } from '../lib/api';
 import { AuthContext } from './AuthContext.js';
 
+const ACCOUNT_TIMEOUT_MS = 15_000;
+
 export function AuthProvider({ children }) {
   // user = { userName, firstName, lastName, memberType, portal, hasProfileImage } | null
   const [user, setUser] = useState(null);
@@ -21,13 +23,16 @@ export function AuthProvider({ children }) {
   }, []);
 
   const refreshUser = useCallback(async () => {
+    // Member and Master only: the Admin request has no time limit.
+    const isAdmin = Boolean(getAuthToken());
+    const signal = isAdmin ? undefined : AbortSignal.timeout(ACCOUNT_TIMEOUT_MS);
     try {
-      const endpoint = getAuthToken() ? '/api/admin/auth/me' : '/api/auth/me';
-      const data = await apiGet(endpoint);
+      const data = await apiGet(isAdmin ? '/api/admin/auth/me' : '/api/auth/me', { signal });
       setUser(data);
       return data;
     } catch {
-      setUser(null);
+      // No answer in time says nothing about the session, so a user already shown stays signed in.
+      if (!signal?.aborted) setUser(null);
       return null;
     }
   }, []);

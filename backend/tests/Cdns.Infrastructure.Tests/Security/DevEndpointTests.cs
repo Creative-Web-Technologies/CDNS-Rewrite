@@ -56,6 +56,9 @@ public class DevEndpointTests
         var (ann, ben) = (SecretToken.New(), SecretToken.New());
         await w.ChangeAsync(async db =>
         {
+            // The start-up seed skips a database that already has this TIN. Without it, the seed's generated
+            // ids clash with the fixed ids used here, unless earlier tests have moved the id counters on.
+            ClaimSeed.Company(db, 3, "Already seeded", "100000001");
             foreach (var s in await db.MemberSubscriptions.ToListAsync())
             {
                 s.ExpiryDate = w.Clock.StartOfToday().AddDays(30);

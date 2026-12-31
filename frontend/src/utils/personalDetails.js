@@ -20,7 +20,7 @@ export function cleanDetails(values) {
   };
 }
 
-const isName = (v) => v.length > 0 && v.length <= 50 && /^[A-Za-z\s\-'.]+$/.test(v);
+const isName = (v) => v.length > 0 && v.length <= 50 && /^[A-Za-z \-'.]+$/.test(v);
 
 /** Checks cleaned values. Returns { field: message } for each invalid field; empty when all are valid. */
 export function validateDetails({ firstName, lastName, mobile, designation }) {

@@ -4,7 +4,7 @@ namespace Cdns.Application.Security;
 
 public static class ProfileValidator
 {
-    private static readonly Regex ValidName   = new(@"^[A-Za-z\s\-'.]+$",         RegexOptions.Compiled);
+    private static readonly Regex ValidName   = new(@"^[A-Za-z \-'.]+$",          RegexOptions.Compiled);
     private static readonly Regex ValidEmail  = new(@"^[^@\s]+@[^@\s]+\.[^@\s]+$", RegexOptions.Compiled);
     private static readonly Regex ValidMobile = new(@"^\+?\d{8,15}$",              RegexOptions.Compiled);
     private static readonly Regex ValidNicOld = new(@"^\d{9}[VvXx]$",             RegexOptions.Compiled);

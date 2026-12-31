@@ -93,6 +93,8 @@ public class ProfileDetailsTests
         { Valid with { FirstName = new string('a', 51) }, "InvalidName", "firstName" },
         { Valid with { LastName = "" }, "InvalidName", "lastName" },
         { Valid with { LastName = "Doe<b>" }, "InvalidName", "lastName" },
+        { Valid with { FirstName = "Mary\tAnn" }, "InvalidName", "firstName" },
+        { Valid with { LastName = "De\nSilva" }, "InvalidName", "lastName" },
         { Valid with { Mobile = null }, "InvalidMobile", "mobile" },
         { Valid with { Mobile = "1234567" }, "InvalidMobile", "mobile" },
         { Valid with { Mobile = "1234567890123456" }, "InvalidMobile", "mobile" },
@@ -140,6 +142,33 @@ public class ProfileDetailsTests
     [InlineData("කළමනාකරු")]
     public void OrdinaryDesignations_AreStillAccepted(string designation) =>
         Assert.Null(ProfileValidator.ValidateDetails("Jane", "Doe", "0771234567", designation));
+
+    [Theory]
+    [InlineData("Mary\tAnn")]
+    [InlineData("Mary\nAnn")]
+    [InlineData("Mary\r\nAnn")]
+    [InlineData("Mary\u000BAnn")]
+    [InlineData("Mary\u2028Ann")]
+    public void TabsAndLineBreaksInNames_AreRefused_ByTheRuleEveryFormShares(string name)
+    {
+        (string, string)? first = ("InvalidName", "firstName");
+        (string, string)? last = ("InvalidName", "lastName");
+
+        Assert.Equal(first, ProfileValidator.ValidateDetails(name, "Doe", "0771234567", "Clerk"));
+        Assert.Equal(last, ProfileValidator.ValidateDetails("Jane", name, "0771234567", "Clerk"));
+        Assert.Equal(first, ProfileValidator.ValidateProfile(name, "Doe", "0771234567", "123456789V", "Clerk"));
+        Assert.Equal(last, ProfileValidator.ValidateProfile("Jane", name, "0771234567", "123456789V", "Clerk"));
+        Assert.Equal(first, ProfileValidator.ValidateSignup(
+            name, "Doe", "jane@x.lk", "0771234567", "123456789V", "Clerk", agreeToTerms: true));
+        Assert.Equal(last, ProfileValidator.ValidateSignup(
+            "Jane", name, "jane@x.lk", "0771234567", "123456789V", "Clerk", agreeToTerms: true));
+    }
+
+    [Theory]
+    [InlineData("Mary Ann")]
+    [InlineData("O'Brien-Smith Jr.")]
+    public void OrdinaryNames_AreStillAccepted(string name) =>
+        Assert.Null(ProfileValidator.ValidateDetails(name, name, "0771234567", "Clerk"));
 
     // ── Activity history ──────────────────────────────────────────────────────
 

@@ -32,7 +32,7 @@ function validateProfileField(name, value) {
     case 'firstName':
     case 'lastName': {
       const v = (value || '').trim();
-      if (!v || v.length > 50 || !/^[A-Za-z\s\-'.]+$/.test(v)) return PROFILE_FIELD_MESSAGES.InvalidName;
+      if (!v || v.length > 50 || !/^[A-Za-z \-'.]+$/.test(v)) return PROFILE_FIELD_MESSAGES.InvalidName;
       return null;
     }
     case 'mobile': {
