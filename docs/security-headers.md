@@ -1,14 +1,17 @@
-# Security headers: what the API sends, and what the SPA host must send
+# Security headers
 
-This document is for whoever hosts the React build (the SPA). The API sends its own headers on
-every response it produces, but it does **not** serve the SPA's HTML, JavaScript or CSS. Those files
-come from a separate host (static hosting, a CDN or a reverse proxy), and that host must set the
-headers below. Nothing in this repository configures that host.
+The API sends security headers on every response. It can also serve the React build: when
+`wwwroot/index.html` exists next to the API, as in the IIS package (see `INSTALL.md`), the same
+application serves the pages and `/api`. In local development there is no `wwwroot`, and Vite serves
+the pages without these headers.
 
-## 1. Already sent by the API
+If the pages are ever hosted somewhere else (static hosting, a CDN), that host must send the headers in
+sections 1 and 2 itself.
 
-These are set in `backend/src/Cdns.Api/Security/SecurityHeadersExtensions.cs` on every API response,
-including 400 and 429 responses:
+## 1. Sent on every response
+
+Set in `backend/src/Cdns.Api/Security/SecurityHeadersExtensions.cs`, including on 400, 404 and 429
+responses:
 
 | Header | Value |
 |---|---|
@@ -16,80 +19,74 @@ including 400 and 429 responses:
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
 | `X-Frame-Options` | `DENY` |
 | `Permissions-Policy` | `accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()` |
-| `Content-Security-Policy` | `default-src 'none'; frame-ancestors 'none'` (enforced) |
+| `Content-Security-Policy` | One of the two policies below (enforced) |
 | `Strict-Transport-Security` | `max-age=2592000` (30 days), sent only outside Development, over HTTPS, not for `localhost` |
 
-The Kestrel `Server` header is turned off in `Program.cs`.
+The Kestrel `Server` header is turned off in `Program.cs`. IIS adds its own `Server` header.
 
-## 2. Required on the SPA host
+`index.html` is also sent with `Cache-Control: no-cache`, so browsers pick up a new version at once.
 
-Set these on the HTML document, and ideally on every response from the SPA host.
+## 2. The two Content-Security-Policy values
 
-### Enforced
+The response's content type decides which one is sent.
 
-```
-Content-Security-Policy: frame-ancestors 'none'
-X-Frame-Options: DENY
-X-Content-Type-Options: nosniff
-Referrer-Policy: strict-origin-when-cross-origin
-Permissions-Policy: accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()
-Strict-Transport-Security: max-age=2592000
-```
-
-`Strict-Transport-Security` has no `includeSubDomains` and no `preload`. Add them only after every
-subdomain is confirmed to serve HTTPS. A browser that has seen this header keeps it for the full
-`max-age`, so test over HTTPS before turning it on.
-
-### Report-only Content-Security-Policy
-
-Send this as `Content-Security-Policy-Report-Only` first. Collect the violation reports for a week or
-more, then turn it into an enforced `Content-Security-Policy`.
+**Strict policy**, for everything that is not HTML (JSON, errors, scripts, images):
 
 ```
-Content-Security-Policy-Report-Only:
-  default-src 'self';
-  script-src 'self' https://challenges.cloudflare.com;
-  style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com;
-  font-src 'self' https://cdnjs.cloudflare.com https://fonts.gstatic.com;
-  img-src 'self' data: blob:;
-  frame-src https://challenges.cloudflare.com;
-  connect-src 'self' https://challenges.cloudflare.com;
-  object-src 'none';
-  base-uri 'self';
-  form-action 'self'
+default-src 'none'; frame-ancestors 'none'
 ```
 
-If the API is served from a different origin than the SPA, add that origin to `connect-src` and
-`img-src`. Profile photos are served by the API (`/api/member/profile/photo`), so `img-src` needs it too.
+**Page policy**, for `text/html` responses only. It is one line; it is split here to make it readable:
 
-## 3. Origins the frontend loads, and why
+```
+default-src 'none';
+script-src 'self' https://challenges.cloudflare.com;
+style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com;
+font-src 'self' https://cdnjs.cloudflare.com https://fonts.gstatic.com;
+img-src 'self' data: blob:;
+connect-src 'self';
+frame-src https://challenges.cloudflare.com;
+base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+```
 
-| Origin | Loaded by | Directive |
+## 3. What the frontend uses, and the rule that covers it
+
+| Used | Where | Rule |
 |---|---|---|
-| `'self'` | The Vite build: scripts, the SVG and PNG assets, and any self-hosted fonts in `frontend/public/fonts` that are referenced by CSS | `script-src`, `font-src`, `img-src`, `connect-src` |
-| `https://challenges.cloudflare.com` | Turnstile script (`frontend/src/pages/auth/TurnstileWidget.jsx:3`), its iframe, and its API calls | `script-src`, `frame-src`, `connect-src` |
-| `https://cdnjs.cloudflare.com` | Font Awesome stylesheet and its web fonts (`frontend/index.html:8`) | `style-src`, `font-src` |
-| `https://fonts.googleapis.com` | Inter font `@import` (`frontend/src/styles/tokens.css:2` and `frontend/src/tokens.css:2`) | `style-src` |
-| `https://fonts.gstatic.com` | Font files that the Google Fonts stylesheet points to. Not loaded directly in the code. | `font-src` |
-| `data:` and `blob:` | Inline images and generated images | `img-src` |
+| Built scripts | Vite build, loaded by `index.html` | `script-src 'self'` |
+| Turnstile script | `frontend/src/pages/auth/TurnstileWidget.jsx:3` | `script-src https://challenges.cloudflare.com` |
+| Turnstile frame | Created by the Turnstile script | `frame-src https://challenges.cloudflare.com` |
+| Built stylesheets | Vite build | `style-src 'self'` |
+| Font Awesome stylesheet | `frontend/index.html:8` | `style-src https://cdnjs.cloudflare.com` |
+| Inter stylesheet from Google Fonts | `frontend/src/styles/tokens.css:2` | `style-src https://fonts.googleapis.com` |
+| Inline `<style>` elements | `frontend/src/App.jsx:117`, and the print window in `frontend/src/pages/admin/SubscriptionPage.jsx:168` | `style-src 'unsafe-inline'` |
+| Own fonts | `frontend/src/styles.css:3` and `:9` | `font-src 'self'` |
+| Font Awesome font files | Named by its stylesheet | `font-src https://cdnjs.cloudflare.com` |
+| Google font files | Named by its stylesheet | `font-src https://fonts.gstatic.com` |
+| Logos, icons, member photos | `frontend/public`, `/api/.../profile/photo` | `img-src 'self'` |
+| `data:` images | `frontend/src/components/ui/select.css:35`, and small SVGs that Vite puts inline | `img-src data:` |
+| `blob:` images | Admin photo: `frontend/src/pages/admin/AdminPortal.jsx:918`, `AdminProfilePage.jsx:138` and `:176` | `img-src blob:` |
+| API calls | `frontend/src/lib/api.js:39`, relative addresses only | `connect-src 'self'` |
 
-### Why `'unsafe-inline'` is in `style-src`
+CSV and Excel exports are `blob:` downloads (`frontend/src/model.ts:113`,
+`SubscriptionPage.jsx:149`). They are saved, not loaded into the page, so they need no rule.
 
-React sets many element styles as inline `style` attributes, and the motion library may inject styles
-at runtime. Removing `'unsafe-inline'` may break the layout. The report-only run will show whether the
-violations come from these inline styles. Confirm this before enforcing. Do not assume it is needed.
+The frontend has no inline scripts, `eval`, workers, sockets, media, plug-ins or `<base>` element, and
+its forms are submitted by script. Those stay blocked by `default-src`, `base-uri` and `form-action`.
 
-### Not included, on purpose
+### Rules for changes
 
-- `'unsafe-eval'` and `'unsafe-inline'` for scripts. The Vite production build loads only external
-  module files. If a violation report shows otherwise, investigate it. Do not add the directive.
-- Any third-party analytics or error reporting. None is present in the repository.
+- Never add `'unsafe-inline'` or `'unsafe-eval'` to `script-src`.
+- A new outside address in the frontend needs a rule in `PageContentSecurityPolicy` and a row above.
+  Vite does not send the policy, so the problem only shows when the API serves the page.
+- React sets `style={...}` through the browser's style API, which the policy does not block. So
+  `'unsafe-inline'` for styles is only there for the `<style>` elements in the table, and for any that
+  the libraries add.
 
-## 4. Checklist for the host
+## 4. Checklist for a real server
 
-1. Serve the SPA over HTTPS only, and redirect HTTP to HTTPS.
-2. Send the enforced headers in section 2 on the HTML document.
-3. Send the report-only CSP in section 2 and collect violation reports.
-4. Remove `'unsafe-inline'` from `style-src` only if the reports show it is not needed.
-5. Turn the report-only CSP into an enforced `Content-Security-Policy` once the reports are clean.
-6. Turn on `includeSubDomains` or `preload` only after a separate review.
+1. Serve over HTTPS only, and redirect HTTP to HTTPS.
+2. Set `Proxy:KnownProxies` or `Proxy:KnownNetworks` to the real proxy. Outside Development, empty lists
+   mean that forwarded headers from anyone are trusted.
+3. Turn on `includeSubDomains` or `preload` for HSTS only after every subdomain is confirmed to serve
+   HTTPS. A browser keeps that header for the full `max-age`.

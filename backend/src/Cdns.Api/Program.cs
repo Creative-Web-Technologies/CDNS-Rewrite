@@ -259,7 +259,51 @@ app.UseCdnsHsts(app.Environment);
 app.UseHttpsRedirection();
 app.UseCors("AllowVite");
 
+// The React build, when it is in wwwroot (the IIS package, see INSTALL.md). Checked once, at startup.
+// Without it, as in local development, nothing below is added and only the API is served.
+var servesPage = app.Environment.WebRootFileProvider.GetFileInfo("index.html").Exists;
+var pageFiles = new StaticFileOptions
+{
+    OnPrepareResponse = file =>
+    {
+        // index.html names the current script files, so the browser must check it after an update.
+        if (file.File.Name == "index.html")
+            file.Context.Response.Headers.CacheControl = "no-cache";
+    }
+};
+if (servesPage)
+{
+    // Before routing, so page files use no session lookup and no rate limit.
+    app.UseDefaultFiles();
+    app.UseStaticFiles(pageFiles);
+}
+else if (!app.Environment.IsDevelopment())
+{
+    app.Logger.LogWarning("wwwroot/index.html was not found, so only the API is served, not the web pages.");
+}
+
 app.UseRouting();
+
+// React handles its own addresses, so a refresh on /member/requests must return the page. Not for
+// /api, where an unknown address stays 404, nor for file names, so a missing script is 404 too.
+// This is not a fallback route: that would match every address and change the API's 404s and 405s.
+if (servesPage)
+{
+    app.UseWhen(
+        context => context.GetEndpoint() is null
+            && (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+            && !context.Request.Path.StartsWithSegments("/api")
+            && !Path.HasExtension(context.Request.Path),
+        page =>
+        {
+            page.Use((context, next) =>
+            {
+                context.Request.Path = "/index.html";
+                return next(context);
+            });
+            page.UseStaticFiles(pageFiles);
+        });
+}
 app.UseMiddleware<FailedLoginRateLimitMiddleware>();
 app.UseAuthentication();
 app.UseRateLimiter();

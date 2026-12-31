@@ -89,7 +89,7 @@ public class DevEndpointTests
     /// <summary>
     /// Runs the entry point of Cdns.Api on a free loopback port. The content root is an empty
     /// folder, so no local appsettings file is read. .NET announces every host it builds; the
-    /// marker setting picks out this one.
+    /// marker setting picks out this one. The folder has no wwwroot unless pageFiles are given.
     /// </summary>
     internal sealed class RealApi : IAsyncDisposable, IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>
     {
@@ -104,9 +104,16 @@ public class DevEndpointTests
         public List<RouteEndpoint> Endpoints { get; private set; } = [];
         public IEnumerable<string> Routes => Endpoints.Select(e => e.RoutePattern.RawText ?? "");
 
-        public static async Task<RealApi> StartAsync(string environment, string connection)
+        public static async Task<RealApi> StartAsync(
+            string environment, string connection, params (string Path, string Text)[] pageFiles)
         {
             var api = new RealApi();
+            foreach (var (path, text) in pageFiles)
+            {
+                var file = new FileInfo(Path.Combine(api._root.FullName, "wwwroot", path));
+                file.Directory!.Create();
+                await File.WriteAllTextAsync(file.FullName, text);
+            }
             api._subscriptions.Add(DiagnosticListener.AllListeners.Subscribe(api));
             string[] args =
             [
@@ -138,6 +145,8 @@ public class DevEndpointTests
             using var response = await _client.SendAsync(request);
             return response.StatusCode;
         }
+
+        public Task<HttpResponseMessage> GetAsync(string path) => _client.GetAsync(path);
 
         public async Task<string> TextAsync(HttpMethod method, string path, string session, string? json = null)
         {
