@@ -4,6 +4,7 @@ using Cdns.Application.Interfaces;
 using Cdns.Domain.Entities.Company;
 using Cdns.Domain.Entities.CompanySubscriptionManagement;
 using Cdns.Domain.Entities.CusdecTables;
+using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -58,14 +59,21 @@ public sealed class CusDecSubscriptionScope
     }
 
     /// <summary>
-    /// Scopes the CusDec table to declarations visible to the subscription's company
-    /// on the subscription's side (Declarant or Consignee). Used by CusDec endpoints only.
-    /// Does NOT apply claimed/disclaimed filtering.
+    /// Company match on the subscription's side (Declarant or Consignee). Every member of
+    /// the company sees the same company-side declarations; no member filtering is applied.
     /// </summary>
-    public IQueryable<CusDec> CusDecsScopedTo(MemberSubscription sub) =>
+    private IQueryable<CusDec> SideScopedCusDecs(MemberSubscription sub) =>
         IsDeclarant(sub)
             ? _db.CusDecs.Where(c => c.DeclarantCompanyId == sub.CompanyId)
             : _db.CusDecs.Where(c => c.ConsigneeCompanyId == sub.CompanyId);
+
+    /// <summary>
+    /// Scopes the CusDec table to declarations on the subscription's side. Used by the read
+    /// endpoints (list, strip and counts, detail, timeline, offices) and the action endpoints
+    /// (acknowledge, disclaim, complete, reopen). Does NOT apply tab filtering.
+    /// </summary>
+    public IQueryable<CusDec> CusDecsScopedTo(MemberSubscription sub) =>
+        SideScopedCusDecs(sub);
 
     /// <summary>
     /// Scopes the CusDec table to declarations that are visible in the Container page:

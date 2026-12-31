@@ -6,7 +6,7 @@ namespace Cdns.Api.Endpoints.Dev;
 
 /// <summary>
 /// Development-only maintenance endpoints. Registered ONLY when the environment is
-/// Development (see Program.cs) — not mapped at all otherwise.
+/// Development (see <see cref="DevEndpoints"/>) — not mapped at all otherwise.
 /// </summary>
 public static class DevSubscriptionEndpoints
 {

@@ -17,7 +17,7 @@ public enum OtpCheckResult
 public readonly record struct SendPermit(bool Allowed, int RetryAfterSeconds, DateTimeOffset RecordedAt = default);
 
 /// <summary>
-/// One-time codes held in <see cref="IMemoryCache"/> (like the login lockout counter).
+/// One-time codes held in <see cref="IMemoryCache"/>.
 /// A code is valid for 10 minutes, dies after 5 wrong attempts, and is single use.
 /// Sends are limited per key: one per 60 seconds and 5 per rolling hour.
 /// Fails closed: no cache entry means the code is invalid. Every read-modify-write
@@ -163,6 +163,18 @@ public sealed class OtpChallengeStore
                 _cache.Remove(key);
 
             return OtpCheckResult.Valid;
+        }
+    }
+
+    /// <summary>True while a code for <paramref name="challengeKey"/> can still be used. Changes nothing.</summary>
+    public bool HasLiveCode(string challengeKey)
+    {
+        lock (_gate)
+        {
+            return _cache.TryGetValue(ChallengePrefix + challengeKey, out Challenge? challenge)
+                   && challenge is not null
+                   && challenge.WrongAttempts < MaxWrongAttempts
+                   && _clock.GetUtcNow() < challenge.ExpiresAt;
         }
     }
 

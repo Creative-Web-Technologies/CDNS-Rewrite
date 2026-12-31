@@ -18,10 +18,10 @@ function SubscriptionStatusWidget({ subscriptions, loading }) {
   if (loading) {
     return (
       <Card title="Subscription overview">
-        <div style={{ display: 'flex', gap: 16 }}>
-          <Skeleton style={{ flex: 1, height: 72 }} />
-          <Skeleton style={{ flex: 1, height: 72 }} />
-          <Skeleton style={{ flex: 1, height: 72 }} />
+        <div className="dash-substats">
+          <Skeleton h={82} radius={12} />
+          <Skeleton h={82} radius={12} />
+          <Skeleton h={82} radius={12} />
         </div>
       </Card>
     );
@@ -29,14 +29,14 @@ function SubscriptionStatusWidget({ subscriptions, loading }) {
 
   return (
     <Card title="Subscription overview">
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-        <Link to="/company/requests?status=0" style={{ flex: 1, minWidth: 120, textDecoration: 'none' }}>
+      <div className="dash-substats">
+        <Link to="/company/requests?status=0">
           <StatTile icon={Clock}       value={pending} label="Pending requests" tone="amber" />
         </Link>
-        <Link to="/company/subscriptions?status=1" style={{ flex: 1, minWidth: 120, textDecoration: 'none' }}>
+        <Link to="/company/subscriptions?status=1">
           <StatTile icon={BadgeCheck}  value={active}  label="Active"           tone="success" />
         </Link>
-        <Link to="/company/subscriptions?status=4" style={{ flex: 1, minWidth: 120, textDecoration: 'none' }}>
+        <Link to="/company/subscriptions?status=4">
           <StatTile icon={AlertCircle} value={expired} label="Expired"          tone="danger" />
         </Link>
       </div>
@@ -47,10 +47,10 @@ function SubscriptionStatusWidget({ subscriptions, loading }) {
 function masterStatusRows(ds) {
   const s = ds ?? {};
   return [
-    { label: 'Not yet claimed', value: s.notYetClaimed ?? 0, tone: 'amber',   pill: 'Not yet claimed' },
-    { label: 'In progress',     value: s.inProgress    ?? 0, tone: 'blue',    pill: 'In progress'     },
-    { label: 'Completed',       value: s.completed     ?? 0, tone: 'green',   pill: 'Completed'       },
-    { label: 'Cancelled',       value: s.cancelled     ?? 0, tone: 'grey',    pill: 'Cancelled'       },
+    { label: 'Not yet claimed', value: s.notYetClaimed ?? 0, tone: 'amber' },
+    { label: 'In progress',     value: s.inProgress    ?? 0, tone: 'blue' },
+    { label: 'Completed',       value: s.completed     ?? 0, tone: 'green' },
+    { label: 'Cancelled',       value: s.cancelled     ?? 0, tone: 'grey' },
   ];
 }
 
@@ -81,7 +81,7 @@ export default function CompanyDashboard() {
     showDate: true,
     compactHeader: false,
     actions: (
-      <div style={{ display: 'flex', gap: 8 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         <Button icon={PlusCircle} disabled={creating} onClick={handleNewSubscription}>
           {creating ? 'Creating…' : 'New subscription'}
         </Button>
@@ -118,11 +118,13 @@ export default function CompanyDashboard() {
               summary={summary}
               loading={loading}
               statusRows={masterStatusRows(summary?.declarationStatus)}
+              annualMetric="company"
+              weeklyMetric="completed"
             />
             <div className="dash-row">
+              <PaymentSummaryCard payment={summary?.paymentSummary} loading={loading} />
               <TotalClearances clearances={summary?.clearances} loading={loading} />
               <PriorityStream notifications={summary?.recentNotifications} portal="company" loading={loading} />
-              <PaymentSummaryCard payment={summary?.paymentSummary} loading={loading} />
             </div>
           </>
         )}

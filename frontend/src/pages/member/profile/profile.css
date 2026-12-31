@@ -1,15 +1,19 @@
-.profile-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-  align-items: start;
-}
-/* Profile card spans the full width; security + notifications sit side by side. */
-.profile-grid > .profile-card:first-child { grid-column: 1 / -1; }
+/* Tabs above, the open tab's cards below. */
+.profile-stack { display: flex; flex-direction: column; gap: 16px; }
 
-@media (max-width: 900px) {
-  .profile-grid { grid-template-columns: 1fr; }
+/* Security and Preferences: two cards side by side at equal height, one column on phones. */
+.profile-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
 }
+@media (max-width: 680px) {
+  .profile-pair { grid-template-columns: minmax(0, 1fr); }
+}
+/* Buttons line up along the bottom of both cards. */
+.profile-pair .profile-form { flex: 1; }
+.profile-pair .profile-form__actions { margin-top: auto; }
 
 /* Photo */
 .profile-photo {
@@ -35,22 +39,20 @@
 }
 .profile-photo__avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .profile-photo__initials { font-size: 24px; font-weight: 700; }
+.profile-photo__main { min-width: 0; }
+.profile-photo__name { margin: 0 0 8px; font-size: 18px; font-weight: 700; line-height: 1.3; color: var(--ink); overflow-wrap: anywhere; }
 .profile-photo__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.profile-photo__hint { width: 100%; margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+.profile-photo__hint { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
 
-/* Details */
-.profile-details { margin: 0; display: flex; flex-direction: column; gap: 2px; }
-.profile-details__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
+/* Details: two columns, one on phones. Each value sits under its label's text. */
+.profile-details {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 32px;
 }
-.profile-details__row:last-child { border-bottom: none; }
 .profile-details__row dt {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
   font-size: 13px;
@@ -58,13 +60,14 @@
   color: var(--muted);
   margin: 0;
 }
-.profile-details__row dt svg { color: var(--muted); }
-.profile-details__row dd { margin: 0; font-size: 14px; color: var(--ink); text-align: right; word-break: break-word; }
+.profile-details__row dt svg { color: var(--muted); flex-shrink: 0; }
+.profile-details__row dd { margin: 4px 0 0; padding-left: 24px; font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
 
 /* Forms */
 .profile-form { display: flex; flex-direction: column; gap: 14px; }
 .profile-field { display: flex; flex-direction: column; gap: 6px; }
-.profile-field > span { font-size: 13px; font-weight: 600; color: var(--ink); }
+.profile-field > span,
+.profile-field > label { font-size: 13px; font-weight: 600; color: var(--ink); }
 .profile-field input {
   padding: 10px 12px;
   border: 1px solid var(--line);
@@ -73,10 +76,24 @@
   color: var(--ink);
   font-size: 14px;
 }
+/* Touch fields use 16px text (select.css). A set height keeps them as tall as at 14px. */
+@media (pointer: coarse) {
+  .profile-field input { height: 39.4px; padding-top: 0; padding-bottom: 0; }
+}
 .profile-field input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .profile-field input[aria-invalid="true"] { border-color: var(--pill-red-fg); }
 /* Scoped under .profile-field to outrank `.profile-field > span` (the label). */
 .profile-field > .profile-field__error { font-size: 12px; font-weight: 400; color: var(--pill-red-fg); }
+
+/* Edit own details: two columns, one on phones. min-width lets inputs shrink to fit. */
+.profile-form--details { padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
+.profile-form__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.profile-form__grid input { width: 100%; min-width: 0; box-sizing: border-box; }
+.profile-form__error { margin: 0; font-size: 13px; color: var(--pill-red-fg); }
+@media (max-width: 680px) {
+  .profile-form__grid,
+  .profile-details { grid-template-columns: minmax(0, 1fr); }
+}
 
 .profile-hint { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
 .profile-form__actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -105,7 +122,7 @@
   background-size: 400% 100%;
   animation: profile-shimmer 1.4s ease infinite;
 }
-.profile-grid > .profile-card-skeleton:first-child { grid-column: 1 / -1; height: 160px; }
+.profile-card-skeleton--tall { height: 300px; }
 @keyframes profile-shimmer {
   0% { background-position: 100% 0; }
   100% { background-position: 0 0; }
@@ -113,6 +130,10 @@
 @media (prefers-reduced-motion: reduce) {
   .profile-card-skeleton { animation: none; }
 }
+
+/* Unsaved changes dialog */
+.profile-dialog__body { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.6; }
+.profile-dialog__actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
 
 .profile-visually-hidden {
   position: absolute;

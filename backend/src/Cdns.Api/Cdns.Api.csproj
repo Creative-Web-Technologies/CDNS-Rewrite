@@ -8,13 +8,14 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <!-- Report audit warnings only for direct dependencies until AspNetCore.OpenApi ships with a patched Microsoft.OpenApi -->
+    <!-- Audit direct dependencies only; Microsoft.OpenApi is pinned to 2.7.5 (GHSA-v5pm-xwqc-g5wc) because Microsoft.AspNetCore.OpenApi 10.0.7 still brings in 2.0.0. -->
     <NuGetAuditMode>direct</NuGetAuditMode>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.7" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.7" />
+    <PackageReference Include="Microsoft.OpenApi" Version="2.7.5" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.12">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>

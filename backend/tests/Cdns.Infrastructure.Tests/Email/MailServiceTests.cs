@@ -48,21 +48,6 @@ public class MailServiceTests
 
     // ── Enabled = false ──────────────────────────────────────────────────
 
-    [Fact]
-    public async Task Disabled_InDevelopment_ReturnsTrue_SendsNothing_LogsNote()
-    {
-        var sent = await Service(new SmtpOptions { Enabled = false }, Environments.Development)
-            .SendEmailAsync(AuthEmailTemplates.SignupOtp("member@example.com", 123456, 10));
-
-        Assert.True(sent);
-        Assert.Equal(0, _transport.Calls);
-        var line = Assert.Single(_log.Lines);
-        Assert.Contains("email not sent, SMTP disabled", line.Text);
-        Assert.Contains("m***@example.com", line.Text);
-        Assert.DoesNotContain("member@example.com", line.Text);
-        Assert.Contains("123456", line.Text); // Development only: the code, so signup can be finished
-    }
-
     [Theory]
     [InlineData("Production")]
     [InlineData("Staging")]
@@ -77,6 +62,73 @@ public class MailServiceTests
         Assert.Equal(LogLevel.Warning, line.Level);
         Assert.Contains("SMTP disabled", line.Text);
         Assert.DoesNotContain("123456", line.Text);
+    }
+
+    // ── Code emails: printed in Development only, whatever SMTP does ─────
+
+    private SmtpOptions Smtp(string smtp)
+    {
+        if (smtp == "failing")
+            _transport.Throw = new SmtpFailedRecipientException(SmtpStatusCode.MailboxUnavailable, "member@example.com");
+        return smtp == "off" ? new SmtpOptions { Enabled = false } : Enabled();
+    }
+
+    private static EmailMessage CodeEmail(bool signup) => signup
+        ? AuthEmailTemplates.SignupOtp("member@example.com", 123456, 10)
+        : AuthEmailTemplates.PasswordResetOtp("member@example.com", 123456, 10);
+
+    [Theory]
+    [InlineData("off", true)]
+    [InlineData("off", false)]
+    [InlineData("on", true)]
+    [InlineData("on", false)]
+    [InlineData("failing", true)]
+    [InlineData("failing", false)]
+    public async Task CodeEmail_InDevelopment_PrintsTheCodeBeforeSending_AndCountsAsSent(string smtp, bool signup)
+    {
+        var options = Smtp(smtp);
+        var printedBeforeSend = false;
+        _transport.OnSend = () => printedBeforeSend = _log.All.Contains("123456");
+
+        var sent = await Service(options, Environments.Development).SendEmailAsync(CodeEmail(signup));
+
+        Assert.True(sent);
+        Assert.Equal(smtp == "off" ? 0 : 1, _transport.Calls);
+        Assert.Equal(smtp != "off", printedBeforeSend);
+        Assert.Single(_log.Lines, l => l.Text.Contains("123456"));
+        Assert.Contains("m***@example.com", _log.Lines[0].Text);
+        Assert.DoesNotContain("member@example.com", _log.All);
+        // A send that did not happen still leaves its warning.
+        Assert.Equal(smtp != "on", _log.Lines.Any(l => l.Level == LogLevel.Warning));
+    }
+
+    [Theory]
+    [InlineData("off", true)]
+    [InlineData("off", false)]
+    [InlineData("on", true)]
+    [InlineData("on", false)]
+    [InlineData("failing", true)]
+    [InlineData("failing", false)]
+    public async Task CodeEmail_OutsideDevelopment_NeverPrintsTheCode_AndAFailureIsAFailure(string smtp, bool signup)
+    {
+        foreach (var environment in new[] { "Production", "Staging", "Testing" })
+        {
+            var sent = await Service(Smtp(smtp), environment).SendEmailAsync(CodeEmail(signup));
+
+            Assert.Equal(smtp == "on", sent);
+        }
+
+        Assert.DoesNotContain("123456", _log.All);
+    }
+
+    [Theory]
+    [InlineData("off", false)]
+    [InlineData("on", true)]
+    [InlineData("failing", false)]
+    public async Task OtherEmail_InDevelopment_CountsAsSentOnlyWhenItWasSent(string smtp, bool expected)
+    {
+        Assert.Equal(expected, await Service(Smtp(smtp), Environments.Development).SendEmailAsync(Message()));
+        Assert.DoesNotContain("Development only", _log.All);
     }
 
     // ── Credentials ──────────────────────────────────────────────────────

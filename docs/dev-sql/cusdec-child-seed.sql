@@ -15,8 +15,8 @@
 --   CusDecService, DashboardSupport all ignore them).
 --
 -- AsycudaStatusResolver matches on status code only (not description).
--- IsExited (CusDecService) checks s.Status directly against "Totally exited" /
---   "Cancelled" – so the exit row's status column must contain 'Totally exited'.
+-- IsExited comes from cus_dec_completion_rules, which matches the raw status, so the
+--   exit row's status column must contain 'Totally exited'.
 --
 -- Expected row counts:
 --   cus_dec_taxes                     :  32  (2×6 for CusDecs 1,4; 5×4 for 3,5,6,7,8)
@@ -133,7 +133,7 @@ WHERE d.cus_dec_id IN (3, 5)
 
 -- =============================================================================
 -- SECTION 3: cus_dec_inspect_statuses
--- 4 status rows per inspection CusDec (3 and 5), including hidden code 600.
+-- 4 status rows per inspection CusDec (3 and 5), including the hidden 'Internal check'.
 -- Reserved external_system_number: 9000000000000000000 + cus_dec_id * 1000000000 + step
 --   CusDec 3: 9000000003000000001 – 9000000003000000004
 --   CusDec 5: 9000000005000000001 – 9000000005000000004
@@ -151,7 +151,7 @@ SELECT
   d.cus_dec_id,
   d.global_identity,
   s.status_code,
-  'SEED-Inspect status ' || s.status_name,
+  s.status_name,
   COALESCE(d.cus_dec_date, NOW()) + s.step * interval '12 hours',
   NOW(),
   9000000000000000000::bigint + d.cus_dec_id::bigint * 1000000000 + s.step,
@@ -160,10 +160,10 @@ SELECT
   'UN_ASYBRK_TRACK'
 FROM cus_decs d
 CROSS JOIN (VALUES
-  (1, '200', 'Registered'),
-  (2, '300', 'Under Review'),
-  (3, '600', 'Internal Check'),
-  (4, '400', 'Cleared')
+  (1, 'Consignment Detained', 'Consignment Detained'),
+  (2, 'Appraised',            'CusDec Appraised'),
+  (3, 'Internal check',       'Internal check'),
+  (4, 'Satisfied',            'CusDec Satisfied')
 ) AS s(step, status_code, status_name)
 WHERE d.cus_dec_id IN (3, 5)
   AND NOT EXISTS (
@@ -180,7 +180,7 @@ WHERE d.cus_dec_id IN (3, 5)
 
 -- =============================================================================
 -- SECTION 5: Timeline test data – cus_dec_statuses for CusDec 3
--- Adds 2 status rows (500 visible, 600 hidden) all newer than any existing row.
+-- Adds 2 status rows (Under Query visible, Internal check hidden) all newer than any existing row.
 -- base_dt = GREATEST(max existing status_date_time, COALESCE(cus_dec_date, NOW()))
 --           + 1 hour  → guarantees all seeded rows are newer than existing history.
 -- Reserved external_system_number: 9050000000000000000 + cus_dec_id * 1000000000 + step
@@ -215,8 +215,8 @@ timeline_statuses AS (
     s.step
   FROM cus_dec_3 cd
   CROSS JOIN (VALUES
-    (1, '500', 'SEED-Document Under Review'),
-    (2, '600', 'SEED-Internal Processing')
+    (1, 'Under Query',    'Under Query'),
+    (2, 'Internal check', 'Internal check')
   ) AS s(step, status_code, status_name)
 )
 INSERT INTO cus_dec_statuses (
@@ -245,9 +245,9 @@ WHERE NOT EXISTS (
 -- SECTION 6: Timeline test data – 40 extra statuses for CusDec 7 (outlier test)
 -- base_dt = GREATEST(max existing status_date_time, COALESCE(cus_dec_date, NOW()))
 --           + 1 hour  → all 40 seeded rows are newer than every existing row.
--- Steps 1–10: visible codes cycling 200/300/400.
--- Steps 11–40: hidden code 600 (newest 30 are hidden, verifies TopK truncation).
--- Current visible status will be the last of steps 1–10 (step 10 → '300' Assessed).
+-- Steps 1–10: visible, cycling Registered/Assessed/Released.
+-- Steps 11–40: hidden Internal check (newest 30 are hidden, verifies TopK truncation).
+-- Current visible status will be the last of steps 1–10 (step 10 → Registered).
 -- Reserved external_system_number: 9050000000000000000 + cus_dec_id * 1000000000 + step
 --   CusDec 7: 9050000007000000001 – 9050000007000000040
 -- Guard: reserved ext_num (not cus_dec_status_number) → exactly 40 rows added.
@@ -280,20 +280,20 @@ SELECT
   CASE
     WHEN step <= 10 THEN
       CASE ((step - 1) % 3)
-        WHEN 0 THEN '200'
-        WHEN 1 THEN '300'
-        ELSE        '400'
+        WHEN 0 THEN 'Registered'
+        WHEN 1 THEN 'Assessed'
+        ELSE        'Released'
       END
-    ELSE '600'
+    ELSE 'Internal check'
   END,
   CASE
     WHEN step <= 10 THEN
       CASE ((step - 1) % 3)
-        WHEN 0 THEN 'SEED-Registered step ' || step
-        WHEN 1 THEN 'SEED-Assessed step ' || step
-        ELSE        'SEED-Released step ' || step
+        WHEN 0 THEN 'Registered'
+        WHEN 1 THEN 'Assessed'
+        ELSE        'Released'
       END
-    ELSE 'SEED-Hidden step ' || step
+    ELSE 'Internal check'
   END,
   cd.base_dt + (step - 1) * interval '1 hour',
   9050000000000000000::bigint + cd.cus_dec_id::bigint * 1000000000 + step,
@@ -310,12 +310,8 @@ WHERE NOT EXISTS (
 
 -- =============================================================================
 -- SECTION 7: Exit test – CusDec 5 "Totally exited" status row
--- IsExited (CusDecService.LoadExitedIdsAsync) checks s.Status == "Totally exited"
--- against the raw status column – the status code column must contain the string
--- 'Totally exited', not the numeric '700'.  AsycudaStatusResolver matches on
--- status code only (no description check); 'Totally exited' has no mapping row
--- and falls back to itself, so the display label is correct.
--- table_name: 'EXIT_NOTE_DETAIL_GENERAL_SEG' (matches DocTableFor("700") in seed).
+-- IsExited comes from cus_dec_completion_rules, which matches the raw status column.
+-- table_name: 'EXIT_NOTE_DETAIL_GENERAL_SEG' (matches DocTableFor in MemberPortalSeedData).
 -- base_dt = GREATEST(max existing status_date_time, COALESCE(cus_dec_date, NOW()))
 --           + 1 hour  → seeded row is newer than all existing history.
 -- Reserved external_system_number: 9050000005000000001
@@ -346,7 +342,7 @@ SELECT
   eb.cus_dec_id,
   eb.global_identity,
   'Totally exited',
-  'ASYCUDA status 700',
+  'Totally exited',
   eb.base_dt,
   9050000000000000000::bigint + eb.cus_dec_id::bigint * 1000000000 + 1,
   100,

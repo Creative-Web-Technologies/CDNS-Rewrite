@@ -1,6 +1,8 @@
 export interface ApiError extends Error {
   status?: number;
   details?: unknown;
+  // The whole error body; a 409 conflict carries the current row as `item`.
+  data?: unknown;
 }
 
 export function apiRequest<T = unknown>(

@@ -1,4 +1,5 @@
 using Cdns.Domain.Entities.MemberLoginTables;
+using Cdns.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -11,8 +12,11 @@ public class MemberLoginSessionConfiguration : IEntityTypeConfiguration<MemberLo
         builder.HasKey(x => x.MemberLoginSessionId);
         builder.Property(x => x.MemberLoginSessionId).UseIdentityByDefaultColumn();
 
-        builder.Property(x => x.SessionId).IsRequired();
-        builder.HasIndex(x => x.SessionId).IsUnique();   // one row per session; login merges on it
+        builder.Property(x => x.SessionIdHash)
+               .IsRequired()
+               .HasColumnName("session_id")
+               .HasMaxLength(SecretToken.HashLength);
+        builder.HasIndex(x => x.SessionIdHash).IsUnique();   // one row per session; login merges on it
 
         builder.Property(x => x.UserName)
                .IsRequired()

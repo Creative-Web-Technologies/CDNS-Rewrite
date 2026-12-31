@@ -4,8 +4,10 @@ using Cdns.Api.Endpoints.Auth;
 using Cdns.Api.Endpoints.Dev;
 using Cdns.Api.Filters;
 using Cdns.Api.Middleware;
+using Cdns.Api.Security;
 using Cdns.Application.Interfaces;
 using Cdns.Infrastructure;
+using Cdns.Infrastructure.ExternalServices;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Persistence.Seed;
 using Cdns.Infrastructure.Security;
@@ -26,6 +28,10 @@ builder.Services.AddSingleton<LoginAttemptTracker>();
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
 var jwtSettings = JwtSettings.FromConfiguration(builder.Configuration);
 builder.Services.AddSingleton(jwtSettings);
+builder.Services.AddCdnsRateLimiting(builder.Configuration);
+builder.Services.AddCdnsSecurityHeaders(builder.Configuration);
+// Do not send the "Server: Kestrel" header.
+builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 
 builder.Services.AddCors(options =>
 {
@@ -99,6 +105,10 @@ if (string.IsNullOrWhiteSpace(builder.Configuration["Cdns:MemberSubscriptionSecr
 
 var app = builder.Build();
 
+// Says so when eReg (or, in Development, the fake eReg) is not configured. The API still starts:
+// only a Master's first login needs eReg, and it answers "try again later" until this is fixed.
+app.Services.GetRequiredService<EregSetup>().LogStartupWarning(app.Logger);
+
 // Fail fast if profile image storage can't be used — a bad path means every
 // photo upload fails at runtime. Resolve a relative path against the content
 // root (matching FileSystemProfileImageStorage), ensure the folder exists, and
@@ -154,15 +164,31 @@ if (!app.Environment.IsDevelopment())
     foreach (var cidr in app.Configuration.GetSection("Proxy:KnownNetworks").Get<string[]>() ?? [])
         if (System.Net.IPNetwork.TryParse(cidr, out var network))
             fwdOptions.KnownIPNetworks.Add(network);
+
+    if (fwdOptions.KnownProxies.Count == 0 && fwdOptions.KnownIPNetworks.Count == 0)
+        app.Logger.LogWarning(
+            "Proxy:KnownProxies and Proxy:KnownNetworks are empty. If a reverse proxy or CDN sits in front " +
+            "of this API, every client may share one IP for rate limiting. Configure the proxy addresses.");
 }
 
-app.UseForwardedHeaders(fwdOptions);
+// Number of proxy hops whose X-Forwarded-For entries are trusted. The framework default is 1.
+var forwardLimit = app.Configuration.GetValue("Proxy:ForwardLimit", 1);
+if (forwardLimit < 1)
+    throw new InvalidOperationException("Proxy:ForwardLimit must be at least 1.");
+fwdOptions.ForwardLimit = forwardLimit;
 
+// Order: security headers, forwarded headers, HSTS and HTTPS redirect, CORS, routing,
+// the login limiter, authentication, the rate limiter, authorization.
+app.UseCdnsSecurityHeaders();
+app.UseForwardedHeaders(fwdOptions);
+app.UseCdnsHsts(app.Environment);
+app.UseHttpsRedirection();
 app.UseCors("AllowVite");
 
 app.UseRouting();
 app.UseMiddleware<FailedLoginRateLimitMiddleware>();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();
@@ -176,13 +202,10 @@ if (app.Environment.IsDevelopment())
     await MemberPortalSeedData.SeedAsync(db);
 
     app.MapOpenApi();
-
-    // Development-only maintenance endpoints (e.g. subscription key backfill).
-    // Not registered at all outside Development.
-    app.MapDevSubscriptionEndpoints();
 }
 
-app.UseHttpsRedirection();
+// Development-only maintenance and testing endpoints. Maps nothing outside Development.
+app.MapDevEndpoints();
 
 app.MapHealthChecks("/health");
 app.MapAuthEndpoints();

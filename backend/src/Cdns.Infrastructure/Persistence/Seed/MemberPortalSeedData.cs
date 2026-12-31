@@ -143,23 +143,25 @@ public static class MemberPortalSeedData
                 NotificationType.Info, nowOffset.AddHours(-2), seen: false, showOnHome: true));
 
         // ---- 5. CusDec status mappings (for the statuses used below) ------------
-        var cusDecStatusCodes = new (string Asycuda, string Cdns)[]
+        // ASYCUDA sends words, not numbers. The mapping description must equal the status
+        // rows' description, because labels are looked up by status and description.
+        var cusDecStatusWords = new[]
         {
-            ("200", "Registered"),
-            ("300", "Assessed"),
-            ("400", "Released"),
-            ("500", "Under Query"),
-            ("700", DashboardCalculator.ExitedStatus),
-            ("900", DashboardCalculator.CancelledStatus),
+            "Registered",
+            "Assessed",
+            "Released",
+            "Under Query",
+            DashboardCalculator.ExitedStatus,
+            DashboardCalculator.CancelledStatus,
         };
-        foreach (var (asycuda, cdns) in cusDecStatusCodes)
+        foreach (var word in cusDecStatusWords)
         {
             db.CusDecStatusMappings.Add(new CusDecStatusMapping
             {
-                AsycudaStatus = asycuda,
-                AsycudaDescription = $"ASYCUDA status {asycuda}",
-                CdnsStatus = cdns,
-                CdnsDescription = cdns,
+                AsycudaStatus = word,
+                AsycudaDescription = word,
+                CdnsStatus = word,
+                CdnsDescription = word,
                 IsShow = true,
             });
         }
@@ -271,7 +273,7 @@ public static class MemberPortalSeedData
                         CusDec = cusDec, CusDecGlobalIdentity = cusDec.GlobalIdentity,
                         GlobalIdentity = Guid.NewGuid(), Container = $"CONT{externalSeq}{c}",
                         Size = c == 0 ? "20" : "40", Type = "GP", Location = "Port of Colombo",
-                        CurrentStatus = containerStatusCodes[^1].Status, Vessel = "MV Test Carrier",
+                        CurrentStatus = "RELEASE", Vessel = "MV Test Carrier",
                         Voyage = $"V{seq:D3}", ArrivalDate = nowUtc.AddDays(-seq),
                         ContainerKey = c + 1, ContainerPassNumber = 0,
                         CusDecExternalSystemNumber = externalSeq, LastSyncDate = nowUtc,
@@ -300,24 +302,24 @@ public static class MemberPortalSeedData
                 }
                 cusDec.NoOfContainers = containers.Count;
 
-                var historyCodes = state == "claimed"
-                    ? new[] { cusDecStatusCodes[0], cusDecStatusCodes[1], cusDecStatusCodes[2] }
-                    : new[] { cusDecStatusCodes[0], cusDecStatusCodes[1] };
+                var historyWords = state == "claimed"
+                    ? new[] { cusDecStatusWords[0], cusDecStatusWords[1], cusDecStatusWords[2] }
+                    : new[] { cusDecStatusWords[0], cusDecStatusWords[1] };
                 var statusStep = 0;
-                foreach (var (asycuda, cdns) in historyCodes)
+                foreach (var word in historyWords)
                 {
                     statusStep++;
                     db.CusDecStatuses.Add(new CusDecStatus
                     {
                         CusDec = cusDec, CusDecGlobalIdentity = cusDec.GlobalIdentity,
-                        Status = asycuda, Description = cdns,
+                        Status = word, Description = word,
                         StatusDateTime = nowUtc.AddDays(-seq).AddHours(statusStep),
                         // ExternalSystemNumber is the status row's OWN id (legacy IED_ID);
                         // CusDecExternalSystemNumber is the parent SAD INSTANCEID; TableName is the real
                         // legacy source table (never "cus_dec_statuses").
                         ExternalSystemNumber = EventExternalId(externalSeq, kind: 0, a: 0, b: statusStep),
                         CusDecStatusNumber = statusStep, CusDecExternalSystemNumber = externalSeq,
-                        TableName = DocTableFor(asycuda), LastSyncDateTime = nowUtc,
+                        TableName = DocTableFor(word), LastSyncDateTime = nowUtc,
                     });
                 }
 
@@ -334,7 +336,7 @@ public static class MemberPortalSeedData
         long completedExternalSeq = 950_000_000;
 
         void AddCompleted(Company company, bool declarantSide, int month, int day, double clearanceHours,
-            string finalAsycuda, string channel)
+            string finalStatus, string channel)
         {
             completedExternalSeq++;
             var exitUtc = DateTime.SpecifyKind(
@@ -378,22 +380,22 @@ public static class MemberPortalSeedData
             }
 
             var n = 0;
-            foreach (var (asycuda, cdns, at) in new (string, string, DateTime)[]
+            foreach (var (word, at) in new (string, DateTime)[]
             {
-                ("200", "Registered", registeredUtc),
-                ("300", "Assessed", assessedUtc),
-                (finalAsycuda, finalAsycuda == "900" ? DashboardCalculator.CancelledStatus : DashboardCalculator.ExitedStatus, exitUtc),
+                ("Registered", registeredUtc),
+                ("Assessed", assessedUtc),
+                (finalStatus, exitUtc),
             })
             {
                 n++;
                 db.CusDecStatuses.Add(new CusDecStatus
                 {
                     CusDec = cusDec, CusDecGlobalIdentity = cusDec.GlobalIdentity,
-                    Status = asycuda, Description = cdns, StatusDateTime = at,
+                    Status = word, Description = word, StatusDateTime = at,
                     // Own id (legacy IED_ID), parent SAD INSTANCEID, and a real source table name.
                     ExternalSystemNumber = EventExternalId(completedExternalSeq, kind: 0, a: 0, b: n),
                     CusDecStatusNumber = n, CusDecExternalSystemNumber = completedExternalSeq,
-                    TableName = DocTableFor(asycuda), LastSyncDateTime = nowUtc,
+                    TableName = DocTableFor(word), LastSyncDateTime = nowUtc,
                 });
             }
             db.CusDecs.Add(cusDec);
@@ -404,16 +406,17 @@ public static class MemberPortalSeedData
             (2, 12, 30), (4, 3, 18), (6, 21, 54), (8, 9, 12), (9, 27, 72), (10, 15, 24), (11, 6, 40),
         };
         foreach (var (m, d, h) in declAExits)
-            AddCompleted(companyA, declarantSide: true, m, d, h, "700", "Green");
+            AddCompleted(companyA, declarantSide: true, m, d, h, DashboardCalculator.ExitedStatus, "Green");
 
         var consBExits = new (int Month, int Day, double Hours)[]
         {
             (3, 8, 20), (5, 19, 44), (7, 2, 16), (10, 28, 36),
         };
         foreach (var (m, d, h) in consBExits)
-            AddCompleted(companyB, declarantSide: false, m, d, h, "700", "Yellow");
+            AddCompleted(companyB, declarantSide: false, m, d, h, DashboardCalculator.ExitedStatus, "Yellow");
 
-        AddCompleted(companyA, declarantSide: true, nowUtc.Month, Math.Max(1, nowUtc.Day - 4), 10, "900", "Red");
+        AddCompleted(companyA, declarantSide: true, nowUtc.Month, Math.Max(1, nowUtc.Day - 4), 10,
+            DashboardCalculator.CancelledStatus, "Red");
 
         // ---- 8. Payment summaries by TIN ----------------------------------------
         db.CusDecPaymentSummaries.AddRange(
@@ -454,11 +457,11 @@ public static class MemberPortalSeedData
     private static long EventExternalId(long parentExternal, int kind, int a, int b)
         => ((parentExternal * 10 + kind) * 1000 + a) * 1000 + b;
 
-    // Real legacy source table for a document status row. The exit status (ASYCUDA 700) comes from
+    // Real legacy source table for a document status row. The "Totally exited" status comes from
     // the exit-note segment; every other document status comes from the ASYBRK track table. The
     // value must be a real source table, never "cus_dec_statuses".
-    private static string DocTableFor(string asycudaStatus)
-        => asycudaStatus == "700" ? "EXIT_NOTE_DETAIL_GENERAL_SEG" : "UN_ASYBRK_TRACK";
+    private static string DocTableFor(string status)
+        => status == DashboardCalculator.ExitedStatus ? "EXIT_NOTE_DETAIL_GENERAL_SEG" : "UN_ASYBRK_TRACK";
 
     private static SubscriptionRequest NewRequest(
         long memberId, int companyId, SubscriptionType type,

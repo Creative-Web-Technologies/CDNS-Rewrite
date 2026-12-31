@@ -13,6 +13,8 @@
 
 /* ── Page layout ──────────────────────────────────────────────────────────── */
 .cd-stack { display: flex; flex-direction: column; gap: 14px; }
+/* CusDec field values: inputs and dropdowns share these (see components/ui/select.css) */
+.cd-stack { --field-height: 36px; --field-fill: var(--bg); }
 
 .cd-page-header { display: flex; flex-direction: column; gap: 4px; }
 .cd-page-eyebrow {
@@ -79,14 +81,18 @@
   font-size: 17px;
   font-weight: 700;
   color: var(--ink);
-  white-space: nowrap;
+  /* Long names wrap. The margin cancels the taller line, so one line is as tall as before. */
+  line-height: 20.4px;
+  margin-block: -1.5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* Line 2: inline label–value pairs */
 .cd-strip__row2 {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 4px 10px;
   flex-wrap: wrap;
 }
 .cd-strip__meta-item {
@@ -138,8 +144,6 @@
   white-space: nowrap;
 }
 .cd-strip__select {
-  height: 38px;
-  font-size: 14px;
   max-width: 400px;
   min-width: 200px;
 }
@@ -160,27 +164,27 @@
 .cd-type-pill--consignee { background: var(--pill-blue-bg); color: var(--pill-blue-fg); }
 
 /* ── Shared inputs ───────────────────────────────────────────────────────── */
-.cd-input, .cd-select {
-  height: 36px;
-  padding: 0 10px;
-  font-size: 14px;
+.cd-input {
+  height: var(--field-height);
+  padding: 0 var(--field-pad-x);
+  font-size: var(--field-font-size);
   font-family: var(--font-sans);
   color: var(--ink);
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  background: var(--field-fill);
+  border: 1px solid var(--field-border-color);
+  border-radius: var(--field-radius);
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
   box-sizing: border-box;
   width: 100%;
 }
+.cd-select { width: 100%; }
 .cd-input::placeholder { color: var(--muted); opacity: 0.65; }
-.cd-input:focus, .cd-select:focus {
+.cd-input:focus {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(28, 78, 94, 0.1);
+  box-shadow: var(--field-focus-ring);
 }
 .cd-input--date {
-  padding-right: 4px;
   color-scheme: light;
 }
 .cd-input--date:not(:focus):not([value]) { color: var(--muted); }
@@ -188,84 +192,33 @@
 /* Part 7.3: min-width guard so both date inputs stay usable at 700–900px */
 .cd-input--date { min-width: 110px; }
 
-.cd-select {
-  appearance: none;
-  cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23536974' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  padding-right: 28px;
-  background-color: var(--bg);
-}
-.cd-select--sm { height: 32px; font-size: 12px; padding: 0 24px 0 8px; }
+.cd-select--sm { --field-height: 32px; --field-font-size: 12px; --field-pad-x: 8px; }
 
-/* ── Pill tab bar — ~41px height, 15px/600, motion layout ───────────────── */
-.cd-tabbar {
-  display: flex;
-  gap: 4px;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
+/* Touch fields use 16px text (select.css). Less side padding makes up for the wider text,
+   so dates show as much as before and the sort bar stays on one row on tablets. */
+@media (pointer: coarse) {
+  .cd-input--date { --field-pad-x: 6px; }
 }
-.cd-tabbar::-webkit-scrollbar { display: none; }
-.cd-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 10px 18px;
-  border: none;
-  background: transparent;
-  font-family: var(--font-sans);
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--muted);
-  cursor: pointer;
-  border-radius: 999px;
-  white-space: nowrap;
-  transition: color 0.15s ease;
-  position: relative;
-}
-.cd-tab:hover { color: var(--primary); }
-.cd-tab--active { color: var(--primary); }
-
-/* Under reduced motion the CSS background does the job */
-.cd-tab--active {
-  background: var(--surface);
-  box-shadow: 0 1px 4px rgba(15, 42, 53, 0.1);
-}
-/* When motion runs, the motion.span provides the background — clear the CSS version */
-@media (prefers-reduced-motion: no-preference) {
-  .cd-tab--active { background: transparent; box-shadow: none; }
+@media (pointer: coarse) and (min-width: 769px) {
+  .cd-subbar .cd-state-btn { padding: 8px 10px; }
 }
 
-/* Motion sliding background element */
-.cd-tab__bg {
-  position: absolute;
-  inset: 0;
-  border-radius: 999px;
-  background: var(--surface);
-  box-shadow: 0 1px 4px rgba(15, 42, 53, 0.1);
-  z-index: 0;
-}
-.cd-tab__text,
-.cd-tab-count { position: relative; z-index: 1; }
+/* Touch targets. Filter buttons are 44px tall. Chips and state buttons look the same and
+   only their tap area grows: chip rows sit 16px apart so two areas never overlap, and the
+   chip box is padded because its open animation clips anything outside it. */
+@media (pointer: coarse) {
+  .cd-filterbar .cd-mf-btn,
+  .cd-filterbar .cd-mine-btn,
+  .cd-stack .cd-clear-btn { height: 44px; }
+  .cd-mf-panel .cd-mf-close-btn { min-height: 44px; }
 
-.cd-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.cd-tab-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  background: var(--line);
-  color: var(--muted);
-  line-height: 1.4;
+  .cd-filterbar .cd-chips { row-gap: 16px; padding-block: 8px; margin-block: -8px; }
+  .cd-filterbar .cd-chip { position: relative; }
+  .cd-filterbar .cd-chip::after { content: ''; position: absolute; inset: -9px 0; }
+  .cd-state-btn::after { content: ''; position: absolute; inset: -3px 0; }
+
+  .cd-row__action-group .ui-btn.ui-btn--sm { height: 44px; }
 }
-.cd-tab--active .cd-tab-count { background: var(--primary-soft); color: var(--primary); }
 
 /* Tab panel wrapper — layout only */
 .cd-tabpanel-wrapper {
@@ -766,6 +719,7 @@
   -webkit-box-orient: vertical;
   line-clamp: 2;
   overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 /* Status + context column */
@@ -779,6 +733,12 @@
   display: flex;
   gap: 5px;
   flex-wrap: wrap;
+}
+.cd-status-pill { max-width: 100%; min-width: 0; }
+.cd-status-pill__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .cd-row__context {
   font-size: 13px;
@@ -829,50 +789,8 @@
   color: var(--pill-red-fg);
 }
 
-/* ── CusDec modal tab bar (.cdm-*) — Part 5 ─────────────────────────────── */
-.cdm-tabs {
-  display: flex;
-  gap: 2px;
-  padding: 8px 0 0;
-}
-.cdm-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  border: none;
-  background: transparent;
-  font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--muted);
-  cursor: pointer;
-  border-radius: 8px 8px 0 0;
-  white-space: nowrap;
-  position: relative;
-  transition: color 0.15s ease;
-  border-bottom: 2px solid transparent;
-}
-.cdm-tab:hover { color: var(--primary); }
-.cdm-tab--active {
-  color: var(--primary);
-  border-bottom-color: var(--primary);
-  margin-bottom: -1px;
-}
-.cdm-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-
-.cdm-tab__bg {
-  position: absolute;
-  inset: 0;
-  border-radius: 8px 8px 0 0;
-  background: var(--primary-soft);
-  z-index: 0;
-}
-.cdm-tab__text { position: relative; z-index: 1; }
-
-@media (prefers-reduced-motion: no-preference) {
-  .cdm-tab--active { background: transparent; }
-}
+/* ── Popup tab bar wrapper (tabs themselves: PillTabs size="compact") ── */
+.cdm-tabs { padding: 8px 0 0; }
 
 /* Modal tracking tab content */
 .cdm-tracking { display: flex; flex-direction: column; gap: 20px; }
@@ -1164,7 +1082,7 @@
 
 /* ── Items card ───────────────────────────────────────────────────────────── */
 
-/* Items table — desktop (shown by default, hidden by container query) */
+/* Items table. On phones its rows are stacked by .ui-stack (ui.css). */
 .cdm-items-wrap { min-width: 0; }
 
 .cdm-items-table {
@@ -1180,9 +1098,9 @@
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--ink);
   text-align: left;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 2px solid var(--line-strong);
   white-space: nowrap;
 }
 .cdm-items-table__th--num { text-align: right; }
@@ -1310,9 +1228,9 @@
   font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--ink);
   text-align: left;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 2px solid var(--line-strong);
 }
 .cdm-tax-table__th--num  { text-align: right; }
 .cdm-tax-table__td--num  { text-align: right; font-variant-numeric: tabular-nums; }
@@ -1322,6 +1240,7 @@
   border-bottom: 1px solid var(--line);
 }
 .cdm-tax-table tbody tr:last-child .cdm-tax-table__td { border-bottom: none; }
+.cdm-tax-table tbody tr:hover td { background: var(--primary-soft); }
 
 /* Subtotal: tfoot — all cells get the same surface background */
 .cdm-tax-table__subtotal td {
@@ -1331,7 +1250,7 @@
 }
 .cdm-tax-table__subtotal .cdm-tax-table__td { font-weight: 600; }
 
-/* Expand button — mobile card only */
+/* Expand button on phones */
 .cdm-expand-btn {
   display: inline-flex;
   align-items: center;
@@ -1353,62 +1272,24 @@
 .cdm-expand-btn:hover { color: var(--primary); background: var(--primary-soft); }
 .cdm-expand-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
-/* Mobile item cards — hidden by default, revealed by @container */
-.cdm-items-cards { display: none; }
+/* Phones: stacked rows. The tax lines sit under their item. */
+@media (max-width: 768px) {
+  .cdm-items-table__item-cell { flex-direction: column; align-items: flex-start; gap: 0; }
+  .cdm-items-table > tbody > .cdm-items-table__taxrow { padding: 0; border-top: 0; }
+  .cdm-items-table > tbody > .cdm-items-table__taxrow > td { display: block; padding: 0 14px 12px; }
+  .cdm-tax-detail { margin: 0; }
+  .cdm-tax-table > tbody > tr:hover > td { background: none; }
+}
 
-.cdm-item-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  margin-bottom: 8px;
-}
-.cdm-item-card:last-child { margin-bottom: 0; }
-.cdm-item-card__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.cdm-item-card__no {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-.cdm-item-card__hs {
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--muted);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 2px 6px;
-}
-.cdm-item-card__desc {
-  margin: 0;
-  font-size: 13px;
-  color: var(--ink);
-  line-height: 1.4;
-}
-.cdm-item-card__row {
-  display: grid;
-  grid-template-columns: auto 1fr auto 1fr auto 1fr;
-  align-items: center;
-  gap: 4px 8px;
-  font-size: 13px;
-  color: var(--ink);
-}
-.cdm-item-card__label {
-  font-size: 12px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
+/* Touch: 44px tap areas. The expand buttons look the same and only their area grows;
+   table rows are at least as tall as it, so two areas never overlap. */
+@media (pointer: coarse) {
+  .cdm-items-expand-btn,
+  .cdm-expand-btn { position: relative; }
+  .cdm-items-expand-btn::after { content: ''; position: absolute; inset: -12px; }
+  .cdm-expand-btn::after { content: ''; position: absolute; inset: -10px 0; }
+  .cdm-items-table__td--item { height: 45px; }
+  .cdm-accord-trigger { min-height: 44px; }
 }
 
 /* ── Inspections accordion ────────────────────────────────────────────────── */
@@ -1641,7 +1522,8 @@
   border-radius: 4px;
   padding: 1px 6px;
 }
-.cdm-timeline__date {
+.cdm-timeline__date,
+.cdm-timeline__status {
   font-size: 12px;
   color: var(--muted);
 }
@@ -1724,11 +1606,6 @@
 @container cdm-detail (max-width: 680px) {
   .cdm-parties-row { flex-direction: column; }
   .cdm-parties-arrow { transform: rotate(90deg); align-self: center; margin: 2px 0; }
-}
-
-@container cdm-detail (max-width: 599px) {
-  .cdm-items-wrap  { display: none; }
-  .cdm-items-cards { display: block; }
 }
 
 /* ── Pagination ───────────────────────────────────────────────────────────── */
@@ -1863,35 +1740,57 @@
 
 /* ── Responsive ──────────────────────────────────────────────────────────── */
 
-/* 900–1279px: 3-column, actions wrap to full-width own row, left-aligned */
-@media (max-width: 1279px) and (min-width: 900px) {
-  :root { --cd-row-h: 134px; }
-  .cd-row {
-    grid-template-columns: 220px minmax(0, 1.2fr) minmax(0, 1.4fr);
-    gap: 16px;
-  }
-  .cd-row__actions {
-    grid-column: 1 / -1;
-    justify-content: flex-start;
-    align-self: auto;
-    padding-bottom: 2px;
-  }
-  .cd-row__action-group {
-    justify-content: flex-start;
-    flex-wrap: wrap;
+/* Content-width breakpoints are container queries on .pl-content (the page
+   column). Each value is the old viewport value minus 116px (20px shell padding
+   on each side, 56px rail, 20px gap), so with the rail collapsed the page looks
+   as before at 861px and wider. On touch there is no rail, so the page column is the
+   viewport minus 28px. Desktop rules are guarded by min-width 769px;
+   phone rules keep their viewport media queries. */
+
+/* 900–1279px (content 784–1163px): 3-column, actions wrap to their own row */
+@media (min-width: 769px) {
+  @container pl-content (min-width: 784px) and (max-width: 1163px) {
+    .cd-list-area { --cd-row-h: 134px; }
+    .cd-row {
+      /* 250px: the date and office tag take 235px, so the company name stays clear of them */
+      grid-template-columns: 250px minmax(0, 1.2fr) minmax(0, 1.4fr);
+      gap: 16px;
+    }
+    .cd-row__actions {
+      grid-column: 1 / -1;
+      justify-content: flex-start;
+      align-self: auto;
+      padding-bottom: 2px;
+    }
+    .cd-row__action-group {
+      justify-content: flex-start;
+      flex-wrap: wrap;
+    }
   }
 }
 
-/* Below 1280px: allow action buttons to wrap */
-@media (max-width: 1279px) {
+/* Touch: the 44px row buttons make these two card layouts taller. */
+@media (pointer: coarse) and (min-width: 769px) {
+  @container pl-content (min-width: 784px) and (max-width: 1163px) {
+    .cd-list-area { --cd-row-h: 142px; }
+  }
+}
+
+/* Below 1280px viewport: allow action buttons to wrap (phone and desktop) */
+@media (max-width: 768px) {
   .cd-row__action-group { flex-wrap: wrap; }
 }
+@media (min-width: 769px) {
+  @container pl-content (max-width: 1163px) {
+    .cd-row__action-group { flex-wrap: wrap; }
+  }
+}
 
-/* 600–899px: 2-line row layout */
-@media (max-width: 899px) and (min-width: 600px) {
+/* Phones 600–768px: 2-line row layout */
+@media (max-width: 768px) and (min-width: 600px) {
   :root { --cd-row-h: 182px; }
 }
-@media (max-width: 899px) {
+@media (max-width: 768px) {
   .cd-row {
     grid-template-columns: 1fr 1fr;
     grid-template-areas:
@@ -1911,10 +1810,55 @@
   }
   .cd-row__action-group { justify-content: flex-start; }
 }
+/* 769–899px (content ≤783px): same 2-line layout */
+@media (min-width: 769px) {
+  @container pl-content (max-width: 783px) {
+    .cd-list-area { --cd-row-h: 182px; }
+    .cd-row {
+      grid-template-columns: 1fr 1fr;
+      grid-template-areas:
+        "identity party"
+        "status   status"
+        "actions  actions";
+      gap: 12px 16px;
+    }
+    .cd-row__identity { grid-area: identity; }
+    .cd-row__party    { grid-area: party; }
+    .cd-row__status   { grid-area: status; }
+    .cd-row__actions  {
+      grid-area: actions;
+      justify-self: start;
+      align-self: auto;
+      justify-content: flex-start;
+    }
+    .cd-row__action-group { justify-content: flex-start; }
+  }
+}
 
-/* 700–1100px: keep regdate and strip meta row on one line */
-@media (min-width: 700px) and (max-width: 1100px) {
-  .cd-strip__row2 { flex-wrap: nowrap; overflow-x: auto; }
+@media (pointer: coarse) and (min-width: 769px) {
+  @container pl-content (max-width: 783px) {
+    .cd-list-area { --cd-row-h: 193px; }
+  }
+}
+
+/* Strip with long text. Content ≥784px: the dropdown stays beside the company and gives up
+   width first, down to 312px with its label (328px with the gap). Text wraps only after
+   that, so short text looks as before. Narrower: the dropdown gets its own row. */
+@media (min-width: 769px) {
+  @container pl-content (min-width: 784px) {
+    .cd-strip:not(.cd-strip--skeleton) { flex-wrap: nowrap; }
+    .cd-strip__left { flex: 1 0 auto; max-width: 100%; }
+    .cd-strip__left:not(:last-child) { max-width: calc(100% - 328px); }
+    .cd-strip__switcher { flex-shrink: 1; min-width: 0; }
+  }
+  @container pl-content (max-width: 783px) {
+    .cd-strip { row-gap: 8px; }
+    .cd-strip__switcher { width: 100%; }
+  }
+}
+@media (min-width: 701px) and (max-width: 768px) {
+  .cd-strip { row-gap: 8px; }
+  .cd-strip__switcher { width: 100%; }
 }
 
 /* ≤700px: strip + filter adjustments */
@@ -1952,11 +1896,82 @@
     width: 100%;
     flex-wrap: unset;
   }
-  .cd-row__action-group > .ui-btn { width: auto; min-width: 0; justify-content: center; }
+  /* 4px sides: "Acknowledging…" and its spinner need 131px of the 145px button at 360px */
+  .cd-row__action-group > .ui-btn { width: auto; min-width: 0; padding: 0 4px; justify-content: center; }
+}
+/* Narrower still: the text fits without the spinner */
+@media (max-width: 359px) {
+  .cd-row__action-group .cd-spin { display: none; }
 }
 
 /* <480px: subbar stacks */
 @media (max-width: 480px) {
   .cd-subbar { flex-direction: column; align-items: flex-start; }
   .cd-subbar-right { width: 100%; flex-wrap: wrap; }
+}
+
+/* ── Desktop fit layout: list fills the viewport, pager pinned at the bottom ─ */
+/* Only the CusDec list page renders .cd-fit-list, so :has() limits every rule */
+/* here to that page. Dashboard, Containers and the rest keep normal scrolling. */
+/* Anywhere else (phones, short screens) the page scrolls with 10 cards a page. */
+/* Keep this condition identical to FIT_QUERY in useFitPageSize.js.            */
+/* Every height allows for a strip that wraps: a 60-letter company name, a      */
+/* 49-letter plan name and the subscription dropdown ("strip +" is the extra).  */
+/* Mouse: each height fits the whole page with one full card, and keeps the    */
+/* pager on screen with More filters open and one row of filter chips:         */
+/*   Mouse >= 1280px: one filter row, 80px cards, strip +0           → 600px   */
+/*   Mouse >= 900px:  two filter rows, 134px cards, strip +63        → 710px   */
+/*   Mouse >= 769px:  two filter rows, about 185px cards, strip +86  → 770px   */
+/* Touch: room for two full cards. Adds the top bar and 44px buttons, no rail:  */
+/*   Touch >= 1192px: one filter row, 80px cards, strip +0           → 680px   */
+/*   Touch >= 812px:  two filter rows, 142px cards, strip +63        → 920px   */
+/*   Touch >= 769px:  two filter rows, 193px cards, strip +65        → 1020px  */
+@media (pointer: fine) and (min-width: 1280px) and (min-height: 600px),
+  (pointer: fine) and (min-width: 900px) and (min-height: 710px),
+  (pointer: fine) and (min-width: 769px) and (min-height: 770px),
+  (pointer: coarse) and (min-width: 1192px) and (min-height: 680px),
+  (pointer: coarse) and (min-width: 812px) and (min-height: 920px),
+  (pointer: coarse) and (min-width: 769px) and (min-height: 1020px) {
+  .pl-shell:has(.cd-fit-list) {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .pl-shell:has(.cd-fit-list) .pl-main { min-height: 0; }
+  .pl-shell:has(.cd-fit-list) .pl-content {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .pl-shell:has(.cd-fit-list) .cd-page-fit {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .pl-shell:has(.cd-fit-list) .cd-page-fit > .cd-stack {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .pl-shell:has(.cd-fit-list) .cd-page-fit > .cd-stack > .cd-strip,
+  .pl-shell:has(.cd-fit-list) .cd-page-fit > .cd-stack > .cd-tabbar {
+    flex-shrink: 0;
+  }
+  .pl-shell:has(.cd-fit-list) .cd-page-fit > .cd-stack > .cd-fit-list {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .pl-shell:has(.cd-fit-list) .cd-fit-list > * { flex-shrink: 0; }
+  .pl-shell:has(.cd-fit-list) .cd-fit-list > .cd-list-area {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .pl-shell:has(.cd-fit-list) .cd-fit-list > .cd-pagination-block {
+    margin-top: 0;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
 }

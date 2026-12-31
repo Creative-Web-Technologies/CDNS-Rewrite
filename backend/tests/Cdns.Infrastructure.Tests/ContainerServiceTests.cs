@@ -101,7 +101,8 @@ public class ContainerServiceTests
         bool declarantDisclaimed = false,
         bool consigneeDisclaimed = false,
         bool declarantCompleted = false,
-        bool consigneeCompleted = false)
+        bool consigneeCompleted = false,
+        long claimant = 1)
     {
         db.CusDecs.Add(new CusDec
         {
@@ -112,8 +113,8 @@ public class ContainerServiceTests
             CusDecDate = cusDecDate,
             GlobalIdentity = Guid.NewGuid(),
             CusDecExternalSystemNumber = cusDecId,
-            DeclarantClaimedById    = declarantClaimed   ? (long?)1 : null,
-            ConsigneeClaimedById    = consigneeClaimed   ? (long?)1 : null,
+            DeclarantClaimedById    = declarantClaimed   ? (long?)claimant : null,
+            ConsigneeClaimedById    = consigneeClaimed   ? (long?)claimant : null,
             DeclarantDisclaimedById = declarantDisclaimed ? (long?)1 : null,
             ConsigneeDisclaimedById = consigneeDisclaimed ? (long?)1 : null,
             DeclarantCompletedDateTime = declarantCompleted ? (DateTime?)StatusBase : null,
@@ -475,23 +476,40 @@ public class ContainerServiceTests
         Assert.Equal(1, result.TotalCount);
     }
 
+    // ── Member vs Master: a colleague's claim ─────────────────────────────────
+
     [Fact]
-    public async Task AnotherMember_SameCompany_ClaimedIsIncluded()
+    public async Task Member_ColleagueClaimedCusDec_ContainersVisible()
     {
-        // MemberOther (member id 2) in the same company claimed the CusDec.
-        // The subscription owner (MemberOwner) should still see the container.
-        var h = NewHarness(nameof(AnotherMember_SameCompany_ClaimedIsIncluded), new FakeCurrentUser(MemberOwner));
+        // MemberOther (same company) claimed the CusDec. The Member sees its containers, as before.
+        var h = NewHarness(nameof(Member_ColleagueClaimedCusDec_ContainersVisible),
+            new FakeCurrentUser(MemberOwner));
         await using var _ = h.Db;
-        h.Db.Members.Add(new Member
-        {
-            MemberId = MemberOther, FirstName = "Other", LastName = "Member",
-            Email = "o@t", MemberType = MemberType.Member,
-        });
+        AddContainer(h.Db, 1, 1, declarantCompanyId: CompanyId, declarantClaimed: true, claimant: MemberOther);
+        await h.Db.SaveChangesAsync();
+
+        var list = (await h.Service.GetContainersAsync(SubId, ListQuery())).Value!;
+        Assert.Equal(1, list.TotalCount);
+
+        var byCusDec = (await h.Service.GetContainersAsync(SubId, ListQuery(cusDecId: 1))).Value!;
+        Assert.Equal(1, byCusDec.TotalCount);
+
+        Assert.True((await h.Service.GetContainerDetailAsync(SubId, 1)).IsOk);
+        Assert.True((await h.Service.GetContainerHistoryAsync(SubId, 1)).IsOk);
+    }
+
+    [Fact]
+    public async Task Member_ColleagueDisclaimedCusDec_ContainersStayHidden()
+    {
+        // The container rule is still "claimed and not disclaimed": a colleague's disclaim is excluded.
+        var h = NewHarness(nameof(Member_ColleagueDisclaimedCusDec_ContainersStayHidden),
+            new FakeCurrentUser(MemberOwner));
+        await using var _ = h.Db;
         h.Db.CusDecs.Add(new CusDec
         {
             CusDecId = 1, DeclarantCompanyId = CompanyId,
             CusDecNumber = "CD-1", GlobalIdentity = Guid.NewGuid(), CusDecExternalSystemNumber = 1,
-            DeclarantClaimedById = MemberOther, // different member, same company
+            DeclarantClaimedById = MemberOther, DeclarantDisclaimedById = MemberOther,
         });
         h.Db.CusDecContainers.Add(new CusDecContainer
         {
@@ -500,8 +518,41 @@ public class ContainerServiceTests
         });
         await h.Db.SaveChangesAsync();
 
-        var result = (await h.Service.GetContainersAsync(SubId, ListQuery())).Value!;
-        Assert.Equal(1, result.TotalCount);
+        var list = (await h.Service.GetContainersAsync(SubId, ListQuery())).Value!;
+        Assert.Equal(0, list.TotalCount);
+    }
+
+    [Fact]
+    public async Task Member_OwnClaimedCusDec_ContainersVisible()
+    {
+        var h = NewHarness(nameof(Member_OwnClaimedCusDec_ContainersVisible), new FakeCurrentUser(MemberOwner));
+        await using var _ = h.Db;
+        AddContainer(h.Db, 1, 1, declarantCompanyId: CompanyId, declarantClaimed: true, claimant: MemberOwner);
+        await h.Db.SaveChangesAsync();
+
+        var list = (await h.Service.GetContainersAsync(SubId, ListQuery())).Value!;
+        Assert.Equal(1, list.TotalCount);
+        Assert.True((await h.Service.GetContainerDetailAsync(SubId, 1)).IsOk);
+        Assert.True((await h.Service.GetContainerHistoryAsync(SubId, 1)).IsOk);
+    }
+
+    [Fact]
+    public async Task Master_SeesColleagueClaimedContainers_ListCusDecFilterDetailAndHistory()
+    {
+        var h = NewHarness(nameof(Master_SeesColleagueClaimedContainers_ListCusDecFilterDetailAndHistory),
+            new FakeMasterUser(MasterId), memberId: MasterId);
+        await using var _ = h.Db;
+        AddContainer(h.Db, 1, 1, declarantCompanyId: CompanyId, declarantClaimed: true, claimant: MemberOther);
+        await h.Db.SaveChangesAsync();
+
+        var list = (await h.Service.GetContainersAsync(SubId, ListQuery())).Value!;
+        Assert.Equal(1, list.TotalCount);
+
+        var byCusDec = (await h.Service.GetContainersAsync(SubId, ListQuery(cusDecId: 1))).Value!;
+        Assert.Equal(1, byCusDec.TotalCount);
+
+        Assert.True((await h.Service.GetContainerDetailAsync(SubId, 1)).IsOk);
+        Assert.True((await h.Service.GetContainerHistoryAsync(SubId, 1)).IsOk);
     }
 
     [Fact]
@@ -1643,7 +1694,7 @@ public class ContainerServiceTests
     [Fact]
     public async Task Consignee_AnotherMember_SameCompany_ClaimedIsIncluded()
     {
-        // MemberOther claimed the CusDec on the consignee side; subscription owner can still see it.
+        // MemberOther claimed the CusDec on the consignee side; the Member sees its containers, as before.
         var h = NewHarness(nameof(Consignee_AnotherMember_SameCompany_ClaimedIsIncluded),
             new FakeCurrentUser(MemberOwner), subType: (int)SubscriptionTypeEnum.Consignee);
         await using var _ = h.Db;
@@ -1667,6 +1718,7 @@ public class ContainerServiceTests
 
         var result = (await h.Service.GetContainersAsync(SubId, ListQuery())).Value!;
         Assert.Equal(1, result.TotalCount);
+        Assert.True((await h.Service.GetContainerDetailAsync(SubId, 1)).IsOk);
     }
 
     [Fact]

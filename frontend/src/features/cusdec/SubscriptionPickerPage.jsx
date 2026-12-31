@@ -4,7 +4,8 @@ import { AlertCircle, RefreshCw, BadgeCheck, Shield } from 'lucide-react';
 import { Button, Card, EmptyState, PageTransition, Pill } from '../../components/ui';
 import { usePortalChrome } from '../../components/portal/portalChrome';
 import { getSubscriptions } from './cusdecApi';
-import { formatDate, daysUntil } from './formatHelpers';
+import { daysUntil } from '../../lib/colomboTime';
+import { formatDate, daysLeftBadge } from './formatHelpers';
 import './cusdec.css';
 
 function TypePill({ type }) {
@@ -147,9 +148,9 @@ function PickerCard({ sub, workspaceBase, navigate }) {
 
       <div className="cd-picker-card__footer">
         <span className="cd-picker-card__expiry">Expires {formatDate(sub.expiryDate)}</span>
-        {days !== null && days <= 90 && (
+        {sub.expiryDate && days <= 90 && (
           <Pill tone={days <= 30 ? 'amber' : 'green'} className="cd-picker-card__expiry-pill">
-            {days}d
+            {daysLeftBadge(days)}
           </Pill>
         )}
         {sub.onlyForAcknowledgement && (

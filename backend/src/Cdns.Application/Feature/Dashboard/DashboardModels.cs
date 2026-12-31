@@ -5,13 +5,22 @@ namespace Cdns.Application.Feature.Dashboard;
 
 public sealed record SubscriptionCounts(int Pending, int Active, int Expired);
 
+/// <summary>
+/// The visible declarations by outcome (the shared exited and cancelled rule). Processing is
+/// everything that is neither, so the three always add up to Total.
+/// </summary>
 public sealed record CusDecCounts(int Total, int Processing, int Exited, int Cancelled);
 
 public sealed record MonthlyCompletedPoint(int Month, int Count);
 
 public sealed record WeeklyPoint(DateOnly WeekStart, int Registered);
 
-public sealed record ClearanceSummary(int TotalExited, double? AvgClearanceHours);
+/// <summary>
+/// The member's "Total clearances" card: average registration→exit time (null when
+/// no declaration qualifies), the total of the same times in hours, and how many
+/// declarations contributed a time. See <see cref="MemberClearances"/>.
+/// </summary>
+public sealed record MemberClearanceSummary(double? AvgClearanceHours, double TotalHours, int Declarations);
 
 public sealed record NearestExpiry(
     string CompanyName,
@@ -60,7 +69,7 @@ public sealed record MemberDashboardSummary(
     IReadOnlyList<MonthlyCompletedPoint> MonthlyCompleted,
     IReadOnlyList<WeeklyPoint> Weekly,
     double WeeklyAverage,
-    ClearanceSummary Clearances,
+    MemberClearanceSummary Clearances,
     NearestExpiry? NearestExpiry,
     IReadOnlyList<DashboardNotification> RecentNotifications);
 
@@ -71,20 +80,11 @@ public sealed record CompanyDashboardSummary(
     IReadOnlyList<MonthlyCompletedPoint> MonthlyCompleted,
     IReadOnlyList<WeeklyPoint> Weekly,
     double WeeklyAverage,
-    ClearanceSummary Clearances,
+    MemberClearanceSummary Clearances,
     IReadOnlyList<DashboardNotification> RecentNotifications,
     PaymentSummary PaymentSummary);
 
 // ── Calculator input views ───────────────────────────────────────────────────
-// The Infrastructure services load EF rows into these plain records (resolving
-// the ASYCUDA→CDNS status mapping first) and hand them to DashboardCalculator,
-// so every count rule is pure and unit-testable without a database.
-
-/// <summary>A single resolved status event on a declaration, in CDNS terms.</summary>
-public sealed record StatusEvent(string? CdnsStatus, DateTime? At, int? Sequence);
-
-/// <summary>A declaration visible to the dashboard, with its resolved status history.</summary>
-public sealed record CusDecView(DateTime? RegisteredAt, IReadOnlyList<StatusEvent> Events);
 
 /// <summary>A member subscription, reduced to the fields the count rules need.</summary>
 public sealed record SubscriptionView(int StatusEnum, DateTimeOffset? ExpiryDate);
