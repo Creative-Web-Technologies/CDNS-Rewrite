@@ -111,6 +111,7 @@ public sealed class MasterSubscriptionService : IMasterSubscriptionService
         var rows = await query
             .OrderBy(x => x.s.ExpiryDate)
             .ThenBy(x => x.s.MemberSubscriptionStatusEnum)
+            .ThenBy(x => x.s.MemberSubscriptionId)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(x => new

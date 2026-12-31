@@ -25,7 +25,7 @@ public static class DashboardCalculator
 
     /// <summary>
     /// Pending / active / expired subscription counts for the dashboard tiles.
-    /// Pending counts requests still awaiting a response (unchanged). Active and
+    /// Pending counts requests still awaiting a response. Active and
     /// expired are the counts of the shared usable and expired rules, already
     /// filtered by the access service (company and HMAC key), so they match the
     /// list behind each tile.

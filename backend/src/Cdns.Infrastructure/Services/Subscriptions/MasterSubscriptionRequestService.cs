@@ -367,11 +367,7 @@ public sealed class MasterSubscriptionRequestService : IMasterSubscriptionReques
         if (companyIds.Count == 0)
             return new PagedResult<MasterSubscriptionRequestSummaryDto>([], 0, page, pageSize);
 
-        var query = from r in _db.SubscriptionRequests
-                    where r.IsDeleted != true
-                          && r.CompanyId != null
-                          && companyIds.Contains(r.CompanyId.Value)
-                          && r.MemberId != masterId
+        var query = from r in SubscriptionRequestScope.ForMaster(_db, masterId, companyIds)
                     join m in _db.Members on r.MemberId equals m.MemberId
                     select new { r, m };
 
@@ -414,6 +410,7 @@ public sealed class MasterSubscriptionRequestService : IMasterSubscriptionReques
         var rows = await query
             .OrderByDescending(x => x.r.RequestedDateTime)
             .ThenBy(x => x.r.SubscriptionRequestStatusEnum)
+            .ThenByDescending(x => x.r.SubscriptionRequestId)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(x => new MasterSubscriptionRequestSummaryDto(

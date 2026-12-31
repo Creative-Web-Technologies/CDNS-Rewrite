@@ -33,12 +33,12 @@ public class CusDecOnlyMineTests
     }
 
     private static Harness Build(string name, long memberId = MeId,
-        int subType = (int)SubscriptionTypeEnum.Declarant)
+        int subType = (int)SubscriptionTypeEnum.Declarant, bool asMaster = false)
     {
         var db    = TestHelpers.CreateDb(name);
         var clock = new FakeBusinessClock(Now);
         var keys  = FakeKeyServiceFactory.Create();
-        var user  = new FakeCurrentUser(memberId);
+        ICurrentUser user = asMaster ? new FakeMasterUser(memberId) : new FakeCurrentUser(memberId);
 
         db.Companies.Add(new Company
         {
@@ -466,5 +466,33 @@ public class CusDecOnlyMineTests
         Assert.Equal(1, counts.TrackingInProgress); // 2 only
         Assert.Equal(1, counts.Completed);          // 3 only
         Assert.Equal(1, counts.Disclaimed);         // 4 only
+    }
+
+    [Theory]
+    [InlineData((int)SubscriptionTypeEnum.Declarant, false)]
+    [InlineData((int)SubscriptionTypeEnum.Declarant, true)]
+    [InlineData((int)SubscriptionTypeEnum.Consignee, false)]
+    [InlineData((int)SubscriptionTypeEnum.Consignee, true)]
+    public async Task Badge_New_LeavesOutCompletedButNeverClaimed(int subType, bool asMaster)
+    {
+        var h = Build($"{nameof(Badge_New_LeavesOutCompletedButNeverClaimed)}-{subType}-{asMaster}",
+            subType: subType, asMaster: asMaster);
+        await using var _ = h.Db;
+        if (subType == (int)SubscriptionTypeEnum.Declarant)
+        {
+            AddDeclarant(h.Db, 1);
+            AddDeclarant(h.Db, 2, completedBy: OtherId); // completed, never claimed
+        }
+        else
+        {
+            AddConsignee(h.Db, 1);
+            AddConsignee(h.Db, 2, completedBy: OtherId);
+        }
+        await h.Db.SaveChangesAsync();
+
+        await AssertBadgesMatchListsAsync(h, onlyMine: false);
+
+        var counts = (await h.Service.GetSubscriptionStripAsync(SubId)).Value!.Counts;
+        Assert.Equal(1, counts.TrackingNew);
     }
 }

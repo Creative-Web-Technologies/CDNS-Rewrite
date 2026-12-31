@@ -63,8 +63,7 @@ export function formatDatetimeCompact(iso) {
   }
 }
 
-// Days until an ISO date, from now
-export function daysUntil(iso) {
-  if (!iso) return null;
-  return Math.floor((new Date(iso) - Date.now()) / 86400000);
+// "Last day" or "5d", for the expiry badge. `days` comes from daysUntil in lib/colomboTime.
+export function daysLeftBadge(days) {
+  return days === 0 ? 'Last day' : `${days}d`;
 }

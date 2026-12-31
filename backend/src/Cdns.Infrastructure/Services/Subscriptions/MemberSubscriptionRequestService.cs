@@ -26,11 +26,9 @@ public sealed class MemberSubscriptionRequestService : IMemberSubscriptionReques
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 100);
 
-        var query = from r in _db.SubscriptionRequests
-                    where r.MemberId == memberId && r.IsDeleted != true
+        var query = from r in SubscriptionRequestScope.ForMember(_db, memberId)
                     join c in _db.Companies on r.CompanyId equals c.CompanyId into cj
                     from c in cj.DefaultIfEmpty()
-                    where c == null || !c.IsDeleted
                     select new { r, c };
 
         if (status.HasValue)
@@ -49,6 +47,7 @@ public sealed class MemberSubscriptionRequestService : IMemberSubscriptionReques
         var rows = await query
             .OrderBy(x => x.r.SubscriptionRequestStatusEnum)
             .ThenByDescending(x => x.r.RequestedDateTime)
+            .ThenByDescending(x => x.r.SubscriptionRequestId)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(x => new SubscriptionRequestSummaryDto(

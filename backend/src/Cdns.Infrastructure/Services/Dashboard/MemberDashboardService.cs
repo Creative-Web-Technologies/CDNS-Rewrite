@@ -5,6 +5,7 @@ using Cdns.Domain.Entities.Company;
 using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Services.Cusdec;
+using Cdns.Infrastructure.Services.Subscriptions;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cdns.Infrastructure.Services.Dashboard;
@@ -38,8 +39,7 @@ public sealed class MemberDashboardService : IMemberDashboardService
         var now = _clock.Now();
         var today = _clock.StartOfToday();
 
-        var requestStatuses = await _db.SubscriptionRequests
-            .Where(r => r.MemberId == memberId && r.IsDeleted != true)
+        var requestStatuses = await SubscriptionRequestScope.ForMember(_db, memberId)
             .Select(r => r.SubscriptionRequestStatusEnum ?? -1)
             .ToListAsync(ct);
 

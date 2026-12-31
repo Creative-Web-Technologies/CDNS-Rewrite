@@ -82,9 +82,7 @@ public sealed class CusDecService : ICusDecService
         // filter). New is never filtered: the toggle is ignored there. Search, office and date
         // filters do not change counts.
         var q = SideScoped(sub);
-        var newQ = isDeclarant
-            ? q.Where(c => c.DeclarantClaimedById == null && c.DeclarantDisclaimedById == null)
-            : q.Where(c => c.ConsigneeClaimedById == null && c.ConsigneeDisclaimedById == null);
+        var newQ        = BuildTabQuery(q, isDeclarant, "tracking", "new");
         var inProgressQ = BuildTabQuery(q, isDeclarant, "tracking", "inprogress");
         var completedQ  = BuildTabQuery(q, isDeclarant, "completed", "all");
         var disclaimedQ = BuildTabQuery(q, isDeclarant, "disclaimed", "all");

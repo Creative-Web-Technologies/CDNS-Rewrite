@@ -16,7 +16,7 @@ namespace Cdns.Infrastructure.Tests;
 /// dashboards, and the Master list, detail and deactivate that sit behind them.
 /// Shared rule: Active = usable (status, end date, company, HMAC key);
 /// Expired = expired status or past end date (Activate only), with the same company
-/// and key checks. Pending is unchanged. Master scope is company-wide (every mapped
+/// and key checks. Pending counts the pending rows of the request list. Master scope is company-wide (every mapped
 /// company's subscriptions, whichever Master approved them), matched by company id.
 /// </summary>
 public class SubscriptionTileRulesTests
@@ -108,7 +108,7 @@ public class SubscriptionTileRulesTests
         return sub;
     }
 
-    private static void AddRequest(World w, long id, long memberId, int companyId, SubscriptionRequestStatusEnum status)
+    private static void AddRequest(World w, long id, long memberId, int? companyId, SubscriptionRequestStatusEnum status)
     {
         w.Db.SubscriptionRequests.Add(new SubscriptionRequest
         {
@@ -332,6 +332,39 @@ public class SubscriptionTileRulesTests
         Assert.Equal(0, counts.Active);
         Assert.Equal(1, counts.Expired);
         Assert.Contains(all, r => r.MemberSubscriptionId == 209 && r.Status == "Deactivated");
+    }
+
+    [Fact]
+    public async Task Member_Pending_LeavesOutDeletedCompanies_LikeTheList()
+    {
+        var w = NewWorld(nameof(Member_Pending_LeavesOutDeletedCompanies_LikeTheList));
+        await using var _ = w.Db;
+        AddRequest(w, 1, MemberA, CompanyC1, SubscriptionRequestStatusEnum.Pending);
+        AddRequest(w, 2, MemberA, CompanyDeleted, SubscriptionRequestStatusEnum.Pending);
+        AddRequest(w, 3, MemberA, companyId: null, SubscriptionRequestStatusEnum.Pending); // the list shows it
+
+        var list = await new MemberSubscriptionRequestService(w.Db, new FakeCurrentUser(MemberA))
+            .GetRequestsAsync((int)SubscriptionRequestStatusEnum.Pending, null, 1, 100);
+
+        Assert.Equal([3L, 1L], list.Items.Select(r => r.SubscriptionRequestId).OrderDescending());
+        Assert.Equal(list.TotalCount, (await MemberTiles(w, MemberA)).Pending);
+    }
+
+    [Fact]
+    public async Task Master_Pending_LeavesOutDeletedMembers_LikeTheList()
+    {
+        const long deletedMember = 3;
+        var w = NewWorld(nameof(Master_Pending_LeavesOutDeletedMembers_LikeTheList));
+        await using var _ = w.Db;
+        w.Db.Members.Add(new Member { MemberId = deletedMember, FirstName = "Gone", Email = "gone@test.cdns", MemberType = MemberType.Member, IsDeleted = true });
+        AddRequest(w, 1, MemberA, CompanyC1, SubscriptionRequestStatusEnum.Pending);
+        AddRequest(w, 2, deletedMember, CompanyC1, SubscriptionRequestStatusEnum.Pending);
+
+        var list = await new MasterSubscriptionRequestService(w.Db, new FakeMasterUser(MasterId), w.Clock, w.Keys)
+            .GetPendingRequestsAsync(null, null, null, null, null, 1, 100);
+
+        Assert.Equal([1L], list.Items.Select(r => r.SubscriptionRequestId));
+        Assert.Equal(list.TotalCount, (await MasterTiles(w, MasterId)).Pending);
     }
 
     [Fact]

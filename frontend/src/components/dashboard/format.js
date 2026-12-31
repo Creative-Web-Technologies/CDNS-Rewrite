@@ -94,14 +94,6 @@ export function formatWeekStart(dateStr) {
 
 const DAY_MS = 86_400_000;
 
-// 'yyyy-mm-dd' of an instant in Colombo.
-const colomboDay = (value) => new Date(value).toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' });
-
-// Calendar days in Colombo from today to an ISO date: 0 on the last day.
-export function daysUntil(iso) {
-  return Math.max(0, Math.round((Date.parse(colomboDay(iso)) - Date.parse(colomboDay(Date.now()))) / DAY_MS));
-}
-
 // "just now", "5 minutes ago", "2 hours ago", "3 days ago"; the Colombo date from 7 days on.
 export function formatTimeAgo(iso) {
   const elapsed = Date.now() - new Date(iso).getTime();

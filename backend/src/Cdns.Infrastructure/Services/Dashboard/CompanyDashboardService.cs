@@ -46,10 +46,8 @@ public sealed class CompanyDashboardService : ICompanyDashboardService
             .Distinct()
             .ToListAsync(ct);
 
-        // Pending excludes the master's own requests.
-        var requestStatuses = await _db.SubscriptionRequests
-            .Where(r => r.CompanyId != null && companyIds.Contains(r.CompanyId.Value)
-                        && r.MemberId != masterId && r.IsDeleted != true)
+        // The same requests as the Master request list.
+        var requestStatuses = await SubscriptionRequestScope.ForMaster(_db, masterId, companyIds)
             .Select(r => r.SubscriptionRequestStatusEnum ?? -1)
             .ToListAsync(ct);
 

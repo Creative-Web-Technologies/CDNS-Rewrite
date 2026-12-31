@@ -37,6 +37,7 @@ public sealed class NotificationService : INotificationService
         var items = await baseQuery
             .OrderByDescending(n => n.NotificationDateTime)
             .ThenBy(n => n.IsSeen) // false (unread) sorts before true
+            .ThenByDescending(n => n.MemberNotificationId)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(n => new NotificationListItem(

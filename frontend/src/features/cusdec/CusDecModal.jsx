@@ -676,7 +676,7 @@ function InspectionsCard({ d }) {
               </button>
               {isOpen && (
                 <div id={panelId} role="region" aria-labelledby={headingId} className="cdm-accord-body">
-                  {ins.value && (
+                  {ins.value != null && (
                     <p className="cdm-accord-body__row">
                       <span className="cdm-accord-body__key">Value</span>
                       {formatMoney(ins.value)}

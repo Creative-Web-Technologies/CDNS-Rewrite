@@ -3,8 +3,8 @@ import { AlertCircle, BadgeCheck, RefreshCw } from 'lucide-react';
 import { Card, EmptyState, Button, Pill } from '../ui';
 import CardLink from './CardLink';
 import Skeleton from './Skeleton';
-import { countOf, daysUntil, formatNumber } from './format';
-import { colomboDateTime } from '../../lib/colomboTime';
+import { countOf, formatNumber } from './format';
+import { colomboDateTime, daysUntil } from '../../lib/colomboTime';
 
 const MAX_ITEMS = 2;
 const EXPIRES_SOON_DAYS = 30;
