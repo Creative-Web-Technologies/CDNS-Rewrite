@@ -3600,6 +3600,8 @@ export default function AdminPortal() {
 				}, route) : isGroupAccess ? /* @__PURE__ */ _jsx(GroupAccessControlPage, { canManage: Boolean(profile?.permissions?.includes("CDNS.AdminPortal.Manage") || profile?.permissions?.includes("Security Group Access")) }, route) : page?.key === "user-group-mappings" ? /* @__PURE__ */ _jsx(UserGroupMappingPage, { canManage: Boolean(profile?.permissions?.includes("CDNS.AdminPortal.Manage")) }, route) : page?.key === "member-login-details" ? /* @__PURE__ */ _jsx(MemberLoginDetailsPage, {}, route) : page?.key === "profile" ? /* @__PURE__ */ _jsx(AdminProfilePage, {
 					profile,
 					profileError,
+					canEditProfile: Boolean(profile?.permissions?.includes("CDNS.AdminPortal.Manage")),
+					onProfileChange: (updatedProfile) => setProfile(updatedProfile),
 					onProfileImageChange: () => {
 						setProfile((current) => current ? {
 							...current,
@@ -3607,7 +3609,6 @@ export default function AdminPortal() {
 							profileImageVersion: (current.profileImageVersion ?? 0) + 1
 						} : current);
 					},
-					canChangePassword: Boolean(profile?.permissions?.includes("CDNS.AdminPortal.Manage"))
 				}) : page ? /* @__PURE__ */ _jsx(ResourcePage, {
 					route,
 					pageKey: page.key,

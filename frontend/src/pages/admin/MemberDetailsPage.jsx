@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { RefreshCw, Search } from "lucide-react";
+import { ChevronDown, ChevronUp, RefreshCw, Search } from "lucide-react";
 import { Button, Field, Modal, Pagination } from "../../components";
 import { apiGet, apiMutation } from "../../lib/api.js";
 import { formatDateTime } from "../../model";
@@ -139,6 +139,17 @@ export default function MemberDetailsPage() {
 								})
 							]
 						}),
+						/* @__PURE__ */ _jsx("button", {
+							type: "button",
+							className: "member-details__icon-button",
+							"aria-label": "Refresh member details",
+							disabled: loading,
+							onClick: () => setRefreshKey((current) => current + 1),
+							children: /* @__PURE__ */ _jsx(RefreshCw, {
+								size: 17,
+								"aria-hidden": "true"
+							})
+						}),
 						/* @__PURE__ */ _jsxs("label", {
 							className: "member-details__filter",
 							children: [/* @__PURE__ */ _jsx("span", {
@@ -166,17 +177,6 @@ export default function MemberDetailsPage() {
 								]
 							})]
 						}),
-						/* @__PURE__ */ _jsx("button", {
-							type: "button",
-							className: "member-details__icon-button",
-							"aria-label": "Refresh member details",
-							disabled: loading,
-							onClick: () => setRefreshKey((current) => current + 1),
-							children: /* @__PURE__ */ _jsx(RefreshCw, {
-								size: 17,
-								"aria-hidden": "true"
-							})
-						}),
 						/* @__PURE__ */ _jsx(ExportDropdown, {
 							disabled: loading || rows.length === 0,
 							onExport: exportRows
@@ -203,70 +203,13 @@ export default function MemberDetailsPage() {
 				children: searchTerm || memberType ? "No members match these filters." : "No member details are available."
 			}) : /* @__PURE__ */ _jsx("div", {
 				className: "member-details__list",
-				children: rows.map((row) => /* @__PURE__ */ _jsxs("article", {
-					className: "member-details-card",
-					children: [/* @__PURE__ */ _jsxs("header", {
-						className: "member-details-card__heading",
-						children: [/* @__PURE__ */ _jsxs("div", { children: [/* @__PURE__ */ _jsx("span", {
-							className: "member-details__label",
-							children: "Full Name"
-						}), /* @__PURE__ */ _jsx("h2", { children: row.fullName || "Unknown member" })] }), /* @__PURE__ */ _jsxs("div", {
-							className: "member-details-card__actions",
-							children: [/* @__PURE__ */ _jsx(Link, {
-								className: "member-details__profile-button admin-action-button",
-								to: `/admin/reports/members/${row.id}`,
-								children: "View Profile"
-							}), /* @__PURE__ */ _jsx("button", {
-								type: "button",
-								className: "member-details__password-button admin-action-button",
-								disabled: row.status === "No account",
-								onClick: () => {
-									setActionError("");
-									setPassword("");
-									setPasswordTarget(row);
-								},
-								children: "Reset Password"
-							})]
-						})]
-					}), /* @__PURE__ */ _jsxs("div", {
-						className: "member-details-card__fields",
-						children: [
-							/* @__PURE__ */ _jsx(MemberDetailField, {
-								label: "Email",
-								value: row.email
-							}),
-							/* @__PURE__ */ _jsx(MemberDetailField, {
-								label: "Mobile",
-								value: row.mobile
-							}),
-							/* @__PURE__ */ _jsx(MemberDetailField, {
-								label: "Member Type",
-								value: row.memberType
-							}),
-							/* @__PURE__ */ _jsxs("div", {
-								className: "member-details__field",
-								children: [/* @__PURE__ */ _jsx("span", {
-									className: "member-details__label",
-									children: "Status"
-								}), /* @__PURE__ */ _jsx("strong", {
-									className: `member-details__status${row.active ? " is-active" : row.status === "No account" ? " is-neutral" : " is-inactive"}`,
-									children: row.status
-								})]
-							}),
-							/* @__PURE__ */ _jsx(MemberDetailField, {
-								label: "Company Name",
-								value: row.companyName
-							}),
-							/* @__PURE__ */ _jsx(MemberDetailField, {
-								label: "TIN Number",
-								value: row.tinNumber
-							}),
-							/* @__PURE__ */ _jsx(MemberDetailField, {
-								label: "Created Date Time",
-								value: row.createdDateTime ? formatDateTime(row.createdDateTime) : "—"
-							})
-						]
-					})]
+				children: rows.map((row) => /* @__PURE__ */ _jsx(MemberDetailsCard, {
+					row,
+					onResetPassword: (member) => {
+						setActionError("");
+						setPassword("");
+						setPasswordTarget(member);
+					}
 				}, row.id))
 			}),
 			/* @__PURE__ */ _jsx(Pagination, {
@@ -342,6 +285,130 @@ export default function MemberDetailsPage() {
 				})]
 			})
 		]
+	});
+}
+function MemberDetailsCard({ row, onResetPassword }) {
+	const [detailsExpanded, setDetailsExpanded] = useState(false);
+	const detailsId = `member-details-fields-${row.id}`;
+	const DetailsIcon = detailsExpanded ? ChevronUp : ChevronDown;
+	return /* @__PURE__ */ _jsxs("article", {
+		className: "member-details-card",
+		children: [/* @__PURE__ */ _jsxs("header", {
+			className: "member-details-card__heading",
+			children: [
+				/* @__PURE__ */ _jsxs("div", {
+					className: "member-details-card__identity",
+					children: [/* @__PURE__ */ _jsx("span", {
+						className: "member-details__label",
+						children: "Full Name"
+					}), /* @__PURE__ */ _jsx("h2", {
+						children: row.fullName || "Unknown member"
+					})]
+				}),
+				/* @__PURE__ */ _jsxs("div", {
+					className: "member-details-card__actions member-details-card__desktop-actions",
+					children: [/* @__PURE__ */ _jsx(Link, {
+						className: "member-details__profile-button admin-action-button",
+						to: `/admin/reports/members/${row.id}`,
+						children: "View Profile"
+					}), /* @__PURE__ */ _jsx("button", {
+						type: "button",
+						className: "member-details__password-button admin-action-button",
+						disabled: row.status === "No account",
+						onClick: () => onResetPassword(row),
+						children: "Reset Password"
+					})]
+				}),
+				/* @__PURE__ */ _jsxs("div", {
+					className: "member-details__field member-details-card__mobile-status",
+					children: [/* @__PURE__ */ _jsx("span", {
+						className: "member-details__label",
+						children: "Status"
+					}), /* @__PURE__ */ _jsx("strong", {
+						className: `member-details__status${row.active ? " is-active" : row.status === "No account" ? " is-neutral" : " is-inactive"}`,
+						children: row.status
+					})]
+				}),
+				/* @__PURE__ */ _jsxs("div", {
+					className: "member-details-card__actions member-details-card__mobile-actions",
+					children: [/* @__PURE__ */ _jsxs("details", {
+						className: "member-details-card__action-menu",
+						children: [/* @__PURE__ */ _jsxs("summary", {
+							className: "member-details__profile-button admin-action-button",
+							children: ["Action", /* @__PURE__ */ _jsx(ChevronDown, {
+								size: 14,
+								"aria-hidden": "true"
+							})]
+						}), /* @__PURE__ */ _jsxs("div", {
+							className: "member-details-card__action-menu-items",
+							children: [/* @__PURE__ */ _jsx(Link, {
+								className: "member-details__profile-button admin-action-button",
+								to: `/admin/reports/members/${row.id}`,
+								children: "View Profile"
+							}), /* @__PURE__ */ _jsx("button", {
+								type: "button",
+								className: "member-details__password-button admin-action-button",
+								disabled: row.status === "No account",
+								onClick: (event) => {
+									event.currentTarget.closest("details").open = false;
+									onResetPassword(row);
+								},
+								children: "Reset Password"
+							})]
+						})]
+					}), /* @__PURE__ */ _jsxs("button", {
+						type: "button",
+						className: "member-details__profile-button admin-action-button member-details-card__details-toggle",
+						"aria-expanded": detailsExpanded,
+						"aria-controls": detailsId,
+						onClick: () => setDetailsExpanded((expanded) => !expanded),
+						children: [/* @__PURE__ */ _jsx(DetailsIcon, {
+							size: 14,
+							"aria-hidden": "true"
+						}), detailsExpanded ? "Hide Details" : "View Details"]
+					})]
+				})
+			]
+		}), /* @__PURE__ */ _jsxs("div", {
+			id: detailsId,
+			className: `member-details-card__fields${detailsExpanded ? " is-expanded" : ""}`,
+			children: [
+				/* @__PURE__ */ _jsx(MemberDetailField, {
+					label: "Email",
+					value: row.email
+				}),
+				/* @__PURE__ */ _jsx(MemberDetailField, {
+					label: "Mobile",
+					value: row.mobile
+				}),
+				/* @__PURE__ */ _jsx(MemberDetailField, {
+					label: "Member Type",
+					value: row.memberType
+				}),
+				/* @__PURE__ */ _jsxs("div", {
+					className: "member-details__field",
+					children: [/* @__PURE__ */ _jsx("span", {
+						className: "member-details__label",
+						children: "Status"
+					}), /* @__PURE__ */ _jsx("strong", {
+						className: `member-details__status${row.active ? " is-active" : row.status === "No account" ? " is-neutral" : " is-inactive"}`,
+						children: row.status
+					})]
+				}),
+				/* @__PURE__ */ _jsx(MemberDetailField, {
+					label: "Company Name",
+					value: row.companyName
+				}),
+				/* @__PURE__ */ _jsx(MemberDetailField, {
+					label: "TIN Number",
+					value: row.tinNumber
+				}),
+				/* @__PURE__ */ _jsx(MemberDetailField, {
+					label: "Created Date Time",
+					value: row.createdDateTime ? formatDateTime(row.createdDateTime) : "—"
+				})
+			]
+		})]
 	});
 }
 function MemberDetailField({ label, value }) {

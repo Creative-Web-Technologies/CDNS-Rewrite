@@ -13,8 +13,10 @@ using Cdns.Domain.Entities.MemberSignupTables;
 using Cdns.Domain.Entities.SystemInfrastructureAuditing;
 using Cdns.Domain.Enums;
 using Cdns.Application.Feature.EmployeeAccounts;
+using Cdns.Application.Security;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -2829,6 +2831,53 @@ public sealed class AdminPortalController(
         return Ok(new { success = true });
     }
 
+    [HttpPost("profile/change-password")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ChangeAdminPassword(
+        [FromBody] AdminPasswordChangeRequest request,
+        CancellationToken ct)
+    {
+        if (!TryGetEmployeeId(out var employeeId))
+            return Unauthorized(new { code = "AuthenticationRequired" });
+
+        var user = await db.User.SingleOrDefaultAsync(item => item.EmployeeId == employeeId, ct);
+        if (user?.Password is null || string.IsNullOrWhiteSpace(user.PasswordSalt))
+            return NotFound(new { code = "AdminAccountNotFound" });
+        if (!passwordHasher.Verify(request.CurrentPassword, user.Password, user.PasswordSalt))
+            return BadRequest(new { code = "IncorrectCurrentPassword" });
+        if (request.CurrentPassword == request.NewPassword)
+            return BadRequest(new { code = "SameAsCurrent" });
+        if (!PasswordPolicy.IsValid(request.NewPassword))
+            return BadRequest(new { code = "WeakPassword" });
+
+        var (hash, salt) = passwordHasher.HashNewPassword(request.NewPassword);
+        user.Password = hash;
+        user.PasswordSalt = salt;
+        await SaveWithAuditAsync("Changed admin password", ct);
+
+        var identity = new ClaimsIdentity(User.Identity);
+        var previousFingerprint = identity.FindFirst("pwd_fingerprint");
+        if (previousFingerprint is not null)
+            identity.RemoveClaim(previousFingerprint);
+        identity.AddClaim(new Claim(
+            "pwd_fingerprint",
+            Cdns.Api.Authentication.AdminCookieClaims.PasswordFingerprint(hash)));
+
+        var now = DateTimeOffset.UtcNow;
+        await HttpContext.SignInAsync(
+            "Admin",
+            new ClaimsPrincipal(identity),
+            new AuthenticationProperties
+            {
+                AllowRefresh = true,
+                IsPersistent = false,
+                IssuedUtc = now,
+                ExpiresUtc = now.AddMinutes(60)
+            });
+
+        return Ok(new { success = true });
+    }
+
     [HttpPut("user-group-mappings/{id:long}")]
     [UserAuthorize]
     [AccessAuthorize("CDNS.AdminPortal.Manage")]
@@ -3695,6 +3744,15 @@ public sealed class ProfileWriteRequest
 
     [Required, StringLength(100)]
     public string LastName { get; init; } = string.Empty;
+}
+
+public sealed class AdminPasswordChangeRequest
+{
+    [Required, StringLength(128)]
+    public string CurrentPassword { get; init; } = string.Empty;
+
+    [Required, StringLength(128, MinimumLength = 8)]
+    public string NewPassword { get; init; } = string.Empty;
 }
 
 public sealed class UserGroupMappingWriteRequest

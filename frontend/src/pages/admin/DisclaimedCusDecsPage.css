@@ -528,3 +528,30 @@
     flex-direction: column;
   }
 }
+
+@media (max-width: 767.98px) {
+  .disclaimed-cusdecs-actions {
+    flex-flow: row nowrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .disclaimed-cusdecs-search {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+
+  .disclaimed-cusdecs-actions > .disclaimed-cusdecs-icon-button,
+  .disclaimed-cusdecs-actions > .admin-export-dropdown {
+    flex: 0 0 auto;
+  }
+}
+
+@media (max-width: 380px) {
+  .disclaimed-cusdecs-actions .admin-export-dropdown__trigger {
+    gap: 5px;
+    padding: 6px 8px;
+  }
+}

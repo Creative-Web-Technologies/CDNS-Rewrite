@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { RefreshCw, Search, UsersRound } from "lucide-react";
+import { Eye, EyeOff, RefreshCw, Search, UsersRound } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Pagination } from "../../components";
 import { apiGet } from "../../lib/api.js";
@@ -31,6 +31,82 @@ function formatDuration(duration, durationType) {
 		3: "Year(s)"
 	};
 	return `${duration} ${units[durationType ?? 1] ?? "Day(s)"}`;
+}
+function SubscriptionReportCard({ row, onViewMembers }) {
+	const [detailsExpanded, setDetailsExpanded] = useState(false);
+	const detailsId = `subscription-report-details-${row.id}`;
+	return /* @__PURE__ */ _jsxs("article", {
+		className: "subscription-report-card",
+		children: [/* @__PURE__ */ _jsxs("div", {
+			className: "subscription-report-card__heading",
+			children: [/* @__PURE__ */ _jsxs("div", {
+				className: "subscription-report-card__primary",
+				children: [/* @__PURE__ */ _jsxs("div", {
+					className: "subscription-report__field subscription-report-card__name",
+					children: [/* @__PURE__ */ _jsx("span", { children: "Subscription Name" }), /* @__PURE__ */ _jsx("strong", { children: row.name })]
+				}), /* @__PURE__ */ _jsxs("div", {
+					className: "subscription-report__field subscription-report-card__action",
+					children: [/* @__PURE__ */ _jsx("span", { children: "Subscription Action" }), /* @__PURE__ */ _jsx("strong", { children: row.actionName })]
+				})]
+			}), /* @__PURE__ */ _jsx("button", {
+				type: "button",
+				className: "subscription-report__members-button admin-action-button",
+				onClick: onViewMembers,
+				children: [/* @__PURE__ */ _jsx(UsersRound, {
+					size: 14,
+					"aria-hidden": "true"
+				}), "View Members"]
+			}), /* @__PURE__ */ _jsx("button", {
+				type: "button",
+				className: "subscription-report__members-button admin-action-button subscription-report-card__details-toggle",
+				"aria-expanded": detailsExpanded,
+				"aria-controls": detailsId,
+				onClick: () => setDetailsExpanded((expanded) => !expanded),
+				children: [
+					detailsExpanded ? /* @__PURE__ */ _jsx(EyeOff, {
+						size: 14,
+						"aria-hidden": "true"
+					}) : /* @__PURE__ */ _jsx(Eye, {
+						size: 14,
+						"aria-hidden": "true"
+					}),
+					detailsExpanded ? "Hide Details" : "Show Details"
+				]
+			})]
+		}), /* @__PURE__ */ _jsxs("div", {
+			className: `subscription-report-card__details${detailsExpanded ? " is-expanded" : ""}`,
+			id: detailsId,
+			children: [
+				/* @__PURE__ */ _jsxs("div", {
+					className: "subscription-report__field subscription-report-card__amount",
+					children: [/* @__PURE__ */ _jsx("span", { children: "Amount" }), /* @__PURE__ */ _jsx("strong", { children: formatAmount(row.amount) })]
+				}),
+				/* @__PURE__ */ _jsxs("div", {
+					className: "subscription-report__field subscription-report-card__usage",
+					children: [/* @__PURE__ */ _jsx("span", { children: "Usage" }), /* @__PURE__ */ _jsx("strong", { children: row.usage === 0 ? "No usage" : formatNumber(row.usage) })]
+				}),
+				/* @__PURE__ */ _jsxs("div", {
+					className: "subscription-report__field subscription-report-card__duration",
+					children: [/* @__PURE__ */ _jsx("span", { children: "No of Active Duration" }), /* @__PURE__ */ _jsx("strong", { children: formatDuration(row.duration, row.durationType) })]
+				}),
+				/* @__PURE__ */ _jsxs("div", {
+					className: "subscription-report__field subscription-report-card__paid",
+					children: [/* @__PURE__ */ _jsx("span", { children: "Total Paid Amount" }), /* @__PURE__ */ _jsx("strong", { children: formatAmount(row.totalPaidAmount) })]
+				}),
+				/* @__PURE__ */ _jsxs("div", {
+					className: "subscription-report__field subscription-report-card__type",
+					children: [/* @__PURE__ */ _jsx("span", { children: "Subscription Type" }), /* @__PURE__ */ _jsx("strong", { children: row.typeName })]
+				}),
+				/* @__PURE__ */ _jsxs("div", {
+					className: "subscription-report__field subscription-report-card__status",
+					children: [/* @__PURE__ */ _jsx("span", { children: "Subscription Status" }), /* @__PURE__ */ _jsx("strong", { children: /* @__PURE__ */ _jsx("span", {
+						className: `subscription-report__status${row.statusName === "Active" ? " is-active" : " is-inactive"}`,
+						children: row.statusName
+					}) })]
+				})
+			]
+		})]
+	});
 }
 export default function SubscriptionDetailsPage() {
 	const navigate = useNavigate();
@@ -176,64 +252,9 @@ export default function SubscriptionDetailsPage() {
 			}) : /* @__PURE__ */ _jsx("div", {
 				className: "subscription-report__list",
 				"aria-live": "polite",
-				children: rows.map((row) => /* @__PURE__ */ _jsxs("article", {
-					className: "subscription-report-card",
-					children: [/* @__PURE__ */ _jsxs("div", {
-						className: "subscription-report-card__heading",
-						children: [/* @__PURE__ */ _jsxs("div", {
-							className: "subscription-report-card__primary",
-							children: [/* @__PURE__ */ _jsxs("div", {
-								className: "subscription-report__field",
-								children: [/* @__PURE__ */ _jsx("span", { children: "Subscription Name" }), /* @__PURE__ */ _jsx("strong", { children: row.name })]
-							}), /* @__PURE__ */ _jsxs("div", {
-								className: "subscription-report__field",
-								children: [/* @__PURE__ */ _jsx("span", { children: "Subscription Action" }), /* @__PURE__ */ _jsx("strong", { children: row.actionName })]
-							})]
-						}), /* @__PURE__ */ _jsxs("button", {
-							type: "button",
-							className: "subscription-report__members-button admin-action-button",
-							onClick: () => navigate(`/admin/reports/subscriptions/${row.id}/members`),
-							children: [/* @__PURE__ */ _jsx(UsersRound, {
-								size: 14,
-								"aria-hidden": "true"
-							}), "View Members"]
-						})]
-					}), /* @__PURE__ */ _jsxs("div", {
-						className: "subscription-report-card__details",
-						children: [
-							/* @__PURE__ */ _jsxs("div", {
-								className: "subscription-report-card__column",
-								children: [/* @__PURE__ */ _jsxs("div", {
-									className: "subscription-report__field",
-									children: [/* @__PURE__ */ _jsx("span", { children: "Amount" }), /* @__PURE__ */ _jsx("strong", { children: formatAmount(row.amount) })]
-								}), /* @__PURE__ */ _jsxs("div", {
-									className: "subscription-report__field",
-									children: [/* @__PURE__ */ _jsx("span", { children: "Usage" }), /* @__PURE__ */ _jsx("strong", { children: row.usage === 0 ? "No usage" : formatNumber(row.usage) })]
-								})]
-							}),
-							/* @__PURE__ */ _jsxs("div", {
-								className: "subscription-report-card__column",
-								children: [/* @__PURE__ */ _jsxs("div", {
-									className: "subscription-report__field",
-									children: [/* @__PURE__ */ _jsx("span", { children: "No of Active Duration" }), /* @__PURE__ */ _jsx("strong", { children: formatDuration(row.duration, row.durationType) })]
-								}), /* @__PURE__ */ _jsxs("div", {
-									className: "subscription-report__field",
-									children: [/* @__PURE__ */ _jsx("span", { children: "Total Paid Amount" }), /* @__PURE__ */ _jsx("strong", { children: formatAmount(row.totalPaidAmount) })]
-								})]
-							}),
-							/* @__PURE__ */ _jsxs("div", {
-								className: "subscription-report__field",
-								children: [/* @__PURE__ */ _jsx("span", { children: "Subscription Type" }), /* @__PURE__ */ _jsx("strong", { children: row.typeName })]
-							}),
-							/* @__PURE__ */ _jsxs("div", {
-								className: "subscription-report__field",
-								children: [/* @__PURE__ */ _jsx("span", { children: "Subscription Status" }), /* @__PURE__ */ _jsx("strong", { children: /* @__PURE__ */ _jsx("span", {
-									className: `subscription-report__status${row.statusName === "Active" ? " is-active" : " is-inactive"}`,
-									children: row.statusName
-								}) })]
-							})
-						]
-					})]
+				children: rows.map((row) => /* @__PURE__ */ _jsx(SubscriptionReportCard, {
+					row,
+					onViewMembers: () => navigate(`/admin/reports/subscriptions/${row.id}/members`)
 				}, row.id))
 			}),
 			/* @__PURE__ */ _jsx(Pagination, {

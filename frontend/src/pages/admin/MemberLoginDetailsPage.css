@@ -431,7 +431,6 @@
   .member-login-search {
     width: auto;
     min-width: 0;
-    flex: 1 1 220px;
   }
 }
 
@@ -531,7 +530,7 @@
   }
 
   .member-login-search {
-    width: 100%;
+    width: 50%;
     min-width: 0;
   }
 
@@ -549,7 +548,7 @@
   }
 
   .member-login-search {
-    width: 100%;
+    width: 50%;
     min-width: 0;
   }
 
@@ -569,5 +568,12 @@
   .member-login-state.is-error {
     align-items: flex-start;
     flex-direction: column;
+  }
+}
+
+@media (max-width: 349px) {
+  .member-login-search {
+    width: 40%;
+    min-width: 0;
   }
 }

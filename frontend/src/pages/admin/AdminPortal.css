@@ -313,7 +313,7 @@ body:has(.cdns-admin-layout) {
 .group-access-toolbar {
   justify-content: space-between;
   gap: 16px;
-  padding: 16px 0;
+  padding: 4px 0;
   border-bottom: 1px solid #edf1f6;
 }
 
@@ -332,14 +332,30 @@ body:has(.cdns-admin-layout) {
   font-weight: 700;
 }
 
+.group-access-toolbar__summary-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 8px;
+}
+
+.group-access-toolbar__summary-text {
+  min-width: 0;
+}
+
 .group-access-unsaved {
-  margin-left: 6px;
+  margin-left: 0;
   padding: 3px 8px;
   border-radius: 999px;
   color: #986216;
   background: #fff5df;
   font-size: 10px;
   font-weight: 700;
+}
+
+.group-access-unsaved__dot {
+  display: none;
 }
 
 .group-access-toolbar__actions {
@@ -3047,6 +3063,107 @@ body:has(.cdns-admin-layout) {
   }
 }
 
+@media (max-width: 1023px) {
+  .user-group-mapping-card {
+    width: min(100%, 900px);
+    margin-inline: auto;
+    padding: 18px;
+  }
+
+  .user-group-mapping-card > .field {
+    width: 100%;
+  }
+
+  .user-group-dual-list {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .user-group-list-column {
+    min-height: 0;
+  }
+
+  .user-group-options {
+    min-height: 78px;
+    max-height: 180px;
+  }
+
+  .user-group-transfer-controls {
+    align-items: center;
+    flex-direction: row;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 0;
+    border-top: 1px solid #dce6f2;
+    border-bottom: 1px solid #dce6f2;
+  }
+
+  .user-group-transfer-controls > .user-group-transfer-button {
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+  }
+
+  .user-group-form-actions > .button {
+    min-height: 40px;
+  }
+}
+
+@media (max-width: 767px) {
+  .user-group-mapping-page .admin-page-header__title-row {
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .user-group-mapping-card {
+    gap: 14px;
+    padding: 16px;
+  }
+
+  .user-group-warning {
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .user-group-warning-icon {
+    margin-top: 2px;
+  }
+
+  .user-group-list-header {
+    padding: 8px 10px;
+  }
+
+  .user-group-filter {
+    padding: 8px 10px 0;
+  }
+
+  .user-group-options {
+    min-height: 70px;
+    max-height: 150px;
+    padding: 8px;
+  }
+
+  .user-group-transfer-controls {
+    gap: 8px;
+    margin: -2px 0;
+  }
+
+  .user-group-transfer-controls > .user-group-transfer-button {
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+  }
+
+  .user-group-form-actions > .button {
+    width: 100%;
+  }
+}
+
 /* --- RESPONSIVE: -(max-width: 640px) --- */
 @media (max-width: 640px) {
   .workspace:not([data-route^="/admin/reports/members"])
@@ -4842,5 +4959,217 @@ button.action-btn,
   .workspace[data-route="/security-groups"] .security-group-card .record-top {
     align-items: flex-start;
     gap: 10px;
+  }
+}
+
+@media (min-width: 576px) and (max-width: 1024px) {
+  .group-access-toolbar {
+    align-items: center;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .group-access-toolbar > p {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .group-access-toolbar__actions {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    gap: 4px;
+    white-space: nowrap;
+  }
+
+  .workspace .group-access-toolbar__actions .button {
+    flex: 0 0 auto;
+    gap: 4px;
+    min-height: 30px;
+    padding: 5px 6px;
+    font-size: 10px;
+    white-space: nowrap;
+  }
+
+  .group-access-save__suffix {
+    display: none;
+  }
+}
+
+@media (min-width: 641px) {
+  .group-access-toolbar__selection-actions,
+  .group-access-toolbar__commit-actions {
+    display: contents;
+  }
+}
+
+@media (max-width: 640px) {
+  .group-access-toolbar__actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    gap: 8px;
+  }
+
+  .group-access-toolbar__selection-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr);
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .group-access-toolbar__commit-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .workspace .group-access-toolbar__actions .button {
+    min-width: 0;
+    min-height: 38px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .group-access-toolbar__selection-actions .button,
+  .group-access-toolbar__commit-actions .group-access-action {
+    border-color: #cbd5e1;
+    color: #334155;
+    background: #fff;
+  }
+
+  .group-access-toolbar__commit-actions .button {
+    min-height: 42px;
+  }
+
+  .group-access-toolbar__selection-actions .button:hover:not(:disabled),
+  .group-access-toolbar__commit-actions .group-access-action:hover:not(:disabled) {
+    border-color: #94a3b8;
+    background: #f8fafc;
+  }
+
+  .group-access-toolbar__commit-actions .group-access-action:disabled {
+    border-color: #e2e8f0;
+    color: #94a3b8;
+    background: #f8fafc;
+  }
+
+  .group-access-toolbar__commit-actions .group-access-save {
+    min-height: 42px;
+    border-color: #5f8792;
+    color: #fff;
+    background: #5f8792;
+    font-weight: 600;
+  }
+
+  .group-access-toolbar__commit-actions .group-access-save:hover:not(:disabled) {
+    border-color: #4f747e;
+    background: #4f747e;
+  }
+
+  .group-access-save__suffix {
+    display: inline;
+  }
+
+  .group-access-action__short-label {
+    display: none;
+  }
+}
+
+@media (max-width: 380px) {
+  .group-access-action__full-label {
+    display: none;
+  }
+
+  .group-access-action__short-label {
+    display: inline;
+  }
+}
+
+@media (max-width: 639px) {
+  .group-access-toolbar__summary-row {
+    flex-wrap: nowrap;
+    width: 100%;
+  }
+
+  .group-access-toolbar__summary-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .group-access-unsaved {
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    background: transparent;
+    line-height: 0;
+  }
+
+  .group-access-unsaved__label {
+    display: none;
+  }
+
+  .group-access-unsaved__dot {
+    display: block;
+    flex: 0 0 10px;
+    width: 10px;
+    height: 10px;
+    border: 1px solid rgb(217 119 6 / 80%);
+    border-radius: 999px;
+    background: #fff5df;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .group-access-toolbar > p {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 0;
+  }
+
+  .group-access-toolbar__summary-row {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .group-access-toolbar__summary-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .group-access-unsaved {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    margin-left: 0;
+    padding: 2px 8px;
+    border: 1px solid rgb(252 211 77 / 80%);
+    border-radius: 999px;
+    color: #78350f;
+    background: #fff5df;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .group-access-unsaved__label {
+    display: inline;
+  }
+
+  .group-access-unsaved__dot {
+    display: none;
   }
 }

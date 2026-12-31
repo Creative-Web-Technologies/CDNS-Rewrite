@@ -98,6 +98,7 @@ export default function GroupAccessControlPage({ canManage }) {
 	const dirty = !sameIds(selectedIds, savedIds);
 	const allIds = useMemo(() => [...new Set(data?.modules.flatMap(moduleIds) ?? [])], [data]);
 	const selectedCount = selectedIds.filter((id) => allIds.includes(id)).length;
+	const treeExpanded = Boolean(data?.modules.length) && data.modules.every((module) => expanded[`module:${module.id}`] && module.menus.every((menu) => expanded[`menu:${menu.id}`]));
 	const pendingGroup = data?.groups.find((group) => String(group.id) === pendingGroupId);
 	useEffect(() => {
 		if (!dirty) return;
@@ -203,24 +204,48 @@ export default function GroupAccessControlPage({ canManage }) {
 					}),
 					/* @__PURE__ */ _jsxs("div", {
 						className: "group-access-toolbar",
-						children: [/* @__PURE__ */ _jsx("p", { children: currentGroup ? /* @__PURE__ */ _jsxs(_Fragment, { children: [
-							/* @__PURE__ */ _jsx("strong", { children: currentGroup.name }),
-							/* @__PURE__ */ _jsx("span", {
-								"aria-hidden": "true",
-								children: " · "
-							}),
-							selectedCount,
-							" of ",
-							allIds.length,
-							" actions selected",
-							dirty && /* @__PURE__ */ _jsx("span", {
-								className: "group-access-unsaved",
-								children: "Unsaved changes"
-							})
-						] }) : "No security groups are available." }), /* @__PURE__ */ _jsxs("div", {
+						children: [/* @__PURE__ */ _jsx("p", {
+							children: currentGroup ? /* @__PURE__ */ _jsxs("span", {
+								className: "group-access-toolbar__summary-row",
+								children: [
+									/* @__PURE__ */ _jsxs("span", {
+										className: "group-access-toolbar__summary-text",
+										children: [
+											/* @__PURE__ */ _jsx("strong", { children: currentGroup.name }),
+											/* @__PURE__ */ _jsx("span", {
+												"aria-hidden": "true",
+												children: " · "
+											}),
+											selectedCount,
+											" of ",
+											allIds.length,
+											" actions selected"
+										]
+									}),
+									dirty && /* @__PURE__ */ _jsx("span", {
+										className: "group-access-unsaved",
+										role: "img",
+										"aria-label": "Unsaved changes",
+										title: "Unsaved changes",
+										children: [
+											/* @__PURE__ */ _jsx("span", {
+												className: "group-access-unsaved__label",
+												children: "Unsaved changes"
+											}),
+											/* @__PURE__ */ _jsx("span", {
+												className: "group-access-unsaved__dot",
+												"aria-hidden": "true"
+											})
+										]
+									})
+								]
+							}) : "No security groups are available."
+						}), /* @__PURE__ */ _jsxs("div", {
 							className: "group-access-toolbar__actions",
 							children: [
-								/* @__PURE__ */ _jsx(Button, {
+								/* @__PURE__ */ _jsxs("div", {
+									className: "group-access-toolbar__selection-actions",
+									children: [/* @__PURE__ */ _jsx(Button, {
 									className: "group-access-action",
 									disabled: !canManage || loading || saving || allIds.length === 0,
 									onClick: () => {
@@ -252,9 +277,21 @@ export default function GroupAccessControlPage({ canManage }) {
 										});
 										return next;
 									}),
-									children: "Expand / collapse"
+									children: /* @__PURE__ */ _jsxs(_Fragment, { children: [
+										/* @__PURE__ */ _jsx("span", {
+											className: "group-access-action__full-label",
+											children: "Expand / collapse"
+										}),
+										/* @__PURE__ */ _jsx("span", {
+											className: "group-access-action__short-label",
+											children: treeExpanded ? "Collapse" : "Expand"
+										})
+									] })
+								})]
 								}),
-								canManage && /* @__PURE__ */ _jsxs(_Fragment, { children: [/* @__PURE__ */ _jsxs(Button, {
+								canManage && /* @__PURE__ */ _jsxs("div", {
+									className: "group-access-toolbar__commit-actions",
+									children: [/* @__PURE__ */ _jsxs(Button, {
 									className: "group-access-action",
 									disabled: !dirty || saving,
 									onClick: () => {
@@ -273,8 +310,12 @@ export default function GroupAccessControlPage({ canManage }) {
 									children: [/* @__PURE__ */ _jsx(Save, {
 										size: 15,
 										"aria-hidden": "true"
-									}), saving ? "Saving…" : "Save changes"]
-								})] })
+									}), saving ? "Saving…" : /* @__PURE__ */ _jsxs(_Fragment, { children: ["Save", /* @__PURE__ */ _jsx("span", {
+										className: "group-access-save__suffix",
+										children: " changes"
+									})] })]
+								})]
+								})
 							]
 						})]
 					}),

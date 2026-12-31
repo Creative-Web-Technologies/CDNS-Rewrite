@@ -1,12 +1,89 @@
 import { useEffect, useState } from "react";
-import { ChevronLeft, RefreshCw, Search, UserRound } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronUp, RefreshCw, Search, UserRound } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Pagination } from "../../components";
 import { apiGet } from "../../lib/api.js";
 import { ExportDropdown, exportAdminRows } from "./SubscriptionPage";
 import { AdminPageHeader } from "./AdminProfilePage";
 import "./SubscriptionDetailsPage.css";
+import "./SubscriptionMembersPage.css";
 import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
+
+function SubscriptionMemberStatus({ row, className = "" }) {
+	return /* @__PURE__ */ _jsxs("div", {
+		className: `subscription-report__field${className ? ` ${className}` : ""}`,
+		children: [/* @__PURE__ */ _jsx("span", { children: "Status" }), /* @__PURE__ */ _jsx("strong", { children: /* @__PURE__ */ _jsx("span", {
+			className: `subscription-report__status${row.statusName === "Active" ? " is-active" : " is-inactive"}`,
+			children: row.statusName
+		}) })]
+	});
+}
+
+function SubscriptionMemberCard({ row, subscriptionId, navigate }) {
+	const [detailsExpanded, setDetailsExpanded] = useState(false);
+	const detailsId = `subscription-member-details-${row.id}`;
+	const DetailsIcon = detailsExpanded ? ChevronUp : ChevronDown;
+	return /* @__PURE__ */ _jsxs("article", {
+		className: "subscription-member-card",
+		children: [/* @__PURE__ */ _jsxs("div", {
+			className: "subscription-member-card__heading",
+			children: [/* @__PURE__ */ _jsxs("div", {
+				className: "subscription-report__field",
+				children: [/* @__PURE__ */ _jsx("span", { children: "Full Name" }), /* @__PURE__ */ _jsx("strong", { children: row.fullName || "Unknown member" })]
+			}), /* @__PURE__ */ _jsx(SubscriptionMemberStatus, {
+				row,
+				className: "subscription-member-card__mobile-status"
+			}), /* @__PURE__ */ _jsxs("button", {
+				type: "button",
+				className: "subscription-report__members-button admin-action-button",
+				onClick: () => navigate(`/admin/reports/subscriptions/${subscriptionId}/members/${row.memberId}`),
+				children: [/* @__PURE__ */ _jsx(UserRound, {
+					size: 14,
+					"aria-hidden": "true"
+				}), "View Profile"]
+			}), /* @__PURE__ */ _jsxs("button", {
+				type: "button",
+				className: "subscription-report__members-button admin-action-button subscription-member-card__details-toggle",
+				"aria-expanded": detailsExpanded,
+				"aria-controls": detailsId,
+				onClick: () => setDetailsExpanded((expanded) => !expanded),
+				children: [/* @__PURE__ */ _jsx(DetailsIcon, {
+					size: 14,
+					"aria-hidden": "true"
+				}), detailsExpanded ? "Hide Details" : "Show Details"]
+			})]
+		}), /* @__PURE__ */ _jsxs("div", {
+			id: detailsId,
+			className: `subscription-member-card__metadata${detailsExpanded ? " is-expanded" : ""}`,
+			children: [
+				/* @__PURE__ */ _jsxs("div", {
+					className: "subscription-report__field",
+					children: [/* @__PURE__ */ _jsx("span", { children: "Email" }), /* @__PURE__ */ _jsx("strong", { children: row.email || "—" })]
+				}),
+				/* @__PURE__ */ _jsxs("div", {
+					className: "subscription-report__field",
+					children: [/* @__PURE__ */ _jsx("span", { children: "Mobile" }), /* @__PURE__ */ _jsx("strong", { children: row.mobile || "—" })]
+				}),
+				/* @__PURE__ */ _jsxs("div", {
+					className: "subscription-report__field",
+					children: [/* @__PURE__ */ _jsx("span", { children: "Member Type" }), /* @__PURE__ */ _jsx("strong", { children: row.memberType })]
+				}),
+					/* @__PURE__ */ _jsx(SubscriptionMemberStatus, {
+						row
+				}),
+				/* @__PURE__ */ _jsxs("div", {
+					className: "subscription-report__field",
+					children: [/* @__PURE__ */ _jsx("span", { children: "Company Name" }), /* @__PURE__ */ _jsx("strong", { children: row.companyName || "—" })]
+				}),
+				/* @__PURE__ */ _jsxs("div", {
+					className: "subscription-report__field",
+					children: [/* @__PURE__ */ _jsx("span", { children: "TIN Number" }), /* @__PURE__ */ _jsx("strong", { children: row.tinNumber || "—" })]
+				})
+			]
+		})]
+	});
+}
+
 function isSubscriptionMember(value) {
 	if (!value || typeof value !== "object") return false;
 	const row = value;
@@ -169,54 +246,10 @@ export default function SubscriptionMembersPage({ subscriptionId }) {
 			}) : /* @__PURE__ */ _jsx("div", {
 				className: "subscription-report__list",
 				"aria-live": "polite",
-				children: rows.map((row) => /* @__PURE__ */ _jsxs("article", {
-					className: "subscription-member-card",
-					children: [/* @__PURE__ */ _jsxs("div", {
-						className: "subscription-member-card__heading",
-						children: [/* @__PURE__ */ _jsxs("div", {
-							className: "subscription-report__field",
-							children: [/* @__PURE__ */ _jsx("span", { children: "Full Name" }), /* @__PURE__ */ _jsx("strong", { children: row.fullName || "Unknown member" })]
-						}), /* @__PURE__ */ _jsxs("button", {
-							type: "button",
-							className: "subscription-report__members-button admin-action-button",
-							onClick: () => navigate(`/admin/reports/subscriptions/${subscriptionId}/members/${row.memberId}`),
-							children: [/* @__PURE__ */ _jsx(UserRound, {
-								size: 14,
-								"aria-hidden": "true"
-							}), "View Profile"]
-						})]
-					}), /* @__PURE__ */ _jsxs("div", {
-						className: "subscription-member-card__metadata",
-						children: [
-							/* @__PURE__ */ _jsxs("div", {
-								className: "subscription-report__field",
-								children: [/* @__PURE__ */ _jsx("span", { children: "Email" }), /* @__PURE__ */ _jsx("strong", { children: row.email || "—" })]
-							}),
-							/* @__PURE__ */ _jsxs("div", {
-								className: "subscription-report__field",
-								children: [/* @__PURE__ */ _jsx("span", { children: "Mobile" }), /* @__PURE__ */ _jsx("strong", { children: row.mobile || "—" })]
-							}),
-							/* @__PURE__ */ _jsxs("div", {
-								className: "subscription-report__field",
-								children: [/* @__PURE__ */ _jsx("span", { children: "Member Type" }), /* @__PURE__ */ _jsx("strong", { children: row.memberType })]
-							}),
-							/* @__PURE__ */ _jsxs("div", {
-								className: "subscription-report__field",
-								children: [/* @__PURE__ */ _jsx("span", { children: "Status" }), /* @__PURE__ */ _jsx("strong", { children: /* @__PURE__ */ _jsx("span", {
-									className: `subscription-report__status${row.statusName === "Active" ? " is-active" : " is-inactive"}`,
-									children: row.statusName
-								}) })]
-							}),
-							/* @__PURE__ */ _jsxs("div", {
-								className: "subscription-report__field",
-								children: [/* @__PURE__ */ _jsx("span", { children: "Company Name" }), /* @__PURE__ */ _jsx("strong", { children: row.companyName || "—" })]
-							}),
-							/* @__PURE__ */ _jsxs("div", {
-								className: "subscription-report__field",
-								children: [/* @__PURE__ */ _jsx("span", { children: "TIN Number" }), /* @__PURE__ */ _jsx("strong", { children: row.tinNumber || "—" })]
-							})
-						]
-					})]
+				children: rows.map((row) => /* @__PURE__ */ _jsx(SubscriptionMemberCard, {
+					row,
+					subscriptionId,
+					navigate
 				}, row.id))
 			}),
 			/* @__PURE__ */ _jsx(Pagination, {
