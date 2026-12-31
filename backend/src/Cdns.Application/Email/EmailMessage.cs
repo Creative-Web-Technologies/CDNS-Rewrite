@@ -22,4 +22,7 @@ public sealed record EmailMessage
     /// sending, because test addresses are not real. Never logged outside Development.
     /// </summary>
     public string? OneTimeCode { get; init; }
+
+    /// <summary>Optional diagnostic note logged only in Development when SMTP is disabled.</summary>
+    public string? DevelopmentLogNote { get; init; }
 }
