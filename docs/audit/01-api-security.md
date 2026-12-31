@@ -27,13 +27,23 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **Transaction / concurrency:** No explicit transaction. Two saves for session + login detail are independent. A partial failure on the login-detail write is logged and swallowed (`MemberLoginSessionIssuer.cs:76`).
 
-**Lockout:** In-memory counter per username key (`AuthCacheKeys.WrongAttempts`). After 5 wrong attempts within a 20-minute window, `IsWrongAttempt` is persisted to the DB (`LoginService.cs:107-114`). Auto-unlock after 20 minutes.
+**Lockout:** Each attempt is reserved on `member_users` (`password_attempts_used`, `password_attempt_window_start`) by one conditional UPDATE in `LoginLockoutStore`, before the password is checked or eReg is called. At most 5 attempts are allowed per 20-minute window, counted from the window's first attempt. When the fifth fails, `IsWrongAttempt` is set. Further attempts are refused without a password check, also while the five are still being checked. The lock expires after 20 minutes. `member_activity_logs` is history only.
 
 **Status / error codes:** 200 `{type:"success"}`, 200 `{type:"masterActivationRequired"}`, 401 `{code:"AccountLocked"}`, 401 `{code:"InvalidCredentials"}`, 500 on unexpected path.
 
 **Response fields:** `portal` ("Company" or "Member") — safe. For master activation: `activationToken` (GlobalIdentity GUID) — safe, opaque.
 
 **Cookie flags:** `HttpOnly=true`, `Secure=!isDevelopment`, `SameSite=Lax`, `Expires=+8h` — set in `MemberLoginSessionIssuer.cs:49-55`.
+
+---
+
+#### `POST /api/auth/login/verify-otp` and `POST /api/auth/login/resend-otp`
+
+**Purpose:** Second sign-in step, when `IsActiveOtp` is on. Login then answers `otpRequired` with a ticket, and no session or cookie exists until the emailed code is right. Added 27 Dec 2026.
+
+**Authorization:** Anonymous, with the random, single-use ticket from login (20 minutes, sent in the body only).
+
+**Brute-force:** A wrong code uses one attempt of the counter shared with passwords, so signing in again gives no extra tries. Account status and lock are checked again before the session is created.
 
 ---
 
@@ -105,9 +115,9 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **OTP generation:** `RandomNumberGenerator.GetInt32(100_000, 1_000_000)` — cryptographically random, range [100000, 999999]. CONFIRMED.
 
-**OTP delivery:** Writes OTP to `MemberUser.ActivationCode`, `IsActiveOtp = true`, `LastOtpGeneratedDateTime`. Sends via `IEmailService.SendOtpAsync`. Current implementation is `LoggingEmailService` (stub), which logs the OTP in plaintext — see **API-5**.
+**OTP delivery:** Emailed by `MailService`. The code is held only in memory, as a salted hash; `ActivationCode` is set to 0 (empty). `LastOtpGeneratedDateTime` is still written and does not decide whether a code is valid. `IsActiveOtp` is not touched. Updated 27 Dec 2026.
 
-**OTP expiry:** No time-based expiry check. OTP stays valid until used or overwritten by a new `forgot-password` call — see **API-1**.
+**OTP expiry:** 10 minutes. See **API-1** (resolved).
 
 ---
 
@@ -135,7 +145,7 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **Session invalidation:** Removes all `MemberLoginSession` rows for the user before saving the new password (`PasswordResetService.cs:84-87`). CONFIRMED.
 
-**OTP consumption:** Sets `IsActiveOtp = false`, `ActivationCode = 0` after successful reset. CONFIRMED.
+**OTP consumption:** A correct code is removed from memory when it is used. `IsActiveOtp` is not touched.
 
 **Error collapsing:** Both `InvalidOtp` and `UserNotFound` return `400 {code:"InvalidOtp"}` — prevents username enumeration. CONFIRMED.
 
@@ -181,9 +191,9 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **OTP generation:** `RandomNumberGenerator.GetInt32(100_000, 1_000_000)`. CONFIRMED.
 
-**OTP delivery:** Via `IEmailService` (logging stub — OTP in logs). See **API-5**.
+**OTP delivery:** Emailed by `MailService`. The code is held only in memory; `OneTimePassword` stays empty. See **API-5** (resolved).
 
-**OTP expiry:** No time-based expiry on `TemporaryMember` row — see **API-1**.
+**OTP expiry:** 10 minutes. See **API-1** (resolved).
 
 **Duplicate handling:** Soft-deletes stale `TemporaryMember` rows for the same email before creating a new one, so only one live signup session per email. CONFIRMED.
 
@@ -191,7 +201,7 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 #### `POST /api/signup/verify-otp`
 
-**Purpose:** Verifies the signup OTP. Sets `OneTimePassword = 0` to mark session as verified.
+**Purpose:** Verifies the signup OTP and grants a 15-minute, single-use ticket (`AuthTicketStore.SignupVerified`), held in memory. Nothing is written to the database.
 
 **Authorization:** Anonymous.
 
@@ -207,11 +217,11 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **Authorization:** Anonymous.
 
-**OTP verification gate:** `tempMember.OneTimePassword != 0` check prevents skipping the OTP step (since the generator never produces 0). CONFIRMED.
+**OTP verification gate:** Refused without the verified, unexpired ticket. `OneTimePassword` is no longer read. Updated 24 Dec 2026.
 
 **Password policy:** `PasswordPolicy.IsValid` enforced.
 
-**Initial user state:** New `MemberUser` created with `IsActiveOtp = true`. This is a **Low** cosmetic issue — the new user has `IsActiveOtp=true` with no actual OTP in `ActivationCode`. Because `PasswordResetService.VerifyOtpAsync` requires a 6-digit OTP (via `OtpPolicy.IsValidFormat`) and the default `ActivationCode` value is 0, this initial state cannot be exploited.
+**Initial user state:** New `MemberUser` created with `IsActiveOtp = false`: sign-in codes are off until the member turns them on in Settings. Updated 27 Dec 2026.
 
 ---
 
@@ -397,7 +407,7 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **User scoping:** `LoadMemberUserAsync` scoped to current user. CONFIRMED.
 
-**Lockout:** Shares the same failed-attempt counter as `LoginService` (`AuthCacheKeys.WrongAttempts`). After 5 wrong `CurrentPassword` attempts, the account is locked. CONFIRMED.
+**Lockout:** Uses the same attempt counter on `member_users` as `LoginService` (`ILoginLockoutStore`), reserved before `CurrentPassword` is checked. The fifth failure locks the account and returns 423. A correct current password with a weak or unchanged new one gives the attempt back. CONFIRMED.
 
 **Other-session invalidation:** `ProfileService.cs:148-153` — removes all sessions except the current one. CONFIRMED.
 
@@ -668,9 +678,9 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **Multi-session:** No limit on concurrent sessions. A user can log in from multiple devices simultaneously.
 
-**Restart behaviour:** Lockout state is split: `IsWrongAttempt` persists to DB (survives restart), in-memory counter (`IMemoryCache`) is lost on restart. After a restart, the DB flag prevents login even though the cache is gone — the auto-unlock logic (`LoginService.cs:44-56`) re-checks `LastLoginAttemptDateTime`, so the lockout persists for the remaining 20-minute window. CONFIRMED.
+**Restart behaviour:** The lock (`IsWrongAttempt`, `LastLoginAttemptDateTime`) and the attempt counter (`PasswordAttemptsUsed`, `PasswordAttemptWindowStart`) are both on `member_users`, so a restart keeps them. An attempt that was being checked when the process stopped stays used until its window ends.
 
-**Multi-instance behaviour:** `IMemoryCache` is per-process. Across two instances, failed-attempt counts are not shared. An attacker hitting alternating instances can exceed 5 attempts before triggering the DB-persisted lock. After the DB lock is set by one instance, the other instance will also read and enforce it (DB check happens before cache). The effective attempt limit is `(5 × number_of_instances) - (instances - 1)` before the DB lock triggers. This is a medium reliability concern for multi-instance deployments.
+**Multi-instance behaviour:** Every instance uses the same counter on `member_users`. Reserving an attempt is one conditional UPDATE and PostgreSQL re-checks its conditions against the latest row, so parallel requests on any number of instances get at most 5 password checks per window. Covered by `LoginLockoutPostgresTests` (30 parallel requests, exactly 5 checks). The rate-limit counters are still per process; see D7 in `04-quality-production.md`.
 
 ---
 
@@ -696,7 +706,7 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 ### C.4 — Lockout (Login)
 
-**Mechanism:** In-memory attempt counter per username + DB-persisted `IsWrongAttempt` flag. 5 attempts within a 20-minute window triggers lockout. Auto-unlock after 20 minutes.
+**Mechanism:** Attempt counter and `IsWrongAttempt` flag on `member_users`. 5 attempts per 20-minute window, measured from the first attempt; the window does not slide. The fifth failure sets the lock, which expires after 20 minutes. A successful login, a password change, a verified reset code and a password reset clear the counter and the lock. If eReg is unavailable the attempt is given back; if the client disconnects it is not.
 
 **Password change shares the lockout:** `ProfileService.ChangePasswordAsync` increments the same counter as `LoginService`. CONFIRMED.
 
@@ -720,14 +730,13 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **Password reset OTP:**
 - Generated with `RandomNumberGenerator.GetInt32(100_000, 1_000_000)` — cryptographically random. CONFIRMED.
-- **No time-based expiry.** `LastOtpGeneratedDateTime` is stored but never checked. See **API-1**.
-- **No attempt counter.** See **API-2**.
-- OTP consumed on `ResetPasswordAsync` (IsActiveOtp → false). Re-use prevented. CONFIRMED.
-- Multiple calls to `forgot-password` overwrite the OTP without expiring it immediately. Each new OTP invalidates the previous one (single `ActivationCode` column).
+- Held only in memory: valid for 10 minutes, 5 wrong tries, single use (`OtpChallengeStore`). `ActivationCode` stays empty. Updated 24 Dec 2026; see **API-1** and **API-2** (resolved).
+- OTP consumed on `ResetPasswordAsync`. Re-use prevented. CONFIRMED.
+- Each new code replaces the previous one.
 
 **Signup OTP:**
 - Same generation mechanism. CONFIRMED.
-- **No time-based expiry** on `TemporaryMember.CreatedDateTime`. See **API-1**.
+- Same limits, also held only in memory. `OneTimePassword` stays empty. See **API-1** (resolved).
 - Zeroed on `VerifyOtpAsync` success (marker technique). Cannot skip OTP step. CONFIRMED.
 - **No attempt counter.** See **API-2**.
 
@@ -741,15 +750,15 @@ Commit: `4792955f96869d055a762e0fca204c08071e4d40`
 
 **`POST /api/auth/password-reset/forgot-password`:** Always returns `{sent:true}` (200). Enumeration prevented. CONFIRMED.
 
-**`POST /api/auth/login`:** Invalid credentials and inactive accounts return the same `{code:"InvalidCredentials"}` 401. Enumeration prevented. CONFIRMED.
+**`POST /api/auth/login`:** Unknown users, inactive accounts, wrong passwords and blank passwords all return the same `{code:"InvalidCredentials"}` 401. Unknown and inactive accounts run one dummy password hash, so the hashing time no longer gives them away. Remaining signals: a real account also does the attempt-counter and history writes, and a locked account returns `AccountLocked`, which shows that it exists (accepted). CONFIRMED.
 
 ---
 
 ### C.8 — Activation and the Fake eReg Guard Outside Development
 
-**`FakeEregService`:** Registered in Development (always) OR when `Ereg:UseFake=true` in any environment (`DependencyInjection.cs:53-55`). The default fake password is `"Ereg@12345"` (hardcoded in source code, `FakeEregService.cs:14`). See **API-4**.
+**`FakeEregService`:** Runs in Development only (`EregSetup.cs`). It accepts only `Ereg:FakeValidPassword`; a missing or placeholder value is never accepted. Updated 24 Dec 2026, see **API-4**.
 
-**`ClosedEregService`:** Fail-closed (`return false`) in non-Development without `Ereg:UseFake`. eReg validation fails but logs an error, so a misconfiguration is visible. CONFIRMED.
+**`ClosedEregService`:** Runs outside Development when eReg is not configured. It throws `EregUnavailableException` (no login attempt used) and a warning is logged at startup. Updated 24 Dec 2026.
 
 ---
 
@@ -846,11 +855,9 @@ Uses EF Core's parameterized `{0}` syntax — equivalent to a named parameter. N
 
 ### C.16 — Sensitive Data in Logs
 
-**OTP logged in plaintext:** `LoggingEmailService.cs:14`:
-```csharp
-_logger.LogInformation("[EMAIL STUB] OTP {Otp} → {Email}", otp, toEmail);
-```
-Both the OTP value and the target email address are written to application logs. Because the email service is a stub (no real SMTP/SendGrid implementation), this is currently the **only way OTPs reach users** — via log inspection. If logs are retained, the OTP window is effectively permanent. See **API-5**.
+**One-time codes:** Printed to the terminal in Development only, by `MailService`. Never logged elsewhere, and never saved to the database. See **API-5** (resolved).
+
+**Tokens:** Signup tokens, activation tickets and session ids are never logged; signup lines name the `temporary_members` row number instead. The activation ticket travels in page state, not in the address, so web server logs do not get it. Updated 24 Dec 2026.
 
 **Other sensitive fields:** Password hash/salt are never logged. Subscription HMAC key/secret logged at `SubscriptionAccessService.cs:107-108` (failure logs include `MemberSubscriptionId`, `CallerMemberId`, and access `Code` only — no key or secret). CONFIRMED.
 
@@ -862,7 +869,7 @@ Both the OTP value and the target email address are written to application logs.
 
 ## D. Findings
 
-### API-1 — High — OTP has no time-based expiry — CONFIRMED
+### API-1 — High — OTP has no time-based expiry — CONFIRMED — RESOLVED 11 Dec 2026
 
 **Files:** `PasswordResetService.cs:27-46`, `SignupService.cs:143-203`
 
@@ -879,9 +886,11 @@ if (memberUser is null || !memberUser.IsActiveOtp || memberUser.ActivationCode !
 
 **Recommendation:** Reject OTPs generated more than N minutes ago (e.g., 15 minutes). Check `LastOtpGeneratedDateTime` in both `VerifyOtpAsync` and `ResetPasswordAsync`.
 
+**Resolved 11 Dec 2026:** codes moved to `OtpChallengeStore`: valid for 10 minutes, 5 wrong tries, single use. On 24 Dec 2026 the database copy was removed too.
+
 ---
 
-### API-2 — High — No brute-force protection on OTP verification — CONFIRMED
+### API-2 — High — No brute-force protection on OTP verification — CONFIRMED — RESOLVED 11 Dec 2026
 
 **Files:** `PasswordResetService.cs:49-64`, `PasswordResetService.cs:66-101`, `SignupService.cs:172-204`
 
@@ -905,6 +914,8 @@ public async Task<ResetPasswordResult> ResetPasswordAsync(
 ```
 
 **Recommendation:** Add an attempt counter (shared with or separate from the login lockout) on OTP verification. Lock out after 5–10 wrong OTP attempts. Add rate limiting on auth endpoints.
+
+**Resolved 11 Dec 2026:** the fifth wrong try cancels the code (`OtpChallengeStore`), and these endpoints are rate limited.
 
 ---
 
@@ -930,7 +941,7 @@ A holder of an AcknowledgementOnly subscription can directly call `/api/cusdec/{
 
 ---
 
-### API-4 — High — `Ereg:UseFake=true` can be set in production, exposing a hardcoded bypass password — CONFIRMED
+### API-4 — High — `Ereg:UseFake=true` can be set in production, exposing a hardcoded bypass password — CONFIRMED — RESOLVED 24 Dec 2026
 
 **Files:** `DependencyInjection.cs:53-55`, `FakeEregService.cs:14`
 
@@ -943,16 +954,18 @@ if (useFake)
 
 ```csharp
 // FakeEregService.cs:14
-var validPassword = _config["Ereg:FakeValidPassword"] ?? "Ereg@12345";
+var validPassword = _config["Ereg:FakeValidPassword"] ?? "[removed]";
 ```
 
-If `Ereg:UseFake=true` is set in a production environment, the eReg master activation check is bypassed. Any user who guesses or knows the fake password (`"Ereg@12345"` from the source code, or whatever value is in `Ereg:FakeValidPassword`) can activate a master account. The default value is public (source code is in this repo).
+If `Ereg:UseFake=true` is set in a production environment, the eReg master activation check is bypassed. Any user who guesses or knows the fake password (`"[removed]"` from the source code, or whatever value is in `Ereg:FakeValidPassword`) can activate a master account. The default value is public (source code is in this repo).
 
 **Recommendation:** Remove the `Ereg:UseFake` escape hatch from non-Development code, or add an explicit guard: `if (!environment.IsProduction()) { ... }`. The existing `ClosedEregService` (fail-closed) is the correct production default.
 
+**Resolved 24 Dec 2026:** `Ereg:UseFake` and the hard-coded password were removed. Development runs `FakeEregService`; elsewhere the real `EregService` runs when `Ereg:ApiUrl` (https) and `Ereg:Secret` are set and are not placeholders, otherwise `ClosedEregService`, which answers "unavailable" (no login attempt used) with a startup warning. The rule is in `EregSetup.cs`. The old password is still in the git history, so it must not be used anywhere.
+
 ---
 
-### API-5 — High — OTP logged in plaintext to application logs — CONFIRMED
+### API-5 — High — OTP logged in plaintext to application logs — CONFIRMED — RESOLVED 24 Dec 2026
 
 **File:** `LoggingEmailService.cs:14`
 
@@ -965,6 +978,8 @@ The `LoggingEmailService` is the only registered `IEmailService`. Both the numer
 If logs are retained long-term, every OTP ever issued remains accessible. This makes the OTP mechanism ineffective as a security control in its current state.
 
 **Recommendation:** Implement a real email delivery service (SMTP or SendGrid) before enabling OTP-based flows in any shared environment. If a log-based stub must remain, redact the OTP from the log message: log only that an OTP was sent, not its value.
+
+**Resolved:** `MailService` replaced the stub on 11 Dec 2026. Since 24 Dec 2026 the code is printed in Development only, before the email is sent, whether SMTP is on, off or failing. No other environment ever logs it.
 
 ---
 

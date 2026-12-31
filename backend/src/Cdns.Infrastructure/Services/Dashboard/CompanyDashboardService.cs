@@ -4,6 +4,8 @@ using Cdns.Application.Interfaces;
 using Cdns.Domain.Entities.Company;
 using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Persistence;
+using Cdns.Infrastructure.Services.Cusdec;
+using Cdns.Infrastructure.Services.Subscriptions;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cdns.Infrastructure.Services.Dashboard;
@@ -38,28 +40,14 @@ public sealed class CompanyDashboardService : ICompanyDashboardService
         var today = _clock.StartOfToday();
 
         // Companies this master administers.
-        var companies = await _db.CompanyMemberMappings
+        var companyIds = await _db.CompanyMemberMappings
             .Where(m => m.MemberId == masterId && !m.IsDeleted)
-            .Join(_db.Companies, m => m.CompanyId, c => c.CompanyId,
-                (m, c) => new { c.CompanyId, c.TinNumber })
+            .Join(_db.Companies, m => m.CompanyId, c => c.CompanyId, (m, c) => c.CompanyId)
+            .Distinct()
             .ToListAsync(ct);
 
-        var companyIds = companies.Select(c => c.CompanyId).Distinct().ToList();
-        var companyKeys = companies
-            .Select(c => DashboardSupport.Key(c.TinNumber))
-            .Where(k => k is not null).Select(k => k!).Distinct().ToList();
-
-        // All subscriptions under those companies, reduced to the fields the
-        // display counts need (status + expiry).
-        var subs = await _db.MemberSubscriptions
-            .Where(s => companyIds.Contains(s.CompanyId))
-            .Select(s => new SubscriptionView(s.MemberSubscriptionStatusEnum, s.ExpiryDate))
-            .ToListAsync(ct);
-
-        // Pending excludes the master's own requests.
-        var requestStatuses = await _db.SubscriptionRequests
-            .Where(r => r.CompanyId != null && companyIds.Contains(r.CompanyId.Value)
-                        && r.MemberId != masterId && r.IsDeleted != true)
+        // The same requests as the Master request list.
+        var requestStatuses = await SubscriptionRequestScope.ForMaster(_db, masterId, companyIds)
             .Select(r => r.SubscriptionRequestStatusEnum ?? -1)
             .ToListAsync(ct);
 
@@ -67,6 +55,13 @@ public sealed class CompanyDashboardService : ICompanyDashboardService
         // decide which declarations are visible under these companies.
         var usableSubs = await _access.GetUsableAsync(
             _db.MemberSubscriptions.Where(s => companyIds.Contains(s.CompanyId)), today, ct);
+
+        // Subscription tiles: company-wide Master scope (every mapped company's
+        // subscriptions, whichever Master approved them), with the same usable and
+        // expired rules and key check as the Master subscription list.
+        var tileScope = MasterSubscriptionScope.For(_db, masterId);
+        var tileActive = await _access.GetUsableAsync(tileScope, today, ct);
+        var tileExpired = await _access.GetExpiredUsableAsync(tileScope, today, ct);
 
         var scopes = usableSubs
             .Where(s => DashboardSupport.Key(s.Company.TinNumber) is not null)
@@ -87,35 +82,48 @@ public sealed class CompanyDashboardService : ICompanyDashboardService
             .Distinct()
             .ToList();
 
+        // The one exited and cancelled rule, for the counts, the status card and clearance time.
+        var rules = await CusDecFinishingRules.LoadAsync(_db, ct);
         var declarationStatus = declCompanyIds.Count == 0 && consCompanyIds.Count == 0
             ? new MasterDeclarationStatusCounts(0, 0, 0, 0)
-            : await MasterDeclarationStatusQuery.Build(_db, declCompanyIds, consCompanyIds)
+            : await MasterDeclarationStatusQuery.Build(_db, rules, declCompanyIds, consCompanyIds)
                 .FirstOrDefaultAsync(ct)
                 ?? new MasterDeclarationStatusCounts(0, 0, 0, 0);
 
-        var visible = await DashboardSupport.LoadVisibleCusDecsAsync(_db, scopes, ct);
         var nowColombo = SriLankaTime.ToColombo(now.UtcDateTime);
-        var weekly = DashboardCalculator.Weekly(visible, DateOnly.FromDateTime(nowColombo));
+        var weekly = await CompanyCompletionQuery.WeeklyAsync(
+            _db, companyIds, DateOnly.FromDateTime(nowColombo), ct);
 
         return new CompanyDashboardSummary(
             Subscriptions: DashboardCalculator.SubscriptionCounts(
-                requestStatuses, subs, today),
-            CusDecs: DashboardCalculator.CountCusDecs(visible),
+                requestStatuses, tileActive.Count, tileExpired.Count),
+            CusDecs: await DashboardSupport.CountVisibleCusDecsAsync(_db, rules, scopes, ct),
             DeclarationStatus: declarationStatus,
-            MonthlyCompleted: DashboardCalculator.MonthlyCompleted(visible, nowColombo.Year),
+            MonthlyCompleted: await CompanyCompletionQuery.MonthlyAsync(_db, companyIds, nowColombo.Year, ct),
             Weekly: weekly,
             WeeklyAverage: DashboardCalculator.WeeklyAverage(weekly),
-            Clearances: DashboardCalculator.Clearances(visible),
+            Clearances: await CompanyCompletionQuery.ClearancesAsync(_db, rules, companyIds, ct),
             RecentNotifications: await DashboardSupport.LoadRecentNotificationsAsync(_db, masterId, ct),
-            PaymentSummary: await LoadPaymentSummaryAsync(companyKeys, ct));
+            PaymentSummary: await LoadPaymentSummaryAsync(masterId, ct));
     }
 
     public Task<int> GetUnreadNotificationCountAsync(CancellationToken ct = default) =>
         DashboardSupport.UnreadNotificationCountAsync(_db, _currentUser.MemberId, ct);
 
-    private async Task<PaymentSummary> LoadPaymentSummaryAsync(
-        List<string> companyKeys, CancellationToken ct)
+    /// <summary>
+    /// All-time payment totals of the master's active companies. The table holds only TINs, so a row
+    /// matches on the first nine characters of either one. Each row is counted once, even when both
+    /// TINs match or two companies share the same nine characters.
+    /// </summary>
+    private async Task<PaymentSummary> LoadPaymentSummaryAsync(long masterId, CancellationToken ct)
     {
+        var tins = await _db.CompanyMemberMappings
+            .Where(m => m.MemberId == masterId && !m.IsDeleted)
+            .Join(_db.Companies.Where(SubscriptionUsability.ActiveCompany),
+                m => m.CompanyId, c => c.CompanyId, (m, c) => c.TinNumber)
+            .ToListAsync(ct);
+        var companyKeys = tins.Select(DashboardSupport.Key).OfType<string>().Distinct().ToList();
+
         if (companyKeys.Count == 0)
             return new PaymentSummary(0, 0, 0);
 

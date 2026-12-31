@@ -186,7 +186,7 @@ public class OracleCommandTimeoutTests
 
         var worker = new WorkerService(
             provider.GetRequiredService<IServiceScopeFactory>(),
-            Options.Create(new SyncOptions { Interval = TimeSpan.FromSeconds(1) }),
+            Options.Create(new SyncOptions { Enabled = true, Interval = TimeSpan.FromSeconds(1) }),
             provider.GetRequiredService<ILogger<WorkerService>>());
 
         await worker.StartAsync(CancellationToken.None);

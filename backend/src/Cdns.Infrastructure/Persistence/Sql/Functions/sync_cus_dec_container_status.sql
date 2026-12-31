@@ -36,9 +36,17 @@ BEGIN
             d.*,
             cdc.cus_dec_container_id AS cus_dec_container_id
         FROM deduped d
-        LEFT JOIN cus_dec_containers cdc
-            ON cdc.cus_dec_external_system_number = d.cus_dec_external_system_number
-           AND cdc.container = d.container_number
+        -- One container can have several rows (one per source, and one per repeat dispatch).
+        -- Pick exactly one: the 'main' row, otherwise the oldest row. A plain join would
+        -- return the status twice, and ON CONFLICT rejects the whole batch (error 21000).
+        LEFT JOIN LATERAL (
+            SELECT c.cus_dec_container_id
+            FROM cus_dec_containers c
+            WHERE c.cus_dec_external_system_number = d.cus_dec_external_system_number
+              AND c.container = d.container_number
+            ORDER BY (c.source = 'main') DESC, c.cus_dec_container_id
+            LIMIT 1
+        ) cdc ON true
     )
     INSERT INTO cus_dec_container_statuses (
         cus_dec_container_id, status, description, status_date_time,
@@ -55,7 +63,9 @@ BEGIN
         description                  = EXCLUDED.description,
         status_date_time             = EXCLUDED.status_date_time,
         cus_dec_external_system_number = EXCLUDED.cus_dec_external_system_number,
-        cus_dec_container_id         = COALESCE(cus_dec_container_statuses.cus_dec_container_id, EXCLUDED.cus_dec_container_id),
+        -- The row picked above wins, so a status first linked to a dispatch row moves to the
+        -- 'main' row once that exists. An existing link is never cleared.
+        cus_dec_container_id         = COALESCE(EXCLUDED.cus_dec_container_id, cus_dec_container_statuses.cus_dec_container_id),
         last_sync_date               = EXCLUDED.last_sync_date;
 END;
 $$;

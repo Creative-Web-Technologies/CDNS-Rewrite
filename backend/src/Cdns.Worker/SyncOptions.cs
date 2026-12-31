@@ -1,14 +1,20 @@
 namespace Cdns.Worker;
 
 /// <summary>
-/// Timing for the two ASYCUDA sync workers, bound from the "Sync" configuration section
-/// (appsettings.json). Every property defaults to the value that was hard-coded before, so a
-/// missing section or key changes nothing. Values are TimeSpans, written "d.hh:mm:ss" or
+/// The on/off switch and timing for the two ASYCUDA sync workers, bound from the "Sync"
+/// configuration section (appsettings.json). A missing timing key keeps the default below; a
+/// missing Enabled means off. Timings are TimeSpans, written "d.hh:mm:ss" or
 /// "hh:mm:ss" in JSON (e.g. "00:10:00" is 10 minutes, "1.02:00:00" is 26 hours).
 /// </summary>
 public sealed class SyncOptions
 {
     public const string SectionName = "Sync";
+
+    /// <summary>
+    /// Turns the two scheduled ASYCUDA jobs (<see cref="Worker"/> and <see cref="PaymentSummaryWorker"/>)
+    /// on. Off by default so nobody syncs by accident. It does not affect --smoke or --backfill.
+    /// </summary>
+    public bool Enabled { get; set; } = false;
 
     /// <summary>How long <see cref="Worker"/> waits after a cycle before starting the next.</summary>
     public TimeSpan Interval { get; set; } = TimeSpan.FromMinutes(10);

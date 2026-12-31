@@ -23,9 +23,7 @@ export default function TurnstileWidget({ onToken, onError, ref }) {
   }), []);
 
   useEffect(() => {
-    // Cloudflare's public test key is only used for local development.
-    const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY
-      || (import.meta.env.DEV ? '1x00000000000000000000AA' : '');
+    const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY;
     if (!siteKey) {
       onErrorRef.current('Security verification is not configured. Contact your administrator.');
       return undefined;

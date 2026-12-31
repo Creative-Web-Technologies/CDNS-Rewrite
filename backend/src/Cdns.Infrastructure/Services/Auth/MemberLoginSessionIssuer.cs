@@ -1,6 +1,7 @@
 using Cdns.Application.Interfaces;
 using Cdns.Domain.Entities.MemberLoginTables;
 using Cdns.Infrastructure.Persistence;
+using Cdns.Infrastructure.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -31,11 +32,12 @@ public class MemberLoginSessionIssuer : IAuthResultIssuer
 
     public async Task<string> IssueAsync(long memberId, string userName, CancellationToken ct = default)
     {
+        var sessionId = SecretToken.New(); // only the browser gets this
         var session = new MemberLoginSession
         {
             MemberId = memberId,
             UserName = userName,
-            SessionId = Guid.NewGuid(),
+            SessionIdHash = SecretToken.Hash(sessionId)!,
             LoginDateTime = DateTimeOffset.UtcNow
         };
         _db.MemberLoginSessions.Add(session);
@@ -46,7 +48,7 @@ public class MemberLoginSessionIssuer : IAuthResultIssuer
         {
             // MemberLoginSession has no ExpiresAt column yet — using 8-hour working-day default.
             // When an expiry column is added to the schema, replace AddHours(8) with that value.
-            httpContext.Response.Cookies.Append("session_id", session.SessionId.ToString(), new CookieOptions
+            httpContext.Response.Cookies.Append(SecretToken.SessionCookie, sessionId, new CookieOptions
             {
                 HttpOnly = true,
                 Secure = !_env.IsDevelopment(), // true in every env except Development
@@ -76,6 +78,6 @@ public class MemberLoginSessionIssuer : IAuthResultIssuer
             _logger.LogWarning(ex, "Failed to write login detail for member {MemberId} — login unaffected", memberId);
         }
 
-        return session.SessionId.ToString();
+        return sessionId;
     }
 }

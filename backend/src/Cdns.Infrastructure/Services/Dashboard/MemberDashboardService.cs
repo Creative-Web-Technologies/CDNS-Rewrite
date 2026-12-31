@@ -4,6 +4,8 @@ using Cdns.Application.Interfaces;
 using Cdns.Domain.Entities.Company;
 using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Persistence;
+using Cdns.Infrastructure.Services.Cusdec;
+using Cdns.Infrastructure.Services.Subscriptions;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cdns.Infrastructure.Services.Dashboard;
@@ -37,22 +39,18 @@ public sealed class MemberDashboardService : IMemberDashboardService
         var now = _clock.Now();
         var today = _clock.StartOfToday();
 
-        // All of the member's subscriptions, reduced to the fields the display
-        // counts need (status + expiry). Access scoping is handled separately below.
-        var subs = await _db.MemberSubscriptions
-            .Where(s => s.MemberId == memberId)
-            .Select(s => new SubscriptionView(s.MemberSubscriptionStatusEnum, s.ExpiryDate))
-            .ToListAsync(ct);
-
-        var requestStatuses = await _db.SubscriptionRequests
-            .Where(r => r.MemberId == memberId && r.IsDeleted != true)
+        var requestStatuses = await SubscriptionRequestScope.ForMember(_db, memberId)
             .Select(r => r.SubscriptionRequestStatusEnum ?? -1)
             .ToListAsync(ct);
 
         // Usable subscriptions (access list: shared SQL rule + HMAC verification)
         // decide which declarations are visible and drive the nearest-expiry tile.
-        var usableSubs = await _access.GetUsableAsync(
-            _db.MemberSubscriptions.Where(s => s.MemberId == memberId), today, ct);
+        var ownSubs = _db.MemberSubscriptions.Where(s => s.MemberId == memberId);
+        var usableSubs = await _access.GetUsableAsync(ownSubs, today, ct);
+
+        // Subscription tiles: the same usable and expired rules (company + HMAC key)
+        // as the member's subscription list, so each tile matches its list.
+        var expiredSubs = await _access.GetExpiredUsableAsync(ownSubs, today, ct);
 
         var scopes = usableSubs
             .Where(s => DashboardSupport.Key(s.Company.TinNumber) is not null)
@@ -60,26 +58,28 @@ public sealed class MemberDashboardService : IMemberDashboardService
                 DashboardSupport.Key(s.Company.TinNumber)!, (SubscriptionType)s.SubscriptionTypeEnum))
             .ToList();
 
-        var visible = await DashboardSupport.LoadVisibleCusDecsAsync(_db, scopes, ct);
         var nowColombo = SriLankaTime.ToColombo(now.UtcDateTime);
-        var weekly = DashboardCalculator.Weekly(visible, DateOnly.FromDateTime(nowColombo));
+        var weekly = await MemberCompletionQuery.WeeklyAsync(
+            _db, memberId, DateOnly.FromDateTime(nowColombo), ct);
 
         var nearest = usableSubs
             .OrderBy(s => s.ExpiryDate)
             .Select(s => ToNearestExpiry(s.Company.CompanyName, s.SubscriptionTypeEnum, s.StartDate, s.ExpiryDate!.Value, now))
             .FirstOrDefault();
 
-        var declarationStatus = await LoadDeclarationStatusAsync(memberId, usableSubs, ct);
+        // The one exited and cancelled rule, for the counts, the status card and clearance time.
+        var rules = await CusDecFinishingRules.LoadAsync(_db, ct);
+        var declarationStatus = await LoadDeclarationStatusAsync(rules, memberId, usableSubs, ct);
 
         return new MemberDashboardSummary(
             Subscriptions: DashboardCalculator.SubscriptionCounts(
-                requestStatuses, subs, today),
-            CusDecs: DashboardCalculator.CountCusDecs(visible),
+                requestStatuses, usableSubs.Count, expiredSubs.Count),
+            CusDecs: await DashboardSupport.CountVisibleCusDecsAsync(_db, rules, scopes, ct),
             DeclarationStatus: declarationStatus,
-            MonthlyCompleted: DashboardCalculator.MonthlyCompleted(visible, nowColombo.Year),
+            MonthlyCompleted: await MemberCompletionQuery.MonthlyAsync(_db, memberId, nowColombo.Year, ct),
             Weekly: weekly,
             WeeklyAverage: DashboardCalculator.WeeklyAverage(weekly),
-            Clearances: DashboardCalculator.Clearances(visible),
+            Clearances: await MemberClearanceQuery.LoadAsync(_db, rules, memberId, ct),
             NearestExpiry: nearest,
             RecentNotifications: await DashboardSupport.LoadRecentNotificationsAsync(_db, memberId, ct));
     }
@@ -93,6 +93,7 @@ public sealed class MemberDashboardService : IMemberDashboardService
     /// then aggregates the min-rank-per-CusDec into three buckets.
     /// </summary>
     private async Task<DeclarationStatusCounts> LoadDeclarationStatusAsync(
+        CusDecFinishingRules rules,
         long memberId,
         IReadOnlyList<Domain.Entities.CompanySubscriptionManagement.MemberSubscription> usableSubs,
         CancellationToken ct)
@@ -112,7 +113,7 @@ public sealed class MemberDashboardService : IMemberDashboardService
         if (declCompanyIds.Count == 0 && consCompanyIds.Count == 0)
             return new DeclarationStatusCounts(0, 0, 0);
 
-        return await DeclarationStatusQuery.Build(_db, memberId, declCompanyIds, consCompanyIds)
+        return await DeclarationStatusQuery.Build(_db, rules, memberId, declCompanyIds, consCompanyIds)
             .FirstOrDefaultAsync(ct)
             ?? new DeclarationStatusCounts(0, 0, 0);
     }

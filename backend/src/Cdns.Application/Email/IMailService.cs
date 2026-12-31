@@ -3,7 +3,8 @@ namespace Cdns.Application.Email;
 public interface IMailService
 {
     /// <summary>
-    /// Sends the message. Returns false if it was not sent; a delivery failure never throws.
+    /// Sends the message and reports whether it was delivered, skipped because SMTP is disabled,
+    /// or failed. A delivery failure never throws.
     /// </summary>
-    Task<bool> SendEmailAsync(EmailMessage message, CancellationToken ct = default);
+    Task<MailSendResult> SendEmailAsync(EmailMessage message, CancellationToken ct = default);
 }

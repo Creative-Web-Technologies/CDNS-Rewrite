@@ -3,8 +3,8 @@ import { apiGet, apiPost } from '../../lib/api';
 export const getSubscriptions = () =>
   apiGet('/api/cusdec/subscriptions');
 
-export const getStrip = (subId) =>
-  apiGet(`/api/cusdec/${subId}`);
+export const getStrip = (subId, onlyMine = false) =>
+  apiGet(`/api/cusdec/${subId}${onlyMine ? '?onlyMine=true' : ''}`);
 
 export const getCusDecs = (subId, params) =>
   apiGet(`/api/cusdec/${subId}/cusdecs?${params}`);

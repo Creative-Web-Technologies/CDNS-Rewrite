@@ -24,6 +24,12 @@ public class Worker(IServiceScopeFactory scopeFactory, IOptions<SyncOptions> opt
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (!options.Value.Enabled)
+        {
+            logger.LogInformation("ASYCUDA sync is off (Sync:Enabled is false).");
+            return;
+        }
+
         while (!stoppingToken.IsCancellationRequested)
         {
             try

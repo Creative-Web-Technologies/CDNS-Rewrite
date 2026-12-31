@@ -26,11 +26,9 @@ public sealed class MemberSubscriptionRequestService : IMemberSubscriptionReques
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 100);
 
-        var query = from r in _db.SubscriptionRequests
-                    where r.MemberId == memberId && r.IsDeleted != true
+        var query = from r in SubscriptionRequestScope.ForMember(_db, memberId)
                     join c in _db.Companies on r.CompanyId equals c.CompanyId into cj
                     from c in cj.DefaultIfEmpty()
-                    where c == null || !c.IsDeleted
                     select new { r, c };
 
         if (status.HasValue)
@@ -49,6 +47,7 @@ public sealed class MemberSubscriptionRequestService : IMemberSubscriptionReques
         var rows = await query
             .OrderBy(x => x.r.SubscriptionRequestStatusEnum)
             .ThenByDescending(x => x.r.RequestedDateTime)
+            .ThenByDescending(x => x.r.SubscriptionRequestId)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(x => new SubscriptionRequestSummaryDto(
@@ -107,11 +106,11 @@ public sealed class MemberSubscriptionRequestService : IMemberSubscriptionReques
 
     public async Task<CompanyLookupDto?> LookupCompanyByTinAsync(string tin, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(tin)) return null;
-        var prefix = tin.Length >= 9 ? tin[..9] : tin;
+        if (CompanyTin.Parse(tin) is not { } validTin) return null;
 
+        // Company TINs can be longer; the first 9 characters identify the company.
         var company = await _db.Companies
-            .Where(c => !c.IsDeleted && c.TinNumber.StartsWith(prefix))
+            .Where(c => !c.IsDeleted && c.TinNumber.StartsWith(validTin))
             .Select(c => new CompanyLookupDto(c.CompanyId, c.CompanyName, c.TinNumber))
             .FirstOrDefaultAsync(ct);
 

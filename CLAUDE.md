@@ -23,6 +23,18 @@ instruction to "verify on a fresh database" or "confirm against seeded rows".
    download a browser. Verify UI work with build, lint and API calls only.
 8. Never commit, push, or change branches unless I ask.
 
+## Authentication architecture
+
+- Use ASP.NET Core cookie authentication.
+- The Admin scheme is named `Admin` and uses the `cdns_admin` cookie.
+- The cookie is HTTP-only, `SameSite=Strict`, and always secure outside Development.
+- Admin sessions have a 60-minute sliding lifetime and an eight-hour absolute cap enforced by `login_at`.
+- Validate employee status, password fingerprint, logout block list, and absolute expiry in `OnValidatePrincipal`.
+- Read roles and permissions from the database per request.
+- Logout adds the session id to the in-memory block list and calls `SignOutAsync`.
+- Persist Data Protection keys with `DataProtection:KeyRingPath`.
+- Frontend calls use `credentials: 'include'` and never store or transmit access tokens.
+
 ---
 
 ## ASYCUDA → Postgres sync: architecture reference
@@ -455,12 +467,25 @@ was handled:
     client encoding.** Em-dashes in the comments are stored as `â€”`; the
     logic is unaffected. Apply future SQL as UTF-8; migrations already do this.
 
-### Current status (as of 2026-12-17)
+### Current status (as of 2026-12-31)
 
-Written on 2026-12-17 from git and the code only; **no database was queried for
-this update**. Re-check database state with the commands in the next section.
+Updated on 2026-12-31, when `origin/Dev` (`1a6a5e0`) was merged into this branch.
 The per-table reference above (written 2026-11-26) predates much of this; where
 they disagree, this section and the code win.
+
+#### Migrations: one ASYCUDA migration, after all of Dev's
+
+- `20261231120057_AddAsycudaSync` is the only ASYCUDA migration. It adds the
+  container `source` column and its check constraint, the two changed unique
+  indexes, `cus_dec_inspections.value` NOT NULL, and all 10 sync functions.
+- It replaces this branch's nine earlier migrations (`20261207040703` to
+  `20261216092505`), which were never on Dev. Two of Dev's own migrations,
+  `20261124163823` and `20261125054339`, had been deleted here and are restored.
+- **A database that has any of the nine old migrations cannot be upgraded**: EF
+  would run Dev's two restored migrations again and fail. It must be recreated
+  (for cdns_dev, ask first: rule 1).
+- `Down` fails and rolls back, deleting nothing, if the sync has stored rows that
+  the older two-column unique indexes do not allow.
 
 #### Main sync worker (`Cdns.Worker/Worker.cs`): all 11 extraction steps wired
 
@@ -478,17 +503,17 @@ from advancing.
 
 | # | Step | Extraction (`AsycudaSyncService*.cs`) | Function | Created by migration |
 |---|---|---|---|---|
-| 1 | CusDec | `GetChangedCusDecsAsync` | `sync_cus_dec` | committed (latest: untracked `20261216061837`) |
-| 2 | CusDecItem | `GetChangedCusDecItemsAsync` | `sync_cus_dec_item` | committed `20261207040703` |
-| 3 | Container (main) | `GetChangedCusDecContainersAsync` | `sync_cus_dec_container` | committed `20261207040703`; replaced by **untracked** `20261216092505_AddCusDecContainerSource` (adds `source`) |
+| 1 | CusDec | `GetChangedCusDecsAsync` | `sync_cus_dec` | `20261231120057_AddAsycudaSync` |
+| 2 | CusDecItem | `GetChangedCusDecItemsAsync` | `sync_cus_dec_item` | `20261231120057_AddAsycudaSync` |
+| 3 | Container (main) | `GetChangedCusDecContainersAsync` | `sync_cus_dec_container` | `20261231120057_AddAsycudaSync` |
 | 4 | Container (dispatch) | `GetChangedDispatchCusDecContainersAsync` | same as 3 | same as 3 |
-| 5 | ContainerStatus | `GetChangedCusDecContainerStatusesAsync` | `sync_cus_dec_container_status` | committed `20261207040703` (3-column unique index) |
-| 6 | Status history | `GetChangedCusDecStatusesAsync` | `sync_cus_dec_status` | **untracked** `20261216061837_AddCusDecStatusSyncFunctions` |
+| 5 | ContainerStatus | `GetChangedCusDecContainerStatusesAsync` | `sync_cus_dec_container_status` | `20261231120057_AddAsycudaSync` |
+| 6 | Status history | `GetChangedCusDecStatusesAsync` | `sync_cus_dec_status` | `20261231120057_AddAsycudaSync` |
 | 7 | Exit notes | `GetChangedCusDecExitNotesAsync` | `sync_cus_dec_status` (same processor as 6) | same as 6 |
 | 8 | InspectStatus | `GetChangedCusDecInspectStatusesAsync` | `sync_cus_dec_inspect_status` (own table) | same as 6 |
-| 9 | Tax | `GetChangedCusDecTaxesAsync` | `sync_cus_dec_tax` | committed `20261209061952` |
-| 10 | Inspection | `GetChangedCusDecInspectionsAsync` | `sync_cus_dec_inspection` | committed `20261208073317` |
-| 11 | InspectionSectionTab | `GetChangedCusDecInspectionSectionTabsAsync` | `sync_cus_dec_inspection_section_tab` | committed `20261209071334` |
+| 9 | Tax | `GetChangedCusDecTaxesAsync` | `sync_cus_dec_tax` | `20261231120057_AddAsycudaSync` |
+| 10 | Inspection | `GetChangedCusDecInspectionsAsync` | `sync_cus_dec_inspection` | `20261231120057_AddAsycudaSync` |
+| 11 | InspectionSectionTab | `GetChangedCusDecInspectionSectionTabsAsync` | `sync_cus_dec_inspection_section_tab` | `20261231120057_AddAsycudaSync` |
 
 - Steps 4 and 6-11 share one paging loop (`ReadAllPagesAsync` in
   `AsycudaSyncService.cs`); steps 1, 2, 3 and 5 have their own loops.
@@ -512,13 +537,18 @@ from advancing.
   UNION ALL and orders by `NLSSORT(UPPER(RTRIM(..)),'NLS_SORT=BINARY')`.
 - The result is streamed in batches of about 5000 rows. `PaymentSummaryBatcher`
   never splits a normalised TIN pair across batches, because
-  `sync_cus_dec_payment_summary` (untracked migration `20261215113035`) sums the
+  `sync_cus_dec_payment_summary` (migration `20261231120057_AddAsycudaSync`) sums the
   variants of a pair only within one call and then overwrites the stored totals.
 - A mapping error fails the whole read. On failure, `LastRunDateTime` stays
   unchanged, and batches already written keep their new totals.
 
 #### Both workers
 
+- **Off by default.** `Sync:Enabled` must be `true` for `Worker` and
+  `PaymentSummaryWorker` to do anything; otherwise each logs one line and stops.
+  It does not affect eReg, auto-complete, `--smoke` or `--backfill`.
+- Both are registered in `WorkerSetup.AddCdnsWorker()`. The one-shot modes use
+  `WorkerSetup.AddOneShotMode()`.
 - Timing comes from `Sync` in `Cdns.Worker/appsettings.json`, bound to
   `SyncOptions` and validated at startup: `Interval`, `Overlap`,
   `FirstRunLookback`, `PaymentSummaryInterval`, `PaymentSummaryInitialDelay`,
@@ -596,10 +626,13 @@ dotnet run -- --backfill --from 2026-01-01 --to 2026-02-01 --chunk-hours 24 --ye
 
 #### Tests and databases
 
-- `cdns_test` was at migration `20261216092505` with all 10 `sync_` functions
-  when last checked (read-only) on 2026-12-17.
-- The suite runs there via `CDNS_TEST_CONNECTION`: Domain 1, Application 51,
-  Infrastructure 492 (2026-12-17, after the Oracle command timeout work).
+- `cdns_test` was at the old migration `20261216092505` when last checked (read-only)
+  on 2026-12-17, so it must be recreated. CI builds its own from scratch.
+- Suite on throwaway databases on 2026-12-31: Domain 1, Application 91,
+  Infrastructure 1614, none failed or skipped. That needs all four variables:
+  `CDNS_TEST_CONNECTION`, `CDNS_EREG_TEST_CONNECTION` (its database is deleted and
+  recreated), `CDNS_TEST_CLAIM_CONNECTION` (an empty database) and
+  `CDNS_TEST_DB_CONNECTION`.
 - `cdns_dev` and `cdns_container_verify` were not re-checked. Whether
   `cdns_container_verify` has been dropped is unknown.
 
@@ -614,29 +647,31 @@ dotnet run -- --backfill --from 2026-01-01 --to 2026-02-01 --chunk-hours 24 --ye
    - `UN_ASYBRK_TRACK.DOC_VER`: a NULL is a skipped row.
    - A wrong guess makes every row of that step skip, which blocks the
      watermark on every cycle.
-2. **Historical load:** there is no backfill. A first run reads only
-   `FirstRunLookback` (26 h). Loading history needs a separate, deliberate plan
-   (window size, Oracle load, how to run it).
+2. **Historical load:** a first run reads only `FirstRunLookback` (26 h). Loading
+   history with `--backfill` needs a separate, deliberate plan (window size,
+   Oracle load, when to run it).
 3. **Dispatch container key:** see "Open architecture decision" below. Dispatch
    rows use `container_key = CARGO_DISPATCH_TAB.INSTANCE_ID`. Several containers
    in one dispatch therefore collapse to one row (legacy parity), and an
    `INSTANCE_ID` above int range is a skipped row.
-4. **Uncommitted work:** migrations `20261215113035`, `20261216061837`,
-   `20261216092505` and their model snapshot change, and all of the extraction,
-   worker and test work since `b5c496b`, are uncommitted.
+4. **Container reconciliation can pick any dispatch row.** `sync_cus_dec_container`
+   links orphan statuses with a plain `UPDATE ... FROM`. If a container has only
+   several dispatch rows, which one is used is not fixed until the status is synced
+   again.
 5. **Still open from the 2026-11-26 list:**
-   - 2: the container-status inline join is not on a unique key; a multi-match
-     raises 21000.
    - 6: reconciliation is skipped when the parent batch is empty.
    - 7: the dispatch-flow status ORDER BY lacks `CTN_NBR`.
    - 8: `sync_cus_dec_item` still dedups with `ord ASC`.
 6. **Resolved from that list:**
    - 1: dispatch containers are ported.
+   - 2: `sync_cus_dec_container_status` links to exactly one container row: the
+     `main` one, otherwise the oldest. Unlike the other functions, the newly
+     resolved link wins over the stored one, so a status moves to the `main` row
+     once that exists. A link is never cleared.
    - 3: overlap on every run.
    - 4: one time zone for both window ends.
    - 5: DATEs converted to UTC before serialising.
    - 8's paging part: items ORDER BY now includes `KEY_ITM_NBR`.
-   - 9: `cdns_test` is current.
 
 ### Re-verifying status (read-only)
 
@@ -677,6 +712,9 @@ NOT sufficient on its own:
 3. If container_number can be NULL/empty, ON CONFLICT won't catch those
    duplicates at all.
 
+Status 2026-12-31: the code and `20261231120057_AddAsycudaSync` implement Option A.
+The architect's approval is not recorded in this repo.
+
 Two real options pending architect decision:
 - Option A: add a `source` column, key on (external_system_number, source,
   container_key) — minimal, keeps legacy's effective two-rows-per-container
@@ -697,11 +735,13 @@ Full reasoning in the project doc `claude/cusdec-inspection-sync-notes.md`.
    about this; don't trust an agent-produced gap report without spot-checking
    the actual current file state.
 2. `Value` changed from `decimal?` to non-nullable `decimal`, via migration
-   `20261208053201_CusDecInspectionValueNotNull`, applied to cdns_dev. NULL
+   `20261208053201_CusDecInspectionValueNotNull`, applied to cdns_dev (now part of
+   `20261231120057_AddAsycudaSync`). NULL
    FRD_VAL is coerced to 0 at the Oracle extraction step, matching legacy,
    with a code comment noting the deliberate parity.
 3. `sync_cus_dec_inspection` written and applied via migration
-   `20261208073317_AddCusDecInspectionSyncFunction` — same per-table pattern
+   `20261208073317_AddCusDecInspectionSyncFunction` (now part of
+   `20261231120057_AddAsycudaSync`) — same per-table pattern
    as container/item (DISTINCT ON dedup on the real key, inline LEFT JOIN,
    narrow ON CONFLICT DO UPDATE). Parent-side reconciliation added to
    sync_cus_dec itself, per the existing two-layer rule (commit f24f409) —

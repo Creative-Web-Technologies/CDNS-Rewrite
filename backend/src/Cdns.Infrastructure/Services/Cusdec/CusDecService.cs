@@ -5,6 +5,7 @@ using Cdns.Application.Interfaces;
 using Cdns.Domain.Entities.Company;
 using Cdns.Domain.Entities.CompanySubscriptionManagement;
 using Cdns.Domain.Entities.CusdecTables;
+using Cdns.Domain.Enums;
 using Cdns.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -23,8 +24,8 @@ namespace Cdns.Infrastructure.Services.Cusdec;
 ///   Disclaimed = disclaimed
 ///
 /// Tab filtering, counts, sorting and paging all happen in SQL via EF. Status
-/// labels (and the IsExited hint) are computed in memory from the page rows'
-/// status rows only — never from the whole table.
+/// labels are computed in memory from the page rows' status rows only — never from
+/// the whole table. Exited and cancelled come from <see cref="CusDecOutcomes"/>.
 /// </summary>
 public sealed class CusDecService : ICusDecService
 {
@@ -69,30 +70,33 @@ public sealed class CusDecService : ICusDecService
     // ── Endpoint 2: subscription strip + tab counts ──────────────────────────
 
     public async Task<CusDecAccess<CusDecSubscriptionStripDto>> GetSubscriptionStripAsync(
-        long memberSubscriptionId, CancellationToken ct = default)
+        long memberSubscriptionId, bool onlyMine = false, CancellationToken ct = default)
     {
         var access = await ResolveSubscriptionAsync(memberSubscriptionId, ct);
         if (!access.IsOk) return CusDecAccess<CusDecSubscriptionStripDto>.Fail(access.Code);
         var sub = access.Value!;
         var isDeclarant = IsDeclarant(sub);
 
+        // Each badge uses the list query for its tab and state, so clicking it shows the same
+        // number. With the toggle on, claimed/disclaimed counts use ApplyOnlyMine (the list
+        // filter). New is never filtered: the toggle is ignored there. Search, office and date
+        // filters do not change counts.
         var q = SideScoped(sub);
-        int newCount, inProgressCount, completedCount, disclaimedCount;
+        var newQ        = BuildTabQuery(q, isDeclarant, "tracking", "new");
+        var inProgressQ = BuildTabQuery(q, isDeclarant, "tracking", "inprogress");
+        var completedQ  = BuildTabQuery(q, isDeclarant, "completed", "all");
+        var disclaimedQ = BuildTabQuery(q, isDeclarant, "disclaimed", "all");
+        if (onlyMine)
+        {
+            inProgressQ = ApplyOnlyMine(inProgressQ, isDeclarant, "tracking", "inprogress");
+            completedQ  = ApplyOnlyMine(completedQ, isDeclarant, "completed", "all");
+            disclaimedQ = ApplyOnlyMine(disclaimedQ, isDeclarant, "disclaimed", "all");
+        }
 
-        if (isDeclarant)
-        {
-            newCount        = await q.CountAsync(c => c.DeclarantClaimedById    == null && c.DeclarantDisclaimedById == null, ct);
-            inProgressCount = await q.CountAsync(c => c.DeclarantClaimedById    != null && c.DeclarantDisclaimedById == null && c.DeclarantCompletedDateTime == null, ct);
-            completedCount  = await q.CountAsync(c => c.DeclarantClaimedById    != null && c.DeclarantDisclaimedById == null && c.DeclarantCompletedDateTime != null, ct);
-            disclaimedCount = await q.CountAsync(c => c.DeclarantDisclaimedById != null, ct);
-        }
-        else
-        {
-            newCount        = await q.CountAsync(c => c.ConsigneeClaimedById    == null && c.ConsigneeDisclaimedById == null, ct);
-            inProgressCount = await q.CountAsync(c => c.ConsigneeClaimedById    != null && c.ConsigneeDisclaimedById == null && c.ConsigneeCompletedDateTime == null, ct);
-            completedCount  = await q.CountAsync(c => c.ConsigneeClaimedById    != null && c.ConsigneeDisclaimedById == null && c.ConsigneeCompletedDateTime != null, ct);
-            disclaimedCount = await q.CountAsync(c => c.ConsigneeDisclaimedById != null, ct);
-        }
+        var newCount        = await newQ.CountAsync(ct);
+        var inProgressCount = await inProgressQ.CountAsync(ct);
+        var completedCount  = await completedQ.CountAsync(ct);
+        var disclaimedCount = await disclaimedQ.CountAsync(ct);
 
         var blocked = IsAcknowledgementOnly(sub.SubscriptionActionTypeEnum);
         return CusDecAccess<CusDecSubscriptionStripDto>.Ok(new CusDecSubscriptionStripDto(
@@ -127,25 +131,10 @@ public sealed class CusDecService : ICusDecService
         // ── 1. Build SQL query (tab + state + search + office + date range) ────
         var q = BuildTabQuery(SideScoped(sub), isDeclarant, tab, state);
 
-        // OnlyMine: filter to declarations claimed/disclaimed by the signed-in member.
-        // The column compared is the same one written by AcknowledgeAsync (ClaimedById)
-        // and DisclaimAsync (DisclaimedById). Ignored on views where the toggle is hidden.
+        // "Claimed by me" (or "Disclaimed by me" on the disclaimed tab). Applied before the count
+        // so TotalCount and paging both reflect it. Tab counts in the strip never use it.
         if (query.OnlyMine)
-        {
-            var me = _currentUser.MemberId;
-            if (tab == "disclaimed")
-            {
-                q = isDeclarant
-                    ? q.Where(c => c.DeclarantDisclaimedById == me)
-                    : q.Where(c => c.ConsigneeDisclaimedById == me);
-            }
-            else if (tab == "tracking" && state == "inprogress")
-            {
-                q = isDeclarant
-                    ? q.Where(c => c.DeclarantClaimedById == me)
-                    : q.Where(c => c.ConsigneeClaimedById == me);
-            }
-        }
+            q = ApplyOnlyMine(q, isDeclarant, tab, state);
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
@@ -219,20 +208,12 @@ public sealed class CusDecService : ICusDecService
                 new CusDecListResponse([], total, page, pageSize, blocked2));
         }
 
-        // ── 4. Batch-load statuses for the page rows only ─────────────────────
-        var pageIds = pageRows.ConvertAll(r => r.CusDecId);
-
-        // IsExited: one EXISTS query per status table, in-progress rows only.
-        List<long> inProgressIds = tab == "tracking"
-            ? pageRows.Where(r => r.ClaimedById != null).Select(r => r.CusDecId).ToList()
-            : [];
-        var exitedIds = await LoadExitedIdsAsync(inProgressIds, ct);
-
-        var resolver = await AsycudaStatusResolver.LoadAsync(_db, ct);
-        var statusMap = await LoadStatusMapAsync(pageIds, resolver.DefaultHiddenAsycudaCodes, ct);
+        // ── 4. Current status and outcome, for the page rows only ──────────────
+        var outcomes = await CusDecOutcomes.LoadAsync(_db, pageRows.Select(r => r.CusDecId), ct);
+        var statuses = await LoadCurrentStatusesAsync(pageRows, ct);
 
         // ── 5. Build DTOs ──────────────────────────────────────────────────────
-        var dtos = await BuildDtosAsync(pageRows, tab, statusMap, resolver, exitedIds, ct);
+        var dtos = await BuildDtosAsync(pageRows, tab, statuses, outcomes, ct);
 
         var blocked = IsAcknowledgementOnly(sub.SubscriptionActionTypeEnum);
         return CusDecAccess<CusDecListResponse>.Ok(
@@ -241,6 +222,11 @@ public sealed class CusDecService : ICusDecService
 
     // ── Endpoint 4: acknowledge (legacy Claim) ────────────────────────────────
 
+    // One conditional UPDATE claims this side only while it is still unclaimed and not
+    // disclaimed. The database checks that condition under the row lock, so two requests
+    // racing for the same side cannot both match. A request that changes nothing reads the
+    // side again to say why. The same UPDATE blocks automatic completion when the member has
+    // it on and the CusDec is already finished: those are left for the member to complete.
     public async Task<CusDecActionResponse> AcknowledgeAsync(
         long memberSubscriptionId, long cusDecId, CancellationToken ct = default)
     {
@@ -248,30 +234,75 @@ public sealed class CusDecService : ICusDecService
         if (!access.IsOk) return CusDecActionResponse.Denied(access.Code);
         var sub = access.Value!;
         var isDeclarant = IsDeclarant(sub);
+        var me = _currentUser.MemberId;
+        var now = _clock.Now().UtcDateTime;
+        var finished = CusDecOutcomes.Finished(
+            _db, await CusDecFinishingRules.LoadAsync(_db, ct), _db.CusDecs.Where(c => c.CusDecId == cusDecId));
 
-        var cusDec = await _db.CusDecs.FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
-        if (cusDec is null || !BelongsToSubscription(cusDec, sub, isDeclarant))
-            return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
-
-        var disclaimedBy = isDeclarant ? cusDec.DeclarantDisclaimedById : cusDec.ConsigneeDisclaimedById;
-        if (disclaimedBy is not null)
-            return CusDecActionResponse.Of(CusDecActionStatus.AlreadyDisclaimed);
-
-        var claimedBy = isDeclarant ? cusDec.DeclarantClaimedById : cusDec.ConsigneeClaimedById;
-        if (claimedBy is null) // idempotent: only the first acknowledge writes
+        int claimed;
+        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
         {
-            var now = _clock.Now().UtcDateTime;
-            var me = _currentUser.MemberId;
-            if (isDeclarant) { cusDec.DeclarantClaimedById = me; cusDec.DeclarantClaimedDateTime = now; }
-            else             { cusDec.ConsigneeClaimedById = me; cusDec.ConsigneeClaimedDateTime = now; }
-            await _db.SaveChangesAsync(ct);
+            var autoComplete = await CusDecCompletion.LockSettingAsync(_db, me, ct);
+            claimed = isDeclarant
+                ? await SideScoped(sub)
+                    .Where(c => c.CusDecId == cusDecId
+                        && c.DeclarantClaimedById == null && c.DeclarantDisclaimedById == null)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(c => c.DeclarantClaimedById, (long?)me)
+                        .SetProperty(c => c.DeclarantClaimedDateTime, (DateTime?)now)
+                        .SetProperty(c => c.DeclarantAutoCompleteBlocked, c => autoComplete && finished.Any()), ct)
+                : await SideScoped(sub)
+                    .Where(c => c.CusDecId == cusDecId
+                        && c.ConsigneeClaimedById == null && c.ConsigneeDisclaimedById == null)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(c => c.ConsigneeClaimedById, (long?)me)
+                        .SetProperty(c => c.ConsigneeClaimedDateTime, (DateTime?)now)
+                        .SetProperty(c => c.ConsigneeAutoCompleteBlocked, c => autoComplete && finished.Any()), ct);
+            await tx.CommitAsync(ct);
         }
 
-        return CusDecActionResponse.Of(CusDecActionStatus.Ok, await BuildSingleItemAsync(sub, cusDecId, ct));
+        if (claimed == 1)
+            return await OutcomeAsync(CusDecActionStatus.Ok, sub, cusDecId, ct);
+
+        // Nothing changed: say why, from a fresh read of this side.
+        var side = await ReadSideAsync(sub, cusDecId, ct);
+        if (side is null)
+            return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
+        if (side.DisclaimedById is not null)
+            return await OutcomeAsync(CusDecActionStatus.AlreadyDisclaimed, sub, cusDecId, ct);
+        if (side.ClaimedById == me) // same member again: Ok, the original claim time is kept
+            return await OutcomeAsync(CusDecActionStatus.Ok, sub, cusDecId, ct);
+        if (side.ClaimedById is not null)
+            return await OutcomeAsync(CusDecActionStatus.AlreadyClaimed, sub, cusDecId, ct);
+
+        // The side is still free yet no row changed: treat it as not found on this side.
+        return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
     }
+
+    // One side's columns, read fresh as a projection (no tracked entity).
+    private sealed record SideState(long? ClaimedById, long? DisclaimedById, DateTime? CompletedAt);
+
+    private Task<SideState?> ReadSideAsync(MemberSubscription sub, long cusDecId, CancellationToken ct)
+    {
+        var isDeclarant = IsDeclarant(sub);
+        return SideScoped(sub)
+            .Where(c => c.CusDecId == cusDecId)
+            .Select(c => new SideState(
+                isDeclarant ? c.DeclarantClaimedById : c.ConsigneeClaimedById,
+                isDeclarant ? c.DeclarantDisclaimedById : c.ConsigneeDisclaimedById,
+                isDeclarant ? c.DeclarantCompletedDateTime : c.ConsigneeCompletedDateTime))
+            .FirstOrDefaultAsync(ct);
+    }
+
+    // The outcome with the row as it is now, so the caller can show the current state.
+    private async Task<CusDecActionResponse> OutcomeAsync(
+        CusDecActionStatus status, MemberSubscription sub, long cusDecId, CancellationToken ct) =>
+        CusDecActionResponse.Of(status, await BuildSingleItemAsync(sub, cusDecId, ct));
 
     // ── Endpoint 5: disclaim ──────────────────────────────────────────────────
 
+    // Same shape as acknowledge: one conditional UPDATE that matches only an unclaimed,
+    // undisclaimed side. Disclaim is permanent, so a second disclaim by another member loses.
     public async Task<CusDecActionResponse> DisclaimAsync(
         long memberSubscriptionId, long cusDecId, CancellationToken ct = default)
     {
@@ -279,62 +310,67 @@ public sealed class CusDecService : ICusDecService
         if (!access.IsOk) return CusDecActionResponse.Denied(access.Code);
         var sub = access.Value!;
         var isDeclarant = IsDeclarant(sub);
+        var me = _currentUser.MemberId;
+        var now = _clock.Now().UtcDateTime;
 
-        var cusDec = await _db.CusDecs.FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
-        if (cusDec is null || !BelongsToSubscription(cusDec, sub, isDeclarant))
+        var disclaimed = isDeclarant
+            ? await SideScoped(sub)
+                .Where(c => c.CusDecId == cusDecId
+                    && c.DeclarantClaimedById == null && c.DeclarantDisclaimedById == null)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(c => c.DeclarantDisclaimedById, (long?)me)
+                    .SetProperty(c => c.DeclarantDisclaimedDateTime, (DateTime?)now), ct)
+            : await SideScoped(sub)
+                .Where(c => c.CusDecId == cusDecId
+                    && c.ConsigneeClaimedById == null && c.ConsigneeDisclaimedById == null)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(c => c.ConsigneeDisclaimedById, (long?)me)
+                    .SetProperty(c => c.ConsigneeDisclaimedDateTime, (DateTime?)now), ct);
+
+        if (disclaimed == 1)
+            return await OutcomeAsync(CusDecActionStatus.Ok, sub, cusDecId, ct);
+
+        var side = await ReadSideAsync(sub, cusDecId, ct);
+        if (side is null)
             return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
+        if (side.DisclaimedById == me) // re-disclaim by the same member: no-op, Ok
+            return await OutcomeAsync(CusDecActionStatus.Ok, sub, cusDecId, ct);
+        if (side.DisclaimedById is not null)
+            return await OutcomeAsync(CusDecActionStatus.AlreadyDisclaimed, sub, cusDecId, ct);
+        if (side.ClaimedById is not null) // can't disclaim after acknowledge
+            return await OutcomeAsync(CusDecActionStatus.AlreadyClaimed, sub, cusDecId, ct);
 
-        var claimedBy   = isDeclarant ? cusDec.DeclarantClaimedById   : cusDec.ConsigneeClaimedById;
-        var disclaimedBy = isDeclarant ? cusDec.DeclarantDisclaimedById : cusDec.ConsigneeDisclaimedById;
-
-        // 409 if already claimed (can't disclaim after acknowledge)
-        if (claimedBy is not null && disclaimedBy is null)
-            return CusDecActionResponse.Of(CusDecActionStatus.AlreadyClaimed);
-
-        // permanent: once disclaimed, never overwritten; re-disclaim is a no-op
-        if (disclaimedBy is null)
-        {
-            var now = _clock.Now().UtcDateTime;
-            var me = _currentUser.MemberId;
-            if (isDeclarant) { cusDec.DeclarantDisclaimedById = me; cusDec.DeclarantDisclaimedDateTime = now; }
-            else             { cusDec.ConsigneeDisclaimedById = me; cusDec.ConsigneeDisclaimedDateTime = now; }
-            await _db.SaveChangesAsync(ct);
-        }
-
-        return CusDecActionResponse.Of(CusDecActionStatus.Ok, await BuildSingleItemAsync(sub, cusDecId, ct));
+        return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
     }
 
     // ── Endpoint 6: complete ──────────────────────────────────────────────────
 
+    // One conditional UPDATE, as in acknowledge: it matches only a side that this member
+    // acknowledged, that is still open and that is finished (exited or cancelled). Automatic
+    // completion may get there first; the answer is then Ok, as for any completed side.
     public async Task<CusDecActionResponse> CompleteAsync(
         long memberSubscriptionId, long cusDecId, CancellationToken ct = default)
     {
         var access = await ResolveSubscriptionAsync(memberSubscriptionId, ct);
         if (!access.IsOk) return CusDecActionResponse.Denied(access.Code);
         var sub = access.Value!;
-        var isDeclarant = IsDeclarant(sub);
+        var me = _currentUser.MemberId;
 
-        var cusDec = await _db.CusDecs.FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
-        if (cusDec is null || !BelongsToSubscription(cusDec, sub, isDeclarant))
-            return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
+        var rules = await CusDecFinishingRules.LoadAsync(_db, ct);
+        var open = CusDecCompletion.OpenFor(SideScoped(sub).Where(c => c.CusDecId == cusDecId), SideOf(sub), me);
+        var completed = await CusDecCompletion.CompleteAsync(
+            CusDecOutcomes.Finished(_db, rules, open), SideOf(sub), me, _clock.Now().UtcDateTime, ct);
+        if (completed == 1)
+            return await OutcomeAsync(CusDecActionStatus.Ok, sub, cusDecId, ct);
 
-        var claimedBy    = isDeclarant ? cusDec.DeclarantClaimedById    : cusDec.ConsigneeClaimedById;
-        var disclaimedBy = isDeclarant ? cusDec.DeclarantDisclaimedById : cusDec.ConsigneeDisclaimedById;
-        var completedAt  = isDeclarant ? cusDec.DeclarantCompletedDateTime : cusDec.ConsigneeCompletedDateTime;
-
-        if (disclaimedBy is not null) return CusDecActionResponse.Of(CusDecActionStatus.AlreadyDisclaimed);
-        if (claimedBy is null)        return CusDecActionResponse.Of(CusDecActionStatus.NotClaimed);
-
-        if (completedAt is null) // idempotent
-        {
-            var now = _clock.Now().UtcDateTime;
-            var me = _currentUser.MemberId;
-            if (isDeclarant) { cusDec.DeclarantCompletedById = me; cusDec.DeclarantCompletedDateTime = now; }
-            else             { cusDec.ConsigneeCompletedById = me; cusDec.ConsigneeCompletedDateTime = now; }
-            await _db.SaveChangesAsync(ct);
-        }
-
-        return CusDecActionResponse.Of(CusDecActionStatus.Ok, await BuildSingleItemAsync(sub, cusDecId, ct));
+        // Nothing changed: say why, from a fresh read of this side.
+        var side = await ReadSideAsync(sub, cusDecId, ct);
+        if (side is null) return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
+        if (side.DisclaimedById is not null) return CusDecActionResponse.Of(CusDecActionStatus.AlreadyDisclaimed);
+        if (side.ClaimedById is null) return CusDecActionResponse.Of(CusDecActionStatus.NotClaimed);
+        if (side.ClaimedById != me) return CusDecActionResponse.Of(CusDecActionStatus.NotClaimant);
+        if (side.CompletedAt is null) return CusDecActionResponse.Of(CusDecActionStatus.NotReadyToComplete);
+        return await OutcomeAsync(CusDecActionStatus.Ok, sub, cusDecId, ct); // already completed
     }
 
     // ── Endpoint 7: reopen ────────────────────────────────────────────────────
@@ -345,21 +381,20 @@ public sealed class CusDecService : ICusDecService
         var access = await ResolveSubscriptionAsync(memberSubscriptionId, ct);
         if (!access.IsOk) return CusDecActionResponse.Denied(access.Code);
         var sub = access.Value!;
-        var isDeclarant = IsDeclarant(sub);
+        var me = _currentUser.MemberId;
 
-        var cusDec = await _db.CusDecs.FirstOrDefaultAsync(c => c.CusDecId == cusDecId, ct);
-        if (cusDec is null || !BelongsToSubscription(cusDec, sub, isDeclarant))
-            return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
-
-        var completedAt = isDeclarant ? cusDec.DeclarantCompletedDateTime : cusDec.ConsigneeCompletedDateTime;
-        if (completedAt is not null) // no-op if not completed
+        var reopened = await CusDecCompletion.ReopenAsync(
+            SideScoped(sub).Where(c => c.CusDecId == cusDecId), SideOf(sub), me, ct);
+        if (reopened == 0)
         {
-            if (isDeclarant) { cusDec.DeclarantCompletedById = null; cusDec.DeclarantCompletedDateTime = null; }
-            else             { cusDec.ConsigneeCompletedById = null; cusDec.ConsigneeCompletedDateTime = null; }
-            await _db.SaveChangesAsync(ct);
+            var side = await ReadSideAsync(sub, cusDecId, ct);
+            if (side is null) return CusDecActionResponse.Of(CusDecActionStatus.CusDecNotFound);
+            // Only the claimant may reopen (also refused when nobody has claimed it).
+            if (side.ClaimedById != me) return CusDecActionResponse.Of(CusDecActionStatus.NotClaimant);
+            // Otherwise it was not completed: nothing to do.
         }
 
-        return CusDecActionResponse.Of(CusDecActionStatus.Ok, await BuildSingleItemAsync(sub, cusDecId, ct));
+        return await OutcomeAsync(CusDecActionStatus.Ok, sub, cusDecId, ct);
     }
 
     // ── Endpoint 9: detail ───────────────────────────────────────────────────
@@ -397,14 +432,10 @@ public sealed class CusDecService : ICusDecService
         var tab   = DeriveTab(pageRow);
         string? state = tab == "tracking" ? (claimedById is null ? "new" : "inprogress") : null;
 
-        var resolver  = await AsycudaStatusResolver.LoadAsync(_db, ct);
-        var statusMap = await LoadStatusMapAsync([cusDecId], resolver.DefaultHiddenAsycudaCodes, ct);
-        var (currentStatus, lastUpdate) = ComputeStatus(pageRow, statusMap, resolver);
+        var current = (await LoadCurrentStatusesAsync([pageRow], ct))[cusDecId];
 
-        var exitedIds = tab == "tracking" && claimedById is not null
-            ? await LoadExitedIdsAsync([cusDecId], ct)
-            : new HashSet<long>();
-        var isExited = exitedIds.Contains(cusDecId);
+        var outcome = await CusDecOutcomes.LoadAsync(_db, cusDecId, ct);
+        var isExited = tab == "tracking" && claimedById is not null && outcome == CusDecOutcome.Exited;
 
         // Items — cap at 1 000, flag if more exist
         var rawItems = await _db.CusDecItems
@@ -481,9 +512,11 @@ public sealed class CusDecService : ICusDecService
             cusDec.ConsigneeTinNumber,
             tab,
             state,
-            currentStatus,
-            ToDto(lastUpdate),
+            current.Status,
+            current.Description,
+            ToDto(current.At),
             isExited,
+            outcome == CusDecOutcome.Cancelled,
             items,
             itemsTruncated,
             taxes,
@@ -515,62 +548,49 @@ public sealed class CusDecService : ICusDecService
         var completedAt = isDeclarant ? cusDec.DeclarantCompletedDateTime : cusDec.ConsigneeCompletedDateTime;
         var state = completedAt is null ? "inprogress" : "completed";
 
-        var resolver = await AsycudaStatusResolver.LoadAsync(_db, ct);
-        var hiddenArr = resolver.DefaultHiddenAsycudaCodes.Count == 0
-            ? Array.Empty<string>()
-            : resolver.DefaultHiddenAsycudaCodes.ToArray();
-
-        // Load all rows from both tables — no Take; SQL pre-filter removes default-hidden codes.
-        var docRows = await _db.CusDecStatuses
-            .Where(s => s.CusDecId == cusDecId)
-            .Where(s => hiddenArr.Length == 0 || s.Status == null || !hiddenArr.Contains(s.Status))
-            .Select(s => new TimelineRow(s.CusDecStatusId, s.Status, s.StatusDateTime, false))
-            .ToListAsync(ct);
-
-        var inspRows = await _db.CusDecInspectStatuses
-            .Where(s => s.CusDecId == cusDecId)
-            .Where(s => hiddenArr.Length == 0 || !hiddenArr.Contains(s.Status))
-            .Select(s => new TimelineRow(s.CusDecInspectStatusId, s.Status, s.StatusDateTime, true))
-            .ToListAsync(ct);
-
-        // Merge, sort: date DESC nulls last, then id DESC.
         var office = cusDec.OfficeCode;
-        var merged = docRows.Concat(inspRows)
-            .OrderBy(r => r.At is null)
-            .ThenByDescending(r => r.At)
-            .ThenByDescending(r => r.Id)
-            .ToList();
+        var labels = await CusDecStatusLabels.LoadAsync(_db, ct);
 
-        // Apply IsHidden in memory per row; cap visible rows at TimelineCap.
-        var visible = new List<CusDecTimelineRowDto>(Math.Min(merged.Count, TimelineCap));
+        // All rows of this one CusDec, both tables, in the shared order.
+        var rows = await CusDecCurrentStatusReader.Documents(_db, cusDecId).ToListAsync(ct);
+        rows.AddRange(await CusDecCurrentStatusReader.Inspections(_db, cusDecId).ToListAsync(ct));
+        rows.Sort(CusDecStatusRow.NewestFirst);
+
+        // Drop hidden rows; cap the visible ones at TimelineCap. The first one is current.
+        var visible = new List<CusDecTimelineRowDto>(Math.Min(rows.Count, TimelineCap));
+        var current = CusDecCurrentStatus.None;
         var total = 0;
-        foreach (var r in merged)
+        foreach (var r in rows)
         {
-            if (resolver.IsHidden(r.Status, office)) continue;
+            if (labels.Resolve(r.Status, r.Description, office) is not { } label) continue;
             total++;
+            if (total == 1) current = new CusDecCurrentStatus(label.Status, label.Description, r.At);
             if (total <= TimelineCap)
                 visible.Add(new CusDecTimelineRowDto(
-                    resolver.ToCdns(r.Status, office),
-                    r.At is null ? null : new DateTimeOffset(DateTime.SpecifyKind(r.At.Value, DateTimeKind.Utc)),
-                    r.IsInspect ? "inspection" : "document"));
+                    label.Status,
+                    label.Description,
+                    ToDto(r.At),
+                    r.IsInspection ? "inspection" : "document"));
         }
 
-        // Current status uses the already-loaded rows (avoid a second DB query).
-        var statusRows = merged.Select(r => new StatusRow(cusDecId, r.Status, r.At));
-        var (currentStatus, lastUpdate) = ResolveCurrentStatus(statusRows, office, resolver);
-
-        var exitedIds = state == "inprogress"
-            ? await LoadExitedIdsAsync([cusDecId], ct)
-            : new HashSet<long>();
-        var isExited = exitedIds.Contains(cusDecId);
+        // Exited, and canComplete (any finishing row, claimant only). Both only while the
+        // declaration is in progress.
+        var outcome = await CusDecOutcomes.LoadAsync(_db, cusDecId, ct);
+        var isExited = state == "inprogress" && outcome == CusDecOutcome.Exited;
+        var canComplete = state == "inprogress"
+            && claimedById == _currentUser.MemberId
+            && outcome != CusDecOutcome.None;
 
         return CusDecAccess<CusDecTimelineDto>.Ok(new CusDecTimelineDto(
             visible,
             total > TimelineCap,
-            currentStatus,
-            ToDto(lastUpdate),
+            current.Status,
+            current.Description,
+            ToDto(current.At),
             isExited,
-            state));
+            outcome == CusDecOutcome.Cancelled,
+            state,
+            canComplete));
     }
 
     // ── Endpoint 8: office codes ──────────────────────────────────────────────
@@ -602,6 +622,23 @@ public sealed class CusDecService : ICusDecService
 
     private IQueryable<CusDec> SideScoped(MemberSubscription sub) =>
         _scope.CusDecsScopedTo(sub);
+
+    // Member filter for the toggle. Tracking "new" never reaches here (the toggle is hidden
+    // there), so it is ignored. Everywhere else it keeps only rows the signed-in member
+    // claimed (tracking and completed) or disclaimed (disclaimed tab).
+    private IQueryable<CusDec> ApplyOnlyMine(IQueryable<CusDec> q, bool isDeclarant, string tab, string state)
+    {
+        var me = _currentUser.MemberId;
+        if (tab == "disclaimed")
+            return isDeclarant
+                ? q.Where(c => c.DeclarantDisclaimedById == me)
+                : q.Where(c => c.ConsigneeDisclaimedById == me);
+        if (tab == "completed" || (tab == "tracking" && state != "new"))
+            return isDeclarant
+                ? q.Where(c => c.DeclarantClaimedById == me)
+                : q.Where(c => c.ConsigneeClaimedById == me);
+        return q;
+    }
 
     private static IQueryable<CusDec> BuildTabQuery(
         IQueryable<CusDec> q, bool isDeclarant, string tab, string state)
@@ -696,106 +733,18 @@ public sealed class CusDecService : ICusDecService
         };
     }
 
-    // ── Status batch loading (page rows only) ─────────────────────────────────
+    // ── Current status (page rows only) ───────────────────────────────────────
 
-    // Load at most this many rows per CusDec per table, ordered newest-first.
-    // A single production declaration has been observed with 34 375 rows; without the
-    // cap every request for a page containing that row loads the whole history.
-    // Per-ID WHERE + ORDER BY + TAKE generates an O(TopK) index-seek on PostgreSQL
-    // and works unchanged with the InMemory test provider.
-    private const int StatusTopK = 20;
-
-    // SQL-level hidden exclusion covers only default-hidden codes (IsShow=false, no OfficeCode).
-    // Office-specific hidden codes are skipped in memory by ComputeStatus via resolver.IsHidden,
-    // because the OfficeCode lives on the parent cus_dec row, not on the status row, making a
-    // correlated SQL join impractical inside a per-ID bounded query.
-    private async Task<Dictionary<long, List<StatusRow>>> LoadStatusMapAsync(
-        List<long> cusDecIds, IReadOnlySet<string> defaultHiddenCodes, CancellationToken ct)
+    // Labels and the current status only. Exited, cancelled and whether a CusDec can be
+    // completed are decided by CusDecOutcomes, not by status text here.
+    private async Task<Dictionary<long, CusDecCurrentStatus>> LoadCurrentStatusesAsync(
+        List<PageRow> rows, CancellationToken ct)
     {
-        // Materialize to string[] so EF/Npgsql generates = ANY(@p) rather than
-        // attempting to translate an IReadOnlySet<string> interface.
-        var hiddenArr = defaultHiddenCodes.Count == 0
-            ? []
-            : defaultHiddenCodes.ToArray();
-
-        var allRows = new List<StatusRow>(cusDecIds.Count * StatusTopK * 2);
-        foreach (var id in cusDecIds)
-        {
-            var normalRows = await _db.CusDecStatuses
-                .Where(s => s.CusDecId == id && s.StatusDateTime != null)
-                .Where(s => s.Status == null || !hiddenArr.Contains(s.Status))
-                .OrderByDescending(s => s.StatusDateTime)
-                .Take(StatusTopK)
-                .Select(s => new StatusRow(id, s.Status, s.StatusDateTime))
-                .ToListAsync(ct);
-            allRows.AddRange(normalRows);
-
-            var inspectRows = await _db.CusDecInspectStatuses
-                .Where(s => s.CusDecId == id && s.StatusDateTime != null)
-                .Where(s => s.Status == null || !hiddenArr.Contains(s.Status))
-                .OrderByDescending(s => s.StatusDateTime)
-                .Take(StatusTopK)
-                .Select(s => new StatusRow(id, s.Status, s.StatusDateTime))
-                .ToListAsync(ct);
-            allRows.AddRange(inspectRows);
-        }
-
-        return allRows
-            .GroupBy(s => s.CusDecId)
-            .ToDictionary(g => g.Key, g => g.ToList());
-    }
-
-    // ── IsExited batch check (in-progress rows on current page only) ──────────
-
-    // Raw ASYCUDA status strings that signal exit — compared against s.Status directly,
-    // not against the CDNS-mapped label, and regardless of a row's IsShow flag.
-    private static readonly string[] ExitRawStatuses =
-        [DashboardCalculator.ExitedStatus, DashboardCalculator.CancelledStatus];
-
-    private async Task<HashSet<long>> LoadExitedIdsAsync(
-        List<long> inProgressIds, CancellationToken ct)
-    {
-        if (inProgressIds.Count == 0) return [];
-
-        var fromNormal = await _db.CusDecStatuses
-            .Where(s => s.CusDecId != null
-                     && inProgressIds.Contains(s.CusDecId!.Value)
-                     && s.Status != null
-                     && ExitRawStatuses.Contains(s.Status))
-            .Select(s => s.CusDecId!.Value)
-            .Distinct()
-            .ToListAsync(ct);
-
-        var fromInspect = await _db.CusDecInspectStatuses
-            .Where(s => s.CusDecId != null
-                     && inProgressIds.Contains(s.CusDecId!.Value)
-                     && ExitRawStatuses.Contains(s.Status))
-            .Select(s => s.CusDecId!.Value)
-            .Distinct()
-            .ToListAsync(ct);
-
-        return [..fromNormal, ..fromInspect];
-    }
-
-    // Shared helper: pick the newest non-hidden row from a pre-merged list.
-    // Used by both the list page (via ComputeStatus) and the detail/timeline endpoints.
-    private static (string? CurrentStatus, DateTime? LastUpdate) ResolveCurrentStatus(
-        IEnumerable<StatusRow> rows, string? officeCode, AsycudaStatusResolver resolver)
-    {
-        var latest = rows
-            .OrderByDescending(s => s.At ?? DateTime.MinValue)
-            .Where(s => !resolver.IsHidden(s.Status, officeCode))
-            .Select(s => (CdnsStatus: resolver.ToCdns(s.Status, officeCode), s.At))
-            .FirstOrDefault();
-        return (latest.CdnsStatus, latest.At);
-    }
-
-    private static (string? CurrentStatus, DateTime? LastUpdate) ComputeStatus(
-        PageRow row, Dictionary<long, List<StatusRow>> statusMap, AsycudaStatusResolver resolver)
-    {
-        if (!statusMap.TryGetValue(row.CusDecId, out var rows) || rows.Count == 0)
-            return (null, null);
-        return ResolveCurrentStatus(rows, row.Office, resolver);
+        var reader = new CusDecCurrentStatusReader(_db, await CusDecStatusLabels.LoadAsync(_db, ct));
+        var statuses = new Dictionary<long, CusDecCurrentStatus>(rows.Count);
+        foreach (var row in rows)
+            statuses[row.CusDecId] = await reader.ReadAsync(row.CusDecId, row.Office, ct);
+        return statuses;
     }
 
     // ── DTO assembly ──────────────────────────────────────────────────────────
@@ -820,23 +769,19 @@ public sealed class CusDecService : ICusDecService
 
         if (row is null) return null;
 
-        var resolver = await AsycudaStatusResolver.LoadAsync(_db, ct);
-        var statusMap = await LoadStatusMapAsync([row.CusDecId], resolver.DefaultHiddenAsycudaCodes, ct);
+        var statuses = await LoadCurrentStatusesAsync([row], ct);
 
         // Determine tab from column state (the row may have changed since the last list load)
         var tab = DeriveTab(row);
-        HashSet<long> exitedIds = tab == "tracking" && row.ClaimedById != null
-            ? await LoadExitedIdsAsync([row.CusDecId], ct)
-            : [];
-        var dtos = await BuildDtosAsync([row], tab, statusMap, resolver, exitedIds, ct);
+        var outcomes = await CusDecOutcomes.LoadAsync(_db, [row.CusDecId], ct);
+        var dtos = await BuildDtosAsync([row], tab, statuses, outcomes, ct);
         return dtos[0];
     }
 
     private async Task<List<CusDecListItemDto>> BuildDtosAsync(
         List<PageRow> rows, string tab,
-        Dictionary<long, List<StatusRow>> statusMap,
-        AsycudaStatusResolver resolver,
-        HashSet<long> exitedIds,
+        Dictionary<long, CusDecCurrentStatus> statuses,
+        Dictionary<long, CusDecOutcome> outcomes,
         CancellationToken ct)
     {
         var memberIds = rows
@@ -859,7 +804,8 @@ public sealed class CusDecService : ICusDecService
 
         return rows.Select(row =>
         {
-            var (currentStatus, lastUpdate) = ComputeStatus(row, statusMap, resolver);
+            var current = statuses[row.CusDecId];
+            var outcome = outcomes.GetValueOrDefault(row.CusDecId);
 
             var rowTab   = tab == "auto" ? DeriveTab(row) : tab;
             string? rowState = rowTab == "tracking"
@@ -873,8 +819,9 @@ public sealed class CusDecService : ICusDecService
                 row.Office,
                 row.DeclarantName,
                 row.ConsigneeName,
-                currentStatus,
-                ToDto(lastUpdate),
+                current.Status,
+                current.Description,
+                ToDto(current.At),
                 rowTab,
                 rowState,
                 ToDto(row.ClaimedAt),
@@ -883,7 +830,15 @@ public sealed class CusDecService : ICusDecService
                 row.DisclaimedById is { } did ? names.GetValueOrDefault(did) : null,
                 ToDto(row.CompletedAt),
                 row.CompletedById is { } pid ? names.GetValueOrDefault(pid) : null,
-                rowTab == "tracking" && rowState == "inprogress" && exitedIds.Contains(row.CusDecId));
+                // IsExited: in progress only.
+                rowTab == "tracking" && rowState == "inprogress" && outcome == CusDecOutcome.Exited,
+                outcome == CusDecOutcome.Cancelled,
+                // CanComplete: any finishing row, and only the claimant may complete.
+                rowTab == "tracking" && rowState == "inprogress"
+                    && row.ClaimedById == _currentUser.MemberId
+                    && outcome != CusDecOutcome.None,
+                // CanReopen: only the claimant may reopen.
+                rowTab == "completed" && row.ClaimedById == _currentUser.MemberId);
         }).ToList();
     }
 
@@ -896,14 +851,11 @@ public sealed class CusDecService : ICusDecService
         return "tracking";
     }
 
-    private static bool BelongsToSubscription(CusDec c, MemberSubscription sub, bool isDeclarant)
-    {
-        var sideCompanyId = isDeclarant ? c.DeclarantCompanyId : c.ConsigneeCompanyId;
-        return sideCompanyId == sub.CompanyId;
-    }
-
     private static bool IsDeclarant(MemberSubscription sub) =>
         sub.SubscriptionTypeEnum == (int)SubscriptionTypeEnum.Declarant;
+
+    private static CusDecSide SideOf(MemberSubscription sub) =>
+        IsDeclarant(sub) ? CusDecSide.Declarant : CusDecSide.Consignee;
 
     private static bool IsAcknowledgementOnly(int actionType) =>
         actionType == (int)SubscriptionActionTypeEnum.OnlyForAcknowledgement;
@@ -949,10 +901,6 @@ public sealed class CusDecService : ICusDecService
     }
 
     // ── Internal records ──────────────────────────────────────────────────────
-
-    private sealed record StatusRow(long CusDecId, string? Status, DateTime? At);
-
-    private sealed record TimelineRow(long Id, string? Status, DateTime? At, bool IsInspect);
 
     private sealed record PageRow(
         long CusDecId,

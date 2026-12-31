@@ -184,6 +184,34 @@ In staging and production, supply it as an environment variable instead — neve
 Cdns__MemberSubscriptionSecret=<staging-or-prod-value>
 ```
 
+**eReg (a Master's first login): `Ereg:ApiUrl` and `Ereg:Secret`**
+
+Outside Development, supply both as environment variables. The address must be `https://`:
+
+```
+Ereg__ApiUrl=<ereg-https-url>
+Ereg__Secret=<ereg-signing-secret>
+```
+
+If either is missing or still a placeholder, the API starts and logs a warning, and Masters who
+have not activated their account yet are told to try again later. Everyone else signs in as usual.
+
+Development never calls the real eReg. It uses a fake that accepts one password for every Master:
+set `Ereg:FakeValidPassword` in your `appsettings.Development.json`. There is no default.
+
+**One-time codes in Development**
+
+Signup, resend and password reset email a 6-digit code. In Development the API also prints it to its
+terminal before sending, so test addresses work whether SMTP is on, off or failing. Look for:
+
+```
+Development only: the SignupOtp code for j***@example.com is <code>
+```
+
+Master activation has no code: sign in with your `Ereg:FakeValidPassword`. Outside Development a code
+is never printed, and an email that cannot be sent is reported as a failure. Codes are kept in memory
+only, never in the database, so restarting the API cancels them.
+
 **Profile image storage: `Cdns:Storage:ProfileImagesPath`**
 
 Profile photos are stored on a server folder (never under a web root). A non-secret
@@ -211,12 +239,39 @@ cp backend/src/Cdns.Worker/appsettings.Development.example.json backend/src/Cdns
 
 Then fill in the same connection string values in `backend/src/Cdns.Worker/appsettings.Development.json`.
 
+Set `Cdns:MemberSubscriptionSecret` there to the same value as the API. The Worker needs it to check
+subscriptions before it completes CusDecs automatically; without it, it logs an error and completes nothing.
+`CusDecAutoComplete:IntervalMinutes` sets how often it runs (default 5).
+
 In non-local environments (CI, staging, production), supply the connection string as an environment variable instead.
 Note the double underscore (`__`), which is the .NET environment-variable hierarchy separator:
 
 ```
 ConnectionStrings__Default=Host=...;Port=...;Database=...;Username=...;Password=...
 ```
+
+## Authentication
+
+The application uses ASP.NET Core server-side cookie authentication; it does not issue or accept access tokens.
+
+- Admin login: `POST /api/admin/auth/login`
+- Admin identity: `GET /api/admin/auth/me`
+- Admin logout: `POST /api/admin/auth/logout`
+- Admin cookie: `cdns_admin`
+- Cookie flags: HTTP-only, `SameSite=Strict`, `Secure` outside Development
+- Lifetime: 60-minute sliding expiry with an eight-hour absolute cap
+
+Admin cookies are revalidated against the employee record on every request. Deactivation, suspension, deletion, password changes, expiry, and logout invalidate the cookie. Roles and permissions are read from the database per request.
+
+Frontend requests include credentials. State-changing Admin requests include the antiforgery header `X-CSRF-TOKEN`, obtained from `GET /api/admin/security/antiforgery`.
+
+Data Protection keys must be persisted outside the application deployment directory:
+
+```
+DataProtection__KeyRingPath=/var/lib/cdns/dataprotection
+```
+
+Docker Compose stores these keys in the `admin_data_protection_keys` named volume.
 
 ### 7. Apply database migrations and run the apps
 

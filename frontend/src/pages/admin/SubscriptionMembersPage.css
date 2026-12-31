@@ -1,0 +1,169 @@
+.subscription-report .subscription-member-card {
+  display: grid;
+  min-width: 0;
+}
+
+.subscription-report .subscription-member-card__heading {
+  display: grid;
+  grid-column: 1 / -1;
+  align-items: center;
+}
+
+.subscription-report .subscription-member-card__metadata {
+  display: grid;
+  grid-column: 1 / -1;
+  align-items: start;
+}
+
+.subscription-member-card__details-toggle {
+  display: none;
+}
+
+.subscription-report .subscription-member-card__mobile-status {
+  display: none;
+}
+
+@media (min-width: 999px) {
+  .subscription-report .subscription-member-card {
+    width: 100%;
+    grid-template-columns: max-content max-content max-content max-content;
+    justify-content: space-between;
+    column-gap: 22px;
+  }
+
+  .subscription-report .subscription-member-card__heading,
+  .subscription-report .subscription-member-card__metadata {
+    width: 100%;
+    grid-template-columns: subgrid;
+    column-gap: 22px;
+  }
+
+  .subscription-report .subscription-member-card__heading > .subscription-report__field {
+    grid-column: 1;
+  }
+
+  .subscription-report .subscription-member-card__heading > .subscription-report__members-button:not(.subscription-member-card__details-toggle) {
+    grid-column: 4;
+    justify-self: start;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .subscription-report .subscription-member-card__metadata > .subscription-report__field:nth-child(1) {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .subscription-report .subscription-member-card__metadata > .subscription-report__field:nth-child(2) {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .subscription-report .subscription-member-card__metadata > .subscription-report__field:nth-child(3) {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .subscription-report .subscription-member-card__metadata > .subscription-report__field:nth-child(4) {
+    grid-column: 4;
+    grid-row: 1;
+    justify-self: start;
+    text-align: left;
+  }
+
+  .subscription-report .subscription-member-card__metadata > .subscription-report__field:nth-child(5) {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .subscription-report .subscription-member-card__metadata > .subscription-report__field:nth-child(6) {
+    grid-column: 2;
+    grid-row: 2;
+  }
+}
+
+@media (min-width: 641px) and (max-width: 998px) {
+  .subscription-report .subscription-member-card {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 22px;
+  }
+
+  .subscription-report .subscription-member-card__heading,
+  .subscription-report .subscription-member-card__metadata {
+    grid-template-columns: subgrid;
+    column-gap: 22px;
+  }
+
+  .subscription-report .subscription-member-card__heading > .subscription-report__field {
+    grid-column: 1;
+  }
+
+  .subscription-report .subscription-member-card__heading > .subscription-report__members-button:not(.subscription-member-card__details-toggle) {
+    grid-column: 2;
+    justify-self: end;
+    white-space: nowrap;
+  }
+
+  .subscription-report .subscription-member-card__metadata > .subscription-report__field:nth-child(odd) {
+    grid-column: 1;
+  }
+
+  .subscription-report .subscription-member-card__metadata > .subscription-report__field:nth-child(even) {
+    grid-column: 2;
+  }
+}
+
+@media (max-width: 640px) {
+  .subscription-report .subscription-member-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+  }
+
+  .subscription-report .subscription-member-card__heading {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    column-gap: 12px;
+    row-gap: 10px;
+  }
+
+  .subscription-report .subscription-member-card__heading > .subscription-report__field {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .subscription-report .subscription-member-card__heading > .subscription-member-card__mobile-status {
+    display: grid;
+    grid-column: 1;
+    grid-row: 2;
+    align-self: center;
+  }
+
+  .subscription-report .subscription-member-card__heading > .subscription-report__members-button:not(.subscription-member-card__details-toggle) {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    white-space: nowrap;
+  }
+
+  .subscription-report .subscription-member-card__details-toggle {
+    display: inline-flex;
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+    white-space: nowrap;
+  }
+
+  .subscription-report .subscription-member-card__metadata {
+    display: none;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 14px;
+  }
+
+  .subscription-report .subscription-member-card__metadata > .subscription-report__field:nth-child(4) {
+    display: none;
+  }
+
+  .subscription-report .subscription-member-card__metadata.is-expanded {
+    display: grid;
+  }
+}

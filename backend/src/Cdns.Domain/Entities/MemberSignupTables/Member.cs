@@ -18,5 +18,8 @@ public class Member
     public MemberType MemberType { get; set; } = MemberType.Member;
     public SubscriptionType? DefaultSubscriptionType { get; set; } = SubscriptionType.Declarant;
 
+    // When the member turned on automatic CusDec completion. Null means the setting is off.
+    public DateTimeOffset? AutoCompleteEnabledAt { get; set; }
+
     public bool IsDeleted { get; set; }
 }

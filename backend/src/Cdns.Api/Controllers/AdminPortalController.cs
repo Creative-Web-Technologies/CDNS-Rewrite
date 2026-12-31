@@ -12,8 +12,11 @@ using Cdns.Domain.Entities.MemberLoginTables;
 using Cdns.Domain.Entities.MemberSignupTables;
 using Cdns.Domain.Entities.SystemInfrastructureAuditing;
 using Cdns.Domain.Enums;
+using Cdns.Application.Feature.EmployeeAccounts;
+using Cdns.Application.Security;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Security;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -21,12 +24,13 @@ using Microsoft.EntityFrameworkCore;
 namespace Cdns.Api.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = "AdminOnly")]
 [UserAuthorize]
 [Route("api/admin/portal")]
 public sealed class AdminPortalController(
     CdnsDbContext db,
     IPasswordHasher passwordHasher,
+    IEmployeeAccountService employeeAccountService,
     IWebHostEnvironment environment,
     ILogger<AdminPortalController> logger) : ControllerBase
 {
@@ -828,11 +832,26 @@ public sealed class AdminPortalController(
 
         var billableSubscriptions = db.MemberSubscriptions
             .AsNoTracking()
-            .Where(item => item.MemberSubscriptionStatusEnum != 6);
-        var query = db.Subscriptions
-            .AsNoTracking()
-            .Where(item => !item.IsDeleted)
-            .Select(item => new
+            .Where(item => !new[] { 6 }.Contains(item.MemberSubscriptionStatusEnum));
+        var usageBySubscription =
+            from subscription in db.Subscriptions.AsNoTracking()
+            join memberSubscription in billableSubscriptions
+                on subscription.SubscriptionId equals memberSubscription.SubscriptionId into memberSubscriptions
+            from memberSubscription in memberSubscriptions.DefaultIfEmpty()
+            group memberSubscription by subscription.SubscriptionId into subscriptions
+            select new
+            {
+                subscriptionId = subscriptions.Key,
+                usage = subscriptions.Count(memberSubscription =>
+                    memberSubscription != null
+                    && memberSubscription.SubscriptionId == subscriptions.Key)
+            };
+        var query =
+            from item in db.Subscriptions.AsNoTracking()
+            join usage in usageBySubscription
+                on item.SubscriptionId equals usage.subscriptionId
+            where !item.IsDeleted
+            select new
             {
                 id = item.SubscriptionId,
                 name = item.SubscriptionName,
@@ -848,14 +867,13 @@ public sealed class AdminPortalController(
                         ? "Importer/Exporter (Consignee)"
                         : "—",
                 statusName = item.SubscriptionStatusEnum == 1 ? "Active" : "Inactive",
-                usage = billableSubscriptions.Count(
-                    memberSubscription => memberSubscription.SubscriptionId == item.SubscriptionId),
+                usage = usage.usage,
                 totalPaidAmount = billableSubscriptions
                     .Where(memberSubscription =>
                         memberSubscription.SubscriptionId == item.SubscriptionId)
                     .Select(memberSubscription => (decimal?)memberSubscription.PaidAmount)
                     .Sum() ?? 0m
-            });
+            };
 
         var searchTerm = search?.Trim();
         if (!string.IsNullOrEmpty(searchTerm))
@@ -2813,6 +2831,53 @@ public sealed class AdminPortalController(
         return Ok(new { success = true });
     }
 
+    [HttpPost("profile/change-password")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ChangeAdminPassword(
+        [FromBody] AdminPasswordChangeRequest request,
+        CancellationToken ct)
+    {
+        if (!TryGetEmployeeId(out var employeeId))
+            return Unauthorized(new { code = "AuthenticationRequired" });
+
+        var user = await db.User.SingleOrDefaultAsync(item => item.EmployeeId == employeeId, ct);
+        if (user?.Password is null || string.IsNullOrWhiteSpace(user.PasswordSalt))
+            return NotFound(new { code = "AdminAccountNotFound" });
+        if (!passwordHasher.Verify(request.CurrentPassword, user.Password, user.PasswordSalt))
+            return BadRequest(new { code = "IncorrectCurrentPassword" });
+        if (request.CurrentPassword == request.NewPassword)
+            return BadRequest(new { code = "SameAsCurrent" });
+        if (!PasswordPolicy.IsValid(request.NewPassword))
+            return BadRequest(new { code = "WeakPassword" });
+
+        var (hash, salt) = passwordHasher.HashNewPassword(request.NewPassword);
+        user.Password = hash;
+        user.PasswordSalt = salt;
+        await SaveWithAuditAsync("Changed admin password", ct);
+
+        var identity = new ClaimsIdentity(User.Identity);
+        var previousFingerprint = identity.FindFirst("pwd_fingerprint");
+        if (previousFingerprint is not null)
+            identity.RemoveClaim(previousFingerprint);
+        identity.AddClaim(new Claim(
+            "pwd_fingerprint",
+            Cdns.Api.Authentication.AdminCookieClaims.PasswordFingerprint(hash)));
+
+        var now = DateTimeOffset.UtcNow;
+        await HttpContext.SignInAsync(
+            "Admin",
+            new ClaimsPrincipal(identity),
+            new AuthenticationProperties
+            {
+                AllowRefresh = true,
+                IsPersistent = false,
+                IssuedUtc = now,
+                ExpiresUtc = now.AddMinutes(60)
+            });
+
+        return Ok(new { success = true });
+    }
+
     [HttpPut("user-group-mappings/{id:long}")]
     [UserAuthorize]
     [AccessAuthorize("CDNS.AdminPortal.Manage")]
@@ -2991,11 +3056,74 @@ public sealed class AdminPortalController(
         var user = await db.User.SingleOrDefaultAsync(item => item.EmployeeId == id, ct);
         if (user is null)
             return Conflict(new { success = false, message = "This employee has no sign-in account to activate or suspend." });
+        if (!user.IsActive && !user.IsSuspended)
+            return BadRequest(new
+            {
+                success = false,
+                message = "Pending employee accounts must be activated through the emailed activation link before their status can be changed."
+            });
         user.IsActive = request.Active.Value;
         user.IsSuspended = !request.Active.Value;
         user.SuspendedAt = request.Active.Value ? null : DateTimeOffset.UtcNow;
         await SaveWithAuditAsync(request.Active.Value ? "Activated employee account" : "Suspended employee account", ct);
         return Ok(new { success = true });
+    }
+
+    [HttpPost("employees/{id:long}/account")]
+    [UserAuthorize]
+    [AccessAuthorize("CDNS.AdminPortal.Manage")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateEmployeeUser(long id, CancellationToken ct)
+    {
+        if (!TryGetEmployeeId(out var createdByEmployeeId))
+            return Forbid();
+
+        var result = await employeeAccountService.CreateUserAsync(id, createdByEmployeeId, ct);
+        return EmployeeAccountActionResponse(result);
+    }
+
+    [HttpPost("employees/{id:long}/password-reset-email")]
+    [UserAuthorize]
+    [AccessAuthorize("CDNS.AdminPortal.Manage")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SendEmployeePasswordReset(long id, CancellationToken ct)
+    {
+        if (!TryGetEmployeeId(out var requestedByEmployeeId))
+            return Forbid();
+
+        var result = await employeeAccountService.SendPasswordResetAsync(id, requestedByEmployeeId, ct);
+        return EmployeeAccountActionResponse(result);
+    }
+
+    [HttpPost("employees/{id:long}/activation-email")]
+    [UserAuthorize]
+    [AccessAuthorize("CDNS.AdminPortal.Manage")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResendEmployeeActivationEmail(long id, CancellationToken ct)
+    {
+        if (!TryGetEmployeeId(out var requestedByEmployeeId))
+            return Forbid();
+
+        var result = await employeeAccountService.ResendActivationEmailAsync(
+            id,
+            requestedByEmployeeId,
+            ct);
+        return EmployeeAccountActionResponse(result);
+    }
+
+    private IActionResult EmployeeAccountActionResponse(EmployeeAccountActionResult result)
+    {
+        if (result.Success)
+            return Ok(result);
+
+        return result.Code switch
+        {
+            "EmployeeNotFound" or "UserNotFound" => NotFound(result),
+            "UserAlreadyExists" or "UserNameAlreadyExists" => Conflict(result),
+            "EmailDeliveryFailed" or "ApplicationUrlNotConfigured" => StatusCode(StatusCodes.Status503ServiceUnavailable, result),
+            "UserCreationFailed" or "UserUpdateFailed" => StatusCode(StatusCodes.Status500InternalServerError, result),
+            _ => BadRequest(result)
+        };
     }
 
     [HttpPost("employees/{id:long}/password")]
@@ -3616,6 +3744,15 @@ public sealed class ProfileWriteRequest
 
     [Required, StringLength(100)]
     public string LastName { get; init; } = string.Empty;
+}
+
+public sealed class AdminPasswordChangeRequest
+{
+    [Required, StringLength(128)]
+    public string CurrentPassword { get; init; } = string.Empty;
+
+    [Required, StringLength(128, MinimumLength = 8)]
+    public string NewPassword { get; init; } = string.Empty;
 }
 
 public sealed class UserGroupMappingWriteRequest

@@ -399,13 +399,13 @@ public class CusDecSyncProcessorTests
         }
     }
 
-    // Worker timing as configured by default (SyncOptions defaults: 10-minute interval, 3-hour overlap).
+    // Switched on, with the default timing (10-minute interval, 3-hour overlap).
     private static Microsoft.Extensions.Options.IOptions<Cdns.Worker.SyncOptions> DefaultSyncOptions() =>
-        Microsoft.Extensions.Options.Options.Create(new Cdns.Worker.SyncOptions());
+        Microsoft.Extensions.Options.Options.Create(new Cdns.Worker.SyncOptions { Enabled = true });
 
     // PaymentSummaryWorker normally waits 10 minutes before its first cycle; tests start it at once.
     private static Microsoft.Extensions.Options.IOptions<Cdns.Worker.SyncOptions> NoInitialDelaySyncOptions() =>
-        Microsoft.Extensions.Options.Options.Create(new Cdns.Worker.SyncOptions { PaymentSummaryInitialDelay = TimeSpan.Zero });
+        Microsoft.Extensions.Options.Options.Create(new Cdns.Worker.SyncOptions { Enabled = true, PaymentSummaryInitialDelay = TimeSpan.Zero });
 
     [Fact]
     public async Task PaymentSummaryWorker_DoesNotStartAFirstCycle_BeforeTheInitialDelay()

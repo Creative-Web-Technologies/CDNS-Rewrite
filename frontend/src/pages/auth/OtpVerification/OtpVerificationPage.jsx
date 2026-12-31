@@ -1,14 +1,6 @@
-import AuthShell, { AuthLogoRow } from '../AuthShell';
+import { Navigate } from 'react-router-dom';
 
-// Stub — to be implemented. Layout uses AuthShell to match the rest of the auth UI.
+// Nothing links here. Codes are entered on the sign-in and signup pages.
 export default function OtpVerificationPage() {
-  const leftTop = <AuthLogoRow />;
-  return (
-    <AuthShell leftTop={leftTop}>
-      <div className="auth-heading-block">
-        <h2>Verify OTP</h2>
-        <p>OTP verification form — coming soon.</p>
-      </div>
-    </AuthShell>
-  );
+  return <Navigate to="/login" replace />;
 }

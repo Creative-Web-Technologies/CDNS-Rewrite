@@ -25,11 +25,19 @@ export function gateBlockedInfo(code) {
   return GATE_MESSAGES[code] ?? { title: 'Access denied', message: 'You do not have access to this subscription.' };
 }
 
+// Acknowledge and Disclaim share one conflict message. The earlier action may be the
+// member's own, from another tab, so the wording does not name a colleague.
+const ALREADY_HANDLED =
+  'This declaration was already acknowledged or disclaimed, so your change was not saved. The list has been refreshed.';
+
 const CUSDEC_MESSAGES = {
   CusDecNotFound:    'This declaration could not be found.',
-  AlreadyDisclaimed: 'A colleague already disclaimed this declaration.',
-  AlreadyClaimed:    'A colleague already acknowledged this declaration.',
-  NotClaimed:        'This declaration has not been acknowledged yet.',
+  AlreadyDisclaimed: ALREADY_HANDLED,
+  AlreadyClaimed:    ALREADY_HANDLED,
+  // Complete is offered only to the member who acknowledged it, so the claim was removed since.
+  NotClaimed:        'This declaration is not acknowledged. It may have been released by your company administrator.',
+  NotClaimant:       'Only the member who acknowledged this declaration can complete or reopen it.',
+  NotReadyToComplete: 'This declaration has not reached a status that allows completion yet.',
 };
 
 export function cusDecErrorMessage(code) {

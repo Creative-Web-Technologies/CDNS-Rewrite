@@ -35,6 +35,12 @@ public class PaymentSummaryWorker(IServiceScopeFactory scopeFactory, IOptions<Sy
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (!options.Value.Enabled)
+        {
+            logger.LogInformation("PaymentSummary sync is off (Sync:Enabled is false).");
+            return;
+        }
+
         if (InitialDelay > TimeSpan.Zero)
         {
             logger.LogInformation("PaymentSummary sync: first cycle in {InitialDelay}.", InitialDelay);

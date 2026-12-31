@@ -19,9 +19,10 @@ public class MemberUserConfiguration : IEntityTypeConfiguration<MemberUser>
                .HasColumnType("citext");
         builder.HasIndex(x => x.UserName).IsUnique();   // legacy UQ_MemberUser_UserName
 
-        // Legacy PBKDF2 hash and salt, kept as-is so migrated members can still log in
-        builder.Property(x => x.Password).IsRequired();
-        builder.Property(x => x.PasswordSalt).IsRequired();
+        
+        // Nullable: a synced master has no password until activation (spec B1).
+        builder.Property(x => x.Password);
+        builder.Property(x => x.PasswordSalt);
 
         builder.Property(x => x.CreatedDateTime).IsRequired();
         builder.Property(x => x.ActivationCode).IsRequired();
@@ -34,6 +35,8 @@ public class MemberUserConfiguration : IEntityTypeConfiguration<MemberUser>
         builder.Property(x => x.RequiredEregVerification).HasDefaultValue(false);
         builder.Property(x => x.IsWrongAttempt).HasDefaultValue(false);
         builder.Property(x => x.LastLoginAttemptDateTime).HasDefaultValueSql("now()");
+        // Lockout counter; PasswordAttemptWindowStart is nullable and needs no configuration.
+        builder.Property(x => x.PasswordAttemptsUsed).HasDefaultValue(0);
 
         builder.HasOne(x => x.Member)
                .WithOne()

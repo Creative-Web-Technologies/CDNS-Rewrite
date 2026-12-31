@@ -1,4 +1,5 @@
 using Cdns.Application.DTOs.Sync;
+using Cdns.Domain.Entities.CusdecTables;
 using Cdns.Infrastructure;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Sync;
@@ -258,4 +259,84 @@ public class CusDecContainerStatusSyncProcessorTests
 
         await CleanupAsync(db);
     }
+
+    [Fact]
+    public async Task ProcessAsync_LinksToTheMainRow_WhenTheContainerIsInBothSources()
+    {
+        using var provider = BuildServices();
+        using var scope = provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CdnsDbContext>();
+        var processor = scope.ServiceProvider.GetRequiredService<CusDecContainerStatusSyncProcessor>();
+
+        await CleanupAsync(db);
+
+        // Dispatch is stored first, so it has the lower id: 'main' must win by source, not by age.
+        await AddContainerAsync(db, CusDecContainerSources.Dispatch, 1100001);
+        var mainId = await AddContainerAsync(db, CusDecContainerSources.Main, 1);
+
+        // Used to fail with 21000 "cannot affect row a second time", which stopped the sync.
+        await processor.ProcessAsync(new[] { StatusRow("DISPATCHED") }, CancellationToken.None);
+        await processor.ProcessAsync(new[] { StatusRow("RELEASED") }, CancellationToken.None);
+
+        var stored = Assert.Single(await StoredStatusesAsync(db));
+        Assert.Equal(mainId, stored.CusDecContainerId);
+        Assert.Equal("RELEASED", stored.Status);
+
+        await CleanupAsync(db);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_LinksToTheOldestRow_WhenThereIsNoMainRow_ThenMovesToMain()
+    {
+        using var provider = BuildServices();
+        using var scope = provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CdnsDbContext>();
+        var processor = scope.ServiceProvider.GetRequiredService<CusDecContainerStatusSyncProcessor>();
+
+        await CleanupAsync(db);
+
+        var oldestId = await AddContainerAsync(db, CusDecContainerSources.Dispatch, 1100002);
+        await AddContainerAsync(db, CusDecContainerSources.Dispatch, 1100001);
+
+        await processor.ProcessAsync(new[] { StatusRow("DISPATCHED") }, CancellationToken.None);
+        Assert.Equal(oldestId, Assert.Single(await StoredStatusesAsync(db)).CusDecContainerId);
+
+        await processor.ProcessAsync(new[] { StatusRow("DISPATCHED") }, CancellationToken.None);
+        Assert.Equal(oldestId, Assert.Single(await StoredStatusesAsync(db)).CusDecContainerId);
+
+        var mainId = await AddContainerAsync(db, CusDecContainerSources.Main, 1);
+        await processor.ProcessAsync(new[] { StatusRow("DISPATCHED") }, CancellationToken.None);
+        Assert.Equal(mainId, Assert.Single(await StoredStatusesAsync(db)).CusDecContainerId);
+
+        await CleanupAsync(db);
+    }
+
+    private static async Task<long> AddContainerAsync(CdnsDbContext db, string source, int key)
+    {
+        var container = new CusDecContainer
+        {
+            CusDecExternalSystemNumber = TestCusDecExternalId,
+            Source = source,
+            ContainerKey = key,
+            Container = TestContainerNumberA,
+            GlobalIdentity = Guid.NewGuid(),
+        };
+        db.CusDecContainers.Add(container);
+        await db.SaveChangesAsync();
+        return container.CusDecContainerId;
+    }
+
+    private static CusDecContainerStatusSyncRow StatusRow(string status) => new()
+    {
+        CusDecExternalSystemNumber = TestCusDecExternalId,
+        ContainerNumber = TestContainerNumberA,
+        Status = status,
+        ExternalSystemNumber = TestExternalSystemNumber,
+        ContainerStatusNumber = TestContainerStatusNumber,
+    };
+
+    private static Task<List<CusDecContainerStatus>> StoredStatusesAsync(CdnsDbContext db) =>
+        db.CusDecContainerStatuses.AsNoTracking()
+            .Where(s => s.CusDecExternalSystemNumber == TestCusDecExternalId)
+            .ToListAsync();
 }

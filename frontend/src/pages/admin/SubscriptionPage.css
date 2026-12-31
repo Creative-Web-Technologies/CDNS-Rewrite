@@ -1,3 +1,4 @@
+/* RESPONSIVE BREAKPOINTS: 1200-1399px, 1001-1199px, 1000px, 992-999px, 769-991px, 576-768px, 481-575px, 380-480px, 379px and below. */
 .subscription-page-heading .page-title {
   align-items: flex-start;
 }
@@ -71,19 +72,27 @@
   gap: 3px;
 }
 
-.subscription-plan-field > span {
+.subscription-plan-field > span,
+.subscription-plan-field > .subscription-plan-content > span {
   color: #74839b;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 14px;
   text-transform: uppercase;
 }
 
-.subscription-plan-field > strong {
+.subscription-plan-field > strong,
+.subscription-plan-field > .subscription-plan-content > strong {
   color: #172a37;
-  font-size: 11px;
+  font-size: 14px;
   line-height: 16px;
   font-weight: 650;
   overflow-wrap: anywhere;
+}
+
+.subscription-plan-content > .subscription-plan-action-value {
+  min-width: 0;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .subscription-status-action {
@@ -94,13 +103,22 @@
   font-size: 10px;
 }
 
-.subscription-status {
-  width: fit-content;
-  padding: 3px 9px;
+.subscription-plan-field > strong.subscription-status {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  justify-self: start;
+  width: fit-content !important;
+  max-width: 100%;
+  height: auto !important;
+  flex: 0 0 auto !important;
+  box-sizing: border-box;
+  padding: 2px 10px;
   border: 1px solid transparent;
-  border-radius: 999px;
-  font-size: 11px !important;
-  line-height: 16px !important;
+  border-radius: 9999px;
+  font-size: 12px !important;
+  line-height: 1.2 !important;
+  white-space: nowrap;
 }
 
 .subscription-status.is-active {
@@ -349,12 +367,14 @@
   color: #e2e8f0;
 }
 
+/* --- RESPONSIVE: -(max-width: 1000px) --- */
 @media (max-width: 1000px) {
   .subscription-plan-details {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
+/* --- RESPONSIVE: -(max-width: 700px) --- */
 @media (max-width: 700px) {
   .subscription-plan-main {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -374,6 +394,7 @@
   }
 }
 
+/* --- RESPONSIVE: -(max-width: 480px) --- */
 @media (max-width: 480px) {
   .subscription-page-heading .quick-search {
     width: auto;
@@ -462,6 +483,7 @@
   box-shadow: 0 12px 30px rgb(15 23 42 / 15%);
 }
 
+/* --- RESPONSIVE: -(max-width: 480px) --- */
 @media (max-width: 480px) {
   .subscription-plan-main {
     grid-template-columns: minmax(0, 1fr);
@@ -513,5 +535,346 @@
 
   .modal.subscription-modal footer .button {
     flex: 1 1 120px;
+  }
+}
+
+/* --- RESPONSIVE: -1200px–1399px --- */
+@media (min-width: 1200px) and (max-width: 1399px) {
+  .subscription-plan-main,
+  .subscription-plan-details,
+  .subscription-create-grid,
+  .subscription-form-grid {
+    min-width: 0;
+  }
+}
+
+/* --- RESPONSIVE: -1001px–1199px --- */
+@media (min-width: 1001px) and (max-width: 1199px) {
+  .subscription-plan-main {
+    grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr) auto;
+    gap: 16px;
+  }
+
+  .subscription-plan-details {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+/* --- RESPONSIVE: -1000px --- */
+@media (width: 1000px) {
+  .subscription-plan-main,
+  .subscription-plan-details {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* --- RESPONSIVE: -992px–999px --- */
+@media (min-width: 992px) and (max-width: 999px) {
+  .subscription-plan-main,
+  .subscription-plan-details {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* --- RESPONSIVE: -769px–991px --- */
+@media (min-width: 769px) and (max-width: 991px) {
+  .subscription-plan-main {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .subscription-plan-details {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* --- RESPONSIVE: -576px–768px --- */
+@media (min-width: 576px) and (max-width: 768px) {
+  .subscription-plan-main {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .subscription-plan-details,
+  .subscription-create-grid,
+  .subscription-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .subscription-page-heading .toolbar {
+    flex-wrap: wrap;
+  }
+}
+
+/* --- RESPONSIVE: -481px–575px --- */
+@media (min-width: 481px) and (max-width: 575px) {
+  .subscription-plan-main,
+  .subscription-plan-details,
+  .subscription-create-grid,
+  .subscription-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .subscription-create-grid .field input,
+  .subscription-create-grid .field select,
+  .subscription-create-grid .field textarea,
+  .modal.subscription-modal .field input,
+  .modal.subscription-modal .field select,
+  .modal.subscription-modal .field textarea {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+/* --- RESPONSIVE: -380px–480px --- */
+@media (min-width: 380px) and (max-width: 480px) {
+  .subscription-page-heading .toolbar,
+  .subscription-title-actions,
+  .subscription-create-footer {
+    flex-wrap: wrap;
+  }
+
+  .subscription-create-grid .field input,
+  .subscription-create-grid .field select,
+  .subscription-create-grid .field textarea,
+  .modal.subscription-modal .field input,
+  .modal.subscription-modal .field select,
+  .modal.subscription-modal .field textarea {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+/* --- RESPONSIVE: -379px and below --- */
+@media (max-width: 379px) {
+  .subscription-page-heading .toolbar,
+  .subscription-title-actions,
+  .subscription-create-footer {
+    flex-wrap: wrap;
+    justify-content: stretch;
+  }
+
+  .subscription-plan-main,
+  .subscription-plan-details,
+  .subscription-create-grid,
+  .subscription-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .subscription-create-grid .field input,
+  .subscription-create-grid .field select,
+  .subscription-create-grid .field textarea,
+  .modal.subscription-modal .field input,
+  .modal.subscription-modal .field select,
+  .modal.subscription-modal .field textarea {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+.subscription-suspend-desktop,
+.subscription-suspend-tablet,
+.subscription-suspend-mobile,
+.subscription-details-toggle {
+  display: none;
+}
+
+.subscription-plan-content {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.subscription-plan-content > strong {
+  min-width: 0;
+}
+
+.workspace .subscription-plan-card .subscription-details-toggle {
+  background: #f0f7fa;
+  border-color: #d6e9fe;
+  color: #1C4E5E;
+}
+
+.workspace .subscription-plan-card .subscription-details-toggle:hover {
+  background: #1C4E5E !important;
+  border-color: #d6e9fe !important;
+  color: #f0f7fa !important;
+}
+
+@media (min-width: 1000px) {
+  .subscription-plan-card {
+    grid-template-columns: minmax(130px, 1fr) minmax(220px, 1.2fr) minmax(100px, 0.8fr) minmax(170px, 1fr);
+    align-items: start;
+    gap: 16px 22px;
+  }
+
+  .subscription-plan-main,
+  .subscription-plan-details {
+    display: contents;
+  }
+
+  .subscription-plan-main {
+    padding: 0;
+    border: 0;
+  }
+
+  .subscription-suspend-desktop {
+    display: inline-flex;
+    grid-column: 3;
+    grid-row: 2;
+    align-self: start;
+    min-width: 0;
+    justify-self: start;
+    margin-top: 0;
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 575px) and (max-width: 999px) {
+  .subscription-plan-card {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 14px 18px;
+  }
+
+  .subscription-plan-main {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 14px 18px;
+  }
+
+  .subscription-plan-details {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 18px;
+  }
+
+  .subscription-details-toggle {
+    display: inline-flex;
+    align-self: center;
+    grid-column: 3;
+    justify-self: center;
+    white-space: nowrap;
+  }
+
+  .subscription-suspend-tablet {
+    display: inline-flex;
+    grid-column: 1 / -1;
+    justify-self: stretch;
+    width: 100%;
+  }
+
+  .subscription-plan-card:not(.is-expanded) .subscription-plan-details {
+    display: none;
+  }
+}
+
+@media (min-width: 101px) and (max-width: 574px) {
+  .subscription-page-heading .admin-page-header {
+    gap: 8px;
+    padding: 0;
+  }
+
+  .subscription-page-heading .admin-page-header__content {
+    gap: 10px;
+  }
+
+  .subscription-page-heading .admin-page-header__controls,
+  .subscription-title-actions {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .subscription-title-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: stretch;
+    gap: 8px;
+  }
+
+  .subscription-title-actions > .button {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .subscription-page-heading .toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 38px minmax(84px, auto);
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .subscription-page-heading .quick-search {
+    width: 100%;
+    min-width: 0;
+    height: 36px;
+    min-height: 36px;
+    box-sizing: border-box;
+  }
+
+  .subscription-page-heading .toolbar > .icon-button {
+    width: 38px;
+    height: 36px;
+    min-width: 38px;
+    min-height: 36px;
+  }
+
+  .subscription-page-heading .toolbar > .export-menu,
+  .subscription-page-heading .toolbar > .button:not(.icon-button) {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .subscription-page-heading .toolbar .export-menu-trigger {
+    width: 100%;
+    justify-content: center;
+    padding: 0 7px;
+    white-space: nowrap;
+  }
+
+  .subscription-plan-card {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+    padding: 15px;
+  }
+
+  .subscription-plan-main {
+    grid-column: 1;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px 10px;
+    padding-bottom: 9px;
+  }
+
+  .subscription-plan-name,
+  .subscription-plan-action {
+    display: contents;
+  }
+
+  .subscription-plan-main:not(.has-suspend-action) .subscription-plan-content-name {
+    grid-column: 1 / -1;
+  }
+
+  .subscription-plan-main .subscription-suspend-mobile,
+  .subscription-details-toggle {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-self: center;
+    grid-column: 2;
+    justify-self: end;
+    margin: 0;
+  }
+
+  .subscription-plan-details {
+    grid-column: 1;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .subscription-plan-card:not(.is-expanded) .subscription-plan-details {
+    display: none;
   }
 }

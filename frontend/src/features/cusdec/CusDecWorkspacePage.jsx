@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { FileText, AlertCircle, RefreshCw, ShieldOff } from 'lucide-react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
-import { Button, Card, EmptyState, PageTransition } from '../../components/ui';
+import { Button, Card, EmptyState, PageTransition, PillTabs } from '../../components/ui';
 import DotPagination from '../../components/ui/DotPagination';
 import { usePortalChrome } from '../../components/portal/portalChrome';
 import { useToast } from '../../components/ui/Toast';
@@ -11,7 +11,8 @@ import {
   getStrip, getOffices, getSubscriptions,
   acknowledge, disclaim, complete, reopen,
 } from './cusdecApi';
-import { useCusDecList } from './useCusDecList';
+import { useCusDecList, isMineToggleVisible } from './useCusDecList';
+import { useFitPageSize } from './useFitPageSize';
 import { cusDecFeatures } from './features';
 import { isGateError, gateBlockedInfo, cusDecErrorMessage } from './errorMessages';
 import SubscriptionStrip from './SubscriptionStrip';
@@ -20,8 +21,6 @@ import CusDecCard from './CusDecCard';
 import CusDecModal from './CusDecModal';
 import DisclaimDialog from './DisclaimDialog';
 import './cusdec.css';
-
-const PAGE_SIZE = 4;
 
 const TABS = [
   { key: 'tracking',   label: 'Tracking' },
@@ -36,9 +35,11 @@ const INITIAL_FILTERS = {
   office: '', fromDate: '', toDate: '', sort: 'newest',
 };
 
-function tabCount(counts, tab) {
+// Badges equal the list each one opens. With the toggle on, Tracking shows only my
+// claims (the In progress count), while New stays company-wide.
+function tabCount(counts, tab, onlyMine) {
   if (!counts) return null;
-  if (tab === 'tracking') return counts.trackingNew + counts.trackingInProgress;
+  if (tab === 'tracking') return onlyMine ? counts.trackingInProgress : counts.trackingNew + counts.trackingInProgress;
   if (tab === 'completed') return counts.completed;
   if (tab === 'disclaimed') return counts.disclaimed;
   return null;
@@ -88,8 +89,8 @@ export default function CusDecWorkspacePage({ portal }) {
   const pickerLink = `/${portal}/cusdecs`;
 
   const [trackingState, setTrackingState] = useState('all');
-  const [filters, setFilters] = useState(INITIAL_FILTERS);
   const [onlyMine, setOnlyMine] = useState(false);
+  const [filters, setFilters] = useState(INITIAL_FILTERS);
 
   const debouncedSearch = useDebounce(filters.search, 300);
   const debouncedCusDecNumber = useDebounce(filters.cusDecNumber, 300);
@@ -163,10 +164,18 @@ export default function CusDecWorkspacePage({ portal }) {
   const handleGateErrorRef = useRef(handleGateError);
   useLayoutEffect(() => { handleGateErrorRef.current = handleGateError; });
 
-  const refetchStrip = useCallback(async () => {
+  // Latest toggle value for refetches triggered by actions. Refetches are numbered so a
+  // slow response cannot overwrite a newer one (toggle flips, subscription switches).
+  const onlyMineRef = useRef(false);
+  useLayoutEffect(() => { onlyMineRef.current = onlyMine; });
+  const stripReqRef = useRef(0);
+
+  const refetchStrip = useCallback(async (mine = onlyMineRef.current) => {
     if (!subId) return;
+    const reqId = ++stripReqRef.current;
     try {
-      const data = await getStrip(subId);
+      const data = await getStrip(subId, mine);
+      if (reqId !== stripReqRef.current) return;
       setStrip(data);
     } catch (err) {
       const code = err?.code;
@@ -191,6 +200,7 @@ export default function CusDecWorkspacePage({ portal }) {
     prevSubIdRef.current = subId;
 
     let alive = true;
+    stripReqRef.current += 1; // drop any refetch still in flight for the previous subscription
     setStrip(null);
     setStripLoading(true);
     setStripError(null);
@@ -229,15 +239,32 @@ export default function CusDecWorkspacePage({ portal }) {
     return () => { alive = false; };
   }, [subId]);
 
-  // The toggle is shown only on member portal, inprogress sub-tab or disclaimed tab.
-  const showMineToggle =
-    portal === 'member' &&
-    ((tab === 'tracking' && trackingState === 'inprogress') || tab === 'disclaimed');
+  // ── List page size ───────────────────────────────────────────────────────
+  // Wide and tall screens: as many whole cards as fit the list area. Phones and
+  // short screens: fixed 10. The exact sizes are in useFitPageSize.js.
+  // pageSize is null until measured; the list does not fetch before then.
+  const [listEl, setListEl] = useState(null);
+  const pageRef = useRef(page);
+  useLayoutEffect(() => { pageRef.current = page; });
 
-  function handleMineChange(value) {
-    setOnlyMine(value);
-    setPage(1);
-  }
+  // Keep the first visible card on screen when the size changes on resize.
+  const handleSizeChange = useCallback((prevSize, nextSize) => {
+    const current = pageRef.current;
+    const firstIndex = (current - 1) * prevSize;
+    const nextPage = Math.floor(firstIndex / nextSize) + 1;
+    if (nextPage === current) return;
+    setSearchParamsRef.current((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('page', String(nextPage));
+      return next;
+    }, { replace: true });
+  }, []);
+
+  const { pageSize, measureCards } = useFitPageSize({
+    listEl,
+    tab,
+    onSizeChange: handleSizeChange,
+  });
 
   const {
     items, setItems, itemsSubId, totalCount,
@@ -248,10 +275,28 @@ export default function CusDecWorkspacePage({ portal }) {
     trackingState,
     filters: appliedFilters,
     page,
-    pageSize: PAGE_SIZE,
+    pageSize,
     subscriptionType: strip?.subscriptionType,
     onlyMine,
   });
+
+  // Re-measure card height after the rendered cards change (shrink-only).
+  useEffect(() => { measureCards(); }, [items, measureCards]);
+
+  // Never land on a page past the end (e.g. Back from Containers, or a resize).
+  // Guarded so a stale count from another subscription or an in-flight load
+  // cannot move the page.
+  useEffect(() => {
+    if (listLoading || !hasLoadedOnce || pageSize == null) return;
+    if (!strip || itemsSubId !== subId) return;
+    const last = Math.max(1, Math.ceil(totalCount / pageSize));
+    if (page <= last) return;
+    setSearchParamsRef.current((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('page', String(last));
+      return next;
+    }, { replace: true });
+  }, [listLoading, hasLoadedOnce, pageSize, totalCount, page, strip, itemsSubId, subId]);
 
   useEffect(() => {
     if (!listError) return;
@@ -301,25 +346,21 @@ export default function CusDecWorkspacePage({ portal }) {
     });
   }
 
+  // The toggle is a member-only filter. It is on the member portal, and only where it applies.
+  const showMineToggle = portal === 'member' && isMineToggleVisible(tab, trackingState);
+
+  // Turning the toggle on or off goes back to page 1 and refreshes the badge counts.
+  function handleMineChange(value) {
+    setOnlyMine(value);
+    setPage(1);
+    refetchStrip(value);
+  }
+
+  // The toggle stays on across tabs. It resets only on subscription change and Clear filters.
   function handleTabChange(newTab) {
     setFilters(INITIAL_FILTERS);
     setTrackingState('all');
-    setOnlyMine(false);
     setSearchParams({ tab: newTab, page: '1' });
-  }
-
-  // Manual activation: arrows move focus only; Enter/Space activates.
-  function handleTabKeyDown(e, currentKey) {
-    const idx = TABS.findIndex((t) => t.key === currentKey);
-    let newIdx = -1;
-    if (e.key === 'ArrowRight') newIdx = (idx + 1) % TABS.length;
-    else if (e.key === 'ArrowLeft') newIdx = (idx - 1 + TABS.length) % TABS.length;
-    else if (e.key === 'Home') newIdx = 0;
-    else if (e.key === 'End') newIdx = TABS.length - 1;
-    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleTabChange(currentKey); return; }
-    else return;
-    e.preventDefault();
-    document.getElementById(`cd-tab-${TABS[newIdx].key}`)?.focus();
   }
 
   function handleFilterChange(key, value) {
@@ -356,6 +397,21 @@ export default function CusDecWorkspacePage({ portal }) {
     setTimeout(() => refetchList(), 400);
   }
 
+  // A 409 means a colleague got there first. Show the row as it is now, in the list and in the
+  // open modal, then refresh the strip and tab counts. Nothing here is shown as a success.
+  function refreshAfterConflict(cusDecId, item) {
+    if (item) {
+      if (itemBelongsInView(item)) {
+        setItems((prev) => prev.map((it) => (it.cusDecId === cusDecId ? item : it)));
+      } else {
+        setItems((prev) => prev.filter((it) => it.cusDecId !== cusDecId));
+      }
+      setModalTarget((prev) => (prev?.item?.cusDecId === cusDecId ? { ...prev, item } : prev));
+    }
+    refetchStrip();
+    refetchList();
+  }
+
   async function handleAcknowledge(cusDecId) {
     if (busyCardId !== null) return;
     setBusyCardId(cusDecId);
@@ -368,8 +424,7 @@ export default function CusDecWorkspacePage({ portal }) {
         handleGateError(code);
       } else if (err.status === 409 || code === 'CusDecNotFound') {
         addToast({ type: 'error', message: cusDecErrorMessage(code) });
-        refetchStrip();
-        refetchList();
+        refreshAfterConflict(cusDecId, err.data?.item);
       } else {
         addToast({ type: 'error', message: 'Something went wrong. Please try again.' });
       }
@@ -417,8 +472,7 @@ export default function CusDecWorkspacePage({ portal }) {
         handleGateError(code);
       } else if (err.status === 409 || code === 'CusDecNotFound') {
         addToast({ type: 'error', message: cusDecErrorMessage(code) });
-        refetchStrip();
-        refetchList();
+        refreshAfterConflict(cusDecId, err.data?.item);
       } else {
         addToast({ type: 'error', message: 'Something went wrong. Please try again.' });
       }
@@ -464,8 +518,7 @@ export default function CusDecWorkspacePage({ portal }) {
         handleGateError(code);
       } else if (err.status === 409 || code === 'CusDecNotFound') {
         addToast({ type: 'error', message: cusDecErrorMessage(code) });
-        refetchStrip();
-        refetchList();
+        refreshAfterConflict(cusDecId, err.data?.item);
       } else {
         addToast({ type: 'error', message: 'Something went wrong. Please try again.' });
       }
@@ -479,12 +532,29 @@ export default function CusDecWorkspacePage({ portal }) {
     if (foundItem) setModalTarget({ item: foundItem, tab: modalTab });
   }, [items]);
 
+  // The popup just loaded newer status data: put it on the list row as well, so the row and
+  // the popup always show the same status.
+  const handleStatusLoaded = useCallback((data, cusDecId) => {
+    const { currentStatus, currentDescription, lastUpdate, isExited, isCancelled } = data;
+    const update = (it) => (it.cusDecId === cusDecId
+      ? { ...it, currentStatus, currentDescription, lastUpdate, isExited, isCancelled }
+      : it);
+    setItems((prev) => prev.map(update));
+    setModalTarget((prev) => (prev ? { ...prev, item: update(prev.item) } : prev));
+  }, [setItems]);
+
+  // The popup shows the list row itself. The stored copy is used only when the row has left
+  // the list (for example, acknowledged while the New filter is on).
+  const modalItem = modalTarget
+    ? items.find((it) => it.cusDecId === modalTarget.item.cusDecId) ?? modalTarget.item
+    : null;
+
   // ── Render ──────────────────────────────────────────────────────────────────
 
   if (!subId) return null;
 
   const counts = strip?.counts;
-  const hasFilters = onlyMine || Object.entries(appliedFilters).some(([k, v]) => k !== 'sort' ? v : v !== 'newest');
+  const hasFilters = (showMineToggle && onlyMine) || Object.entries(appliedFilters).some(([k, v]) => k !== 'sort' ? v : v !== 'newest');
 
   // True only when the loaded list items belong to the same subscription the
   // strip belongs to. During a subscription switch the strip can resolve before
@@ -508,7 +578,7 @@ export default function CusDecWorkspacePage({ portal }) {
     strip?.containersBlocked === false;
 
   return (
-    <PageTransition>
+    <PageTransition className="cd-page-fit">
       <div className="cd-stack">
         {/* Strip — skeleton / error / loaded */}
         {stripLoading && (
@@ -557,47 +627,22 @@ export default function CusDecWorkspacePage({ portal }) {
 
         {!gateBlocked && strip && (
           <>
-            {/* Tab bar */}
-            <div className="cd-tabbar" role="tablist" aria-label="Declaration status">
-              {TABS.map(({ key, label }) => {
-                const n = tabCount(counts, key);
-                const isActive = tab === key;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    role="tab"
-                    id={`cd-tab-${key}`}
-                    aria-selected={isActive}
-                    aria-controls={`cd-tabpanel-${key}`}
-                    tabIndex={isActive ? 0 : -1}
-                    className={`cd-tab${isActive ? ' cd-tab--active' : ''}`}
-                    onClick={() => handleTabChange(key)}
-                    onKeyDown={(e) => handleTabKeyDown(e, key)}
-                  >
-                    {isActive && !shouldReduce && (
-                      <motion.span
-                        layoutId="cd-tab-bg"
-                        className="cd-tab__bg"
-                        aria-hidden="true"
-                        transition={{ type: 'spring', stiffness: 500, damping: 50 }}
-                      />
-                    )}
-                    <span className="cd-tab__text">{label}</span>
-                    {n !== null && (
-                      <span className="cd-tab-count" aria-hidden="true">{n}</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+            {/* Tab bar — shared pill tabs */}
+            <PillTabs
+              className="cd-tabbar"
+              idPrefix="cd"
+              label="Declaration status"
+              value={tab}
+              onChange={handleTabChange}
+              tabs={TABS.map(({ key, label }) => ({ key, label, count: tabCount(counts, key, onlyMine) }))}
+            />
 
             {/* Tab panel */}
             <div
               role="tabpanel"
               id={`cd-tabpanel-${tab}`}
               aria-labelledby={`cd-tab-${tab}`}
-              className="cd-tabpanel-wrapper"
+              className="cd-tabpanel-wrapper cd-fit-list"
             >
               {/* Filter area */}
               <FilterBar
@@ -618,7 +663,7 @@ export default function CusDecWorkspacePage({ portal }) {
                   {tab === 'tracking' && (
                     <div className="cd-state-toggle" role="group" aria-label="Filter by state">
                       {[
-                        { key: 'all',        label: 'All',         count: counts ? counts.trackingNew + counts.trackingInProgress : null },
+                        { key: 'all',        label: 'All',         count: counts ? (onlyMine ? counts.trackingInProgress : counts.trackingNew + counts.trackingInProgress) : null },
                         { key: 'new',        label: 'New',         count: counts?.trackingNew ?? null },
                         { key: 'inprogress', label: 'In progress', count: counts?.trackingInProgress ?? null },
                       ].map(({ key, label, count }) => {
@@ -629,7 +674,7 @@ export default function CusDecWorkspacePage({ portal }) {
                             type="button"
                             className={`cd-state-btn${isActive ? ' cd-state-btn--active' : ''}`}
                             aria-pressed={isActive}
-                            onClick={() => { setTrackingState(key); setOnlyMine(false); setPage(1); }}
+                            onClick={() => { setTrackingState(key); setPage(1); }}
                           >
                             {isActive && !shouldReduce && (
                               <motion.span
@@ -669,7 +714,10 @@ export default function CusDecWorkspacePage({ portal }) {
               </div>
 
               {/* Declaration list — fixed-height area keeps pagination anchored */}
-              <div className={`cd-list-area${listLoading && hasLoadedOnce ? ' cd-list-area--loading' : ''}`}>
+              <div
+                ref={setListEl}
+                className={`cd-list-area${listLoading && hasLoadedOnce ? ' cd-list-area--loading' : ''}`}
+              >
                 {/* Thin progress bar during subsequent (non-first) loads */}
                 {listLoading && hasLoadedOnce && (
                   <div className="cd-list-progress" aria-hidden="true" />
@@ -689,12 +737,14 @@ export default function CusDecWorkspacePage({ portal }) {
                       }
                     />
                   </div>
-                ) : (listLoading && !hasLoadedOnce) || !listMatchesStrip ? (
+                ) : (listLoading && !hasLoadedOnce) || !listMatchesStrip || pageSize == null ? (
                   /* First load — or a subscription switch where the strip resolved
                      before the list (itemsSubId still points at the old sub) — show
-                     the skeleton rather than rendering old cards under the new strip. */
+                     the skeleton rather than rendering old cards under the new strip.
+                     Before the size is measured, one skeleton card is shown so the
+                     card height can be measured. */
                   <ul className="cd-list" aria-busy="true" aria-label="Loading declarations">
-                    {Array.from({ length: PAGE_SIZE }, (_, k) => (
+                    {Array.from({ length: pageSize ?? 1 }, (_, k) => (
                       <li key={k} className="cd-list-item"><SkeletonCard /></li>
                     ))}
                   </ul>
@@ -784,13 +834,14 @@ export default function CusDecWorkspacePage({ portal }) {
               </div>
 
               {/* Pagination — rendered outside cd-list-area; min-height above keeps it anchored */}
-              {listMatchesStrip && totalCount > PAGE_SIZE && (
+              {listMatchesStrip && pageSize != null && totalCount > 0 && (
                 <div className="cd-pagination-block">
                   <DotPagination
                     page={page}
                     totalCount={totalCount}
-                    pageSize={PAGE_SIZE}
+                    pageSize={pageSize}
                     onPageChange={setPage}
+                    alwaysShow
                   />
                 </div>
               )}
@@ -809,13 +860,14 @@ export default function CusDecWorkspacePage({ portal }) {
 
       {/* CusDec modal — always rendered so exit animation plays */}
       <CusDecModal
-        item={modalTarget?.item ?? null}
+        item={modalItem}
         initialTab={modalTarget?.tab}
         subscriptionType={strip?.subscriptionType}
         subId={subId}
         busyId={busyCardId}
         onAcknowledge={handleAcknowledgeFromModal}
         onComplete={handleCompleteFromModal}
+        onStatusLoaded={handleStatusLoaded}
         onClose={() => setModalTarget(null)}
       />
     </PageTransition>

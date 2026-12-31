@@ -486,6 +486,24 @@
   }
 }
 
+/* Phones, Member and Master sign-in pages only: the form comes first. The harbour picture and
+   the welcome text are hidden (a hidden picture runs no animation) and only the logo stays.
+   Text, fields and buttons keep their size. The page scrolls normally, also with the keyboard open. */
+@media (max-width: 768px) {
+  .auth-shell--portal {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    min-height: 100svh; /* visible height with the browser toolbars showing */
+  }
+  .auth-shell--portal .harbour-scene,
+  .auth-shell--portal .auth-left-copy { display: none; }
+  .auth-shell--portal .auth-left { flex: none; }
+  .auth-shell--portal .auth-left-top { padding: 16px 20px; gap: 16px; }
+  .auth-shell--portal .auth-right { flex: 1 0 auto; padding: 20px; gap: 20px; }
+  /* Signup keeps its 24px: its two link tap areas need it (Signup.css) */
+  .auth-shell--portal .auth-right-inner:not(.auth-right-inner--wide) { gap: 16px; }
+}
+
 /* ── Reduced motion ── */
 @media (prefers-reduced-motion: reduce) {
   .auth-btn-spinner {

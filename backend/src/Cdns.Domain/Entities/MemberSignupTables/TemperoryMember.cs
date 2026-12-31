@@ -15,7 +15,8 @@ public class TemporaryMember
     public string? Designation { get; set; }
 
     public int? OneTimePassword { get; set; }
-    public string? GlobalIdentity { get; set; }
+    /// <summary>SecretToken.Hash of the signup token in the browser. The token itself is never stored.</summary>
+    public string? SignupTokenHash { get; set; }
 
     public string? Password { get; set; }
     public string? PasswordSalt { get; set; }

@@ -22,6 +22,7 @@ public class MemberConfiguration : IEntityTypeConfiguration<Member>
 
         builder.Property(x => x.MemberType).IsRequired();
         builder.Property(x => x.DefaultSubscriptionType);
+        builder.Property(x => x.AutoCompleteEnabledAt);
 
         builder.HasIndex(x => x.Email)
             .IsUnique()

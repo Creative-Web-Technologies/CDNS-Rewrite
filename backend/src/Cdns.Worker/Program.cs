@@ -1,6 +1,7 @@
+using Cdns.Application.DTOs.Sync;
 using Cdns.Application.Interfaces;
-using Cdns.Infrastructure;
 using Cdns.Infrastructure.ExternalServices;
+using Cdns.Infrastructure.Sync;
 using Cdns.Worker;
 using Cdns.Worker.Modes;
 
@@ -17,15 +18,22 @@ if (commandLine.Mode is WorkerMode.Smoke or WorkerMode.Backfill)
     return await RunOneShotModeAsync(commandLine);
 }
 
-// Normal service: unchanged.
 var builder = Host.CreateApplicationBuilder(args);
+builder.AddCdnsWorker();
 
-// Timing for both sync workers, from the "Sync" section (see SyncOptions), validated at startup.
-SyncOptions.Register(builder.Services, builder.Configuration);
+// Manual one-off eReg sync (testing / manual re-run on the server):
+//   dotnet run --project src/Cdns.Worker -- --ereg-sync-once
+// The host is built but never started, so no background job runs. Exit code: 0 = succeeded, 1 = not.
+if (args.Contains("--ereg-sync-once"))
+{
+    using var onceHost = builder.Build();
+    using var scope = onceHost.Services.CreateScope();
+    var runner = scope.ServiceProvider.GetRequiredService<EregSyncRunner>();
+    var result = await runner.RunAsync(CancellationToken.None);
+    return result.Status == EregSyncRunStatus.Succeeded ? 0 : 1;
+}
 
-builder.Services.AddHostedService<Worker>();
-builder.Services.AddHostedService<PaymentSummaryWorker>();
-builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
+builder.AddEregSyncJob();
 
 var host = builder.Build();
 host.Run();
@@ -38,31 +46,7 @@ return 0;
 static async Task<int> RunOneShotModeAsync(WorkerCommandLine commandLine)
 {
     var builder = Host.CreateApplicationBuilder();
-
-    // Keep the printed lines readable: only warnings and errors from logging (e.g. a row that
-    // failed to map) in these modes. Added last, so it wins over appsettings.
-    builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
-    {
-        ["Logging:LogLevel:Default"] = "Warning",
-    });
-
-    if (commandLine.Mode == WorkerMode.Smoke)
-    {
-        // The per-step line already lists skipped keys and the first error message, so silence
-        // the per-row warnings (each carried a full stack trace) from the extraction service.
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Logging:LogLevel:Cdns.Infrastructure.ExternalServices.AsycudaSyncService"] = "Error",
-        });
-
-        // Only the Oracle extraction service: no AddInfrastructure, so no DbContext exists and
-        // ConnectionStrings:Default is not needed.
-        builder.Services.AddScoped<IAsycudaSyncService, AsycudaSyncService>();
-    }
-    else
-    {
-        builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
-    }
+    builder.AddOneShotMode(commandLine.Mode);
 
     using var host = builder.Build();
     using var cts = new CancellationTokenSource();
@@ -95,5 +79,20 @@ static async Task<int> RunOneShotModeAsync(WorkerCommandLine commandLine)
         // E.g. a missing AsycudaDb or Default connection string, or Postgres unreachable.
         Console.Error.WriteLine(ex);
         return 1;
+    }
+}
+
+namespace Cdns.Worker
+{
+    /// <summary>The scheduled eReg sync, shared by Program.cs and the startup test.</summary>
+    internal static class EregSyncJobSetup
+    {
+        /// <summary>Off unless EregSync:Enabled is true.</summary>
+        public static HostApplicationBuilder AddEregSyncJob(this HostApplicationBuilder builder)
+        {
+            if (builder.Configuration.GetValue<bool>($"{EregSyncOptions.SectionName}:Enabled"))
+                builder.Services.AddHostedService<EregSyncWorker>();
+            return builder;
+        }
     }
 }

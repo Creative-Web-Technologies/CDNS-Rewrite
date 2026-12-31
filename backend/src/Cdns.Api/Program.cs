@@ -1,19 +1,23 @@
 using Cdns.Api.Authentication;
-using Cdns.Api.Configuration;
 using Cdns.Api.Endpoints.Auth;
 using Cdns.Api.Endpoints.Dev;
 using Cdns.Api.Filters;
 using Cdns.Api.Middleware;
+using Cdns.Api.Security;
+using Cdns.Application.Feature.EmployeeAccounts;
 using Cdns.Application.Interfaces;
 using Cdns.Infrastructure;
+using Cdns.Infrastructure.ExternalServices;
 using Cdns.Infrastructure.Persistence;
 using Cdns.Infrastructure.Persistence.Seed;
 using Cdns.Infrastructure.Security;
+using Cdns.Infrastructure.Services.AdminPortal;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.HttpOverrides;
-using Microsoft.IdentityModel.Tokens;
-using System.Text;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -24,10 +28,24 @@ builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<LoginAttemptTracker>();
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
-var jwtSettings = JwtSettings.FromConfiguration(builder.Configuration);
-builder.Services.AddSingleton(jwtSettings);
+// API only: it needs Data Protection (below), which the Worker does not register.
+builder.Services.AddScoped<IEmployeeAccountService, EmployeeAccountService>();
 
-builder.Services.AddCors(options =>
+builder.Services.AddSingleton<AdminSessionBlockList>();
+
+var keyRingPath = builder.Configuration["DataProtection:KeyRingPath"];
+if (string.IsNullOrWhiteSpace(keyRingPath))
+    keyRingPath = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "DataProtection-Keys");
+Directory.CreateDirectory(keyRingPath);
+builder.Services
+    .AddDataProtection()
+    .SetApplicationName("CdnsRewrite")
+    .PersistKeysToFileSystem(new DirectoryInfo(keyRingPath));
+    builder.Services.AddCdnsRateLimiting(builder.Configuration);
+    builder.Services.AddCdnsSecurityHeaders(builder.Configuration);
+    // Do not send the "Server: Kestrel" header.
+    builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
+    builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowVite", policy =>
     {
@@ -40,40 +58,102 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddAuthentication(options =>
     {
-        options.DefaultAuthenticateScheme = "MemberOrAdmin";
-        options.DefaultChallengeScheme = "MemberOrAdmin";
-    })
-    .AddPolicyScheme("MemberOrAdmin", "Member cookie or Admin bearer token", options =>
-    {
-        options.ForwardDefaultSelector = context =>
-            context.Request.Headers.Authorization.ToString().StartsWith(
-                "Bearer ",
-                StringComparison.OrdinalIgnoreCase)
-                ? JwtBearerDefaults.AuthenticationScheme
-                : SessionCookieAuthHandler.SchemeName;
+        options.DefaultAuthenticateScheme = SessionCookieAuthHandler.SchemeName;
+        options.DefaultChallengeScheme = SessionCookieAuthHandler.SchemeName;
     })
     .AddScheme<AuthenticationSchemeOptions, SessionCookieAuthHandler>(
         SessionCookieAuthHandler.SchemeName, _ => { })
-    .AddJwtBearer(options =>
+    .AddCookie("Admin", options =>
     {
-        options.MapInboundClaims = false;
-        options.TokenValidationParameters = new TokenValidationParameters
+        options.Cookie.Name = "cdns_admin";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+            ? CookieSecurePolicy.SameAsRequest
+            : CookieSecurePolicy.Always;
+        options.Cookie.SameSite = SameSiteMode.Strict;
+        options.Cookie.Path = "/";
+        options.SlidingExpiration = true;
+        options.ExpireTimeSpan = TimeSpan.FromMinutes(60);
+        options.Events.OnRedirectToLogin = context =>
         {
-            ValidateIssuer = true,
-            ValidIssuer = jwtSettings.Issuer,
-            ValidateAudience = true,
-            ValidAudience = jwtSettings.Audience,
-            ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.Secret)),
-            ValidateLifetime = true,
-            ClockSkew = TimeSpan.FromSeconds(30),
-            NameClaimType = "email",
-            RoleClaimType = "role"
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
+        };
+        options.Events.OnRedirectToAccessDenied = context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        };
+        options.Events.OnValidatePrincipal = async context =>
+        {
+            var principal = context.Principal;
+            var employeeIdValue = principal?.FindFirstValue("sub")
+                ?? principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+            var portal = principal?.FindFirstValue("portal");
+            var sessionId = principal?.FindFirstValue("session_id");
+            var loginAtValue = principal?.FindFirstValue("login_at");
+            var passwordFingerprint = principal?.FindFirstValue("pwd_fingerprint");
+
+            if (portal != "Admin"
+                || string.IsNullOrWhiteSpace(sessionId)
+                || !long.TryParse(employeeIdValue, out var employeeId)
+                || !long.TryParse(loginAtValue, out var loginAtUnix)
+                || string.IsNullOrWhiteSpace(passwordFingerprint))
+            {
+                context.RejectPrincipal();
+                context.HttpContext.Response.Cookies.Delete("cdns_admin");
+                return;
+            }
+
+            if (!AdminCookieClaims.IsWithinAbsoluteLifetime(loginAtUnix, DateTimeOffset.UtcNow))
+            {
+                context.RejectPrincipal();
+                context.HttpContext.Response.Cookies.Delete("cdns_admin");
+                return;
+            }
+
+            var blockList = context.HttpContext.RequestServices.GetRequiredService<AdminSessionBlockList>();
+            if (blockList.IsBlocked(sessionId))
+            {
+                context.RejectPrincipal();
+                context.HttpContext.Response.Cookies.Delete("cdns_admin");
+                return;
+            }
+
+            var db = context.HttpContext.RequestServices.GetRequiredService<CdnsDbContext>();
+            var user = await db.User
+                .Include(candidate => candidate.Employee)
+                .AsNoTracking()
+                .FirstOrDefaultAsync(candidate => candidate.EmployeeId == employeeId,
+                    context.HttpContext.RequestAborted);
+
+            if (user is null
+                || !user.IsActive
+                || user.IsSuspended
+                || user.Employee.IsDeleted
+                || string.IsNullOrWhiteSpace(user.Password))
+            {
+                context.RejectPrincipal();
+                context.HttpContext.Response.Cookies.Delete("cdns_admin");
+                return;
+            }
+
+            if (!AdminCookieClaims.PasswordFingerprintMatches(user.Password, passwordFingerprint))
+            {
+                context.RejectPrincipal();
+                context.HttpContext.Response.Cookies.Delete("cdns_admin");
+            }
         };
     });
 
 builder.Services.AddAuthorization(options =>
 {
+    options.AddPolicy("AdminOnly", policy =>
+    {
+        policy.AddAuthenticationSchemes("Admin");
+        policy.RequireAuthenticatedUser();
+        policy.RequireClaim("portal", "Admin");
+    });
     options.AddPolicy("MemberOnly", p => p.RequireClaim("MemberType", "Member"));
     options.AddPolicy("MasterOnly", p => p.RequireClaim("MemberType", "CompanyMasterMember"));
     // Shared CusDec page: either role. The service applies the role-specific
@@ -98,6 +178,10 @@ if (string.IsNullOrWhiteSpace(builder.Configuration["Cdns:MemberSubscriptionSecr
         "or supply it as the 'Cdns__MemberSubscriptionSecret' environment variable in staging/production.");
 
 var app = builder.Build();
+
+// Says so when eReg (or, in Development, the fake eReg) is not configured. The API still starts:
+// only a Master's first login needs eReg, and it answers "try again later" until this is fixed.
+app.Services.GetRequiredService<EregSetup>().LogStartupWarning(app.Logger);
 
 // Fail fast if profile image storage can't be used — a bad path means every
 // photo upload fails at runtime. Resolve a relative path against the content
@@ -154,15 +238,31 @@ if (!app.Environment.IsDevelopment())
     foreach (var cidr in app.Configuration.GetSection("Proxy:KnownNetworks").Get<string[]>() ?? [])
         if (System.Net.IPNetwork.TryParse(cidr, out var network))
             fwdOptions.KnownIPNetworks.Add(network);
+
+    if (fwdOptions.KnownProxies.Count == 0 && fwdOptions.KnownIPNetworks.Count == 0)
+        app.Logger.LogWarning(
+            "Proxy:KnownProxies and Proxy:KnownNetworks are empty. If a reverse proxy or CDN sits in front " +
+            "of this API, every client may share one IP for rate limiting. Configure the proxy addresses.");
 }
 
-app.UseForwardedHeaders(fwdOptions);
+// Number of proxy hops whose X-Forwarded-For entries are trusted. The framework default is 1.
+var forwardLimit = app.Configuration.GetValue("Proxy:ForwardLimit", 1);
+if (forwardLimit < 1)
+    throw new InvalidOperationException("Proxy:ForwardLimit must be at least 1.");
+fwdOptions.ForwardLimit = forwardLimit;
 
+// Order: security headers, forwarded headers, HSTS and HTTPS redirect, CORS, routing,
+// the login limiter, authentication, the rate limiter, authorization.
+app.UseCdnsSecurityHeaders();
+app.UseForwardedHeaders(fwdOptions);
+app.UseCdnsHsts(app.Environment);
+app.UseHttpsRedirection();
 app.UseCors("AllowVite");
 
 app.UseRouting();
 app.UseMiddleware<FailedLoginRateLimitMiddleware>();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();
@@ -176,13 +276,10 @@ if (app.Environment.IsDevelopment())
     await MemberPortalSeedData.SeedAsync(db);
 
     app.MapOpenApi();
-
-    // Development-only maintenance endpoints (e.g. subscription key backfill).
-    // Not registered at all outside Development.
-    app.MapDevSubscriptionEndpoints();
 }
 
-app.UseHttpsRedirection();
+// Development-only maintenance and testing endpoints. Maps nothing outside Development.
+app.MapDevEndpoints();
 
 app.MapHealthChecks("/health");
 app.MapAuthEndpoints();

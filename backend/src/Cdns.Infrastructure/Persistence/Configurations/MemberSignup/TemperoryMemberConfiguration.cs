@@ -18,7 +18,7 @@ public class TemporaryMemberConfiguration : IEntityTypeConfiguration<TemporaryMe
         builder.Property(x => x.Mobile).HasMaxLength(20);
         builder.Property(x => x.Nic).HasMaxLength(20);
         builder.Property(x => x.Designation).HasMaxLength(200);
-        builder.Property(x => x.GlobalIdentity).HasMaxLength(50);
+        builder.Property(x => x.SignupTokenHash).HasColumnName("global_identity").HasMaxLength(50);
         // ProfileImage, Password, PasswordSalt: no max length, which maps to text
 
         builder.Property(x => x.CreatedDateTime)

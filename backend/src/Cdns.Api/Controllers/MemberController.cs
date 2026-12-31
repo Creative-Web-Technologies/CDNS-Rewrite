@@ -58,11 +58,11 @@ public class MemberController : ControllerBase
 
     // GET /api/member/companies/lookup
     [HttpGet("companies/lookup")]
-    public async Task<IActionResult> LookupCompany([FromQuery] string tin, CancellationToken ct)
+    public async Task<IActionResult> LookupCompany([FromQuery] string? tin, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(tin))
+        if (CompanyTin.Parse(tin) is not { } validTin)
             return BadRequest(new { code = "InvalidTin", field = "tin" });
-        var dto = await _requests.LookupCompanyByTinAsync(tin, ct);
+        var dto = await _requests.LookupCompanyByTinAsync(validTin, ct);
         return dto is null ? NotFound(new { code = "CompanyNotFound" }) : Ok(dto);
     }
 

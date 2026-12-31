@@ -1,18 +1,18 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { getCusDecs } from './cusdecApi';
 
-export function buildListParams(subId, tab, trackingState, filters, page, pageSize, subscriptionType, onlyMine) {
+// The "Claimed by me" / "Disclaimed by me" toggle is shown on tracking All and In progress,
+// Completed and Disclaimed. It is hidden on tracking New.
+export function isMineToggleVisible(tab, trackingState) {
+  return (tab === 'tracking' && trackingState !== 'new') || tab === 'completed' || tab === 'disclaimed';
+}
+
+export function buildListParams(subId, tab, trackingState, filters, page, pageSize, subscriptionType, onlyMine = false) {
   const params = new URLSearchParams({ tab, page: String(page), pageSize: String(pageSize) });
 
   if (tab === 'tracking' && trackingState && trackingState !== 'all') {
     params.set('state', trackingState);
   }
-
-  // Send onlyMine only when the toggle is visible (inprogress sub-tab or disclaimed tab).
-  const mineVisible =
-    (tab === 'tracking' && trackingState === 'inprogress') ||
-    tab === 'disclaimed';
-  if (onlyMine && mineVisible) params.set('onlyMine', 'true');
 
   const search = filters.search?.trim();
   if (search) params.set('search', search);
@@ -30,6 +30,8 @@ export function buildListParams(subId, tab, trackingState, filters, page, pageSi
   if (filters.fromDate) params.set('from', filters.fromDate);
   if (filters.toDate) params.set('to', filters.toDate);
 
+  if (onlyMine && isMineToggleVisible(tab, trackingState)) params.set('onlyMine', 'true');
+
   if (filters.sort) {
     params.set('sort', filters.sort);
   }
@@ -37,7 +39,8 @@ export function buildListParams(subId, tab, trackingState, filters, page, pageSi
   return params;
 }
 
-export function useCusDecList({ subId, tab, trackingState, filters, page, pageSize = 4, subscriptionType, onlyMine }) {
+// pageSize null means "not measured yet": no request is sent until it is known.
+export function useCusDecList({ subId, tab, trackingState, filters, page, pageSize, subscriptionType, onlyMine = false }) {
   const [items, setItems] = useState([]);
   // Which subId the current items/totalCount belong to. Set in the same success
   // path as setItems, from the subId the request was made for (not the latest
@@ -50,7 +53,7 @@ export function useCusDecList({ subId, tab, trackingState, filters, page, pageSi
   const reqIdRef = useRef(0);
 
   const load = useCallback(async () => {
-    if (!subId) return;
+    if (!subId || pageSize == null) return;
     const reqId = ++reqIdRef.current;
     const requestedSubId = subId;
     setLoading(true);

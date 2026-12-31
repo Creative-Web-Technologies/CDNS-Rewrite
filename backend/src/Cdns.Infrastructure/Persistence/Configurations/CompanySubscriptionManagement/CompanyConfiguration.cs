@@ -30,5 +30,12 @@ public class CompanyConfiguration : IEntityTypeConfiguration<Company>
 
         builder.Property(x => x.CompanyStatusEnum)
                .HasDefaultValue(0);
+
+        builder.HasIndex(x => x.ERegSystemReferenceNumber)
+               .IsUnique();
+
+        // Full TIN from eReg (spec B17). 45 = size of eReg's trade_users.tin.
+        builder.Property(x => x.TinRaw)
+               .HasMaxLength(45);
     }
 }

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Plus, Search, X, ClipboardList, AlertCircle, RefreshCw } from 'lucide-react';
-import { Button, Card, DataTable, EmptyState, PageTransition, Pill } from '../../../components/ui';
+import { Button, Card, DataTable, EmptyState, PageTransition, PhoneFilters, Pill } from '../../../components/ui';
 import { usePortalChrome } from '../../../components/portal/portalChrome';
 import { apiGet } from '../../../lib/api';
 import './requests.css';
@@ -110,43 +110,35 @@ export default function RequestsPage() {
   return (
     <PageTransition>
       <div className="req-stack">
-        <div className="req-page-header">
-          <div>
-            <h1 className="req-page-title">Subscription requests</h1>
-            <p className="req-page-subtitle">Requests you have sent to companies.</p>
-          </div>
-          <Button icon={Plus} onClick={() => navigate('/member/requests/new')}>
-            New request
-          </Button>
-        </div>
-
-        <Card title="Filter">
-          <div className="req-filters">
-            <div className="req-filter-row">
-              <div className="req-filter-field">
-                <label htmlFor="req-search" className="req-label">Company or request no.</label>
-                <input
-                  id="req-search"
-                  type="text"
-                  className="req-input"
-                  placeholder="Search…"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
-                />
-              </div>
-              <div className="req-filter-field">
-                <label htmlFor="req-status" className="req-label">Status</label>
-                <select id="req-status" className="req-select" value={status} onChange={(e) => setStatus(e.target.value)}>
-                  {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
-              </div>
-              <div className="req-filter-actions">
-                <Button icon={Search} onClick={handleSearch}>Search</Button>
-                <Button variant="secondary" icon={X} onClick={handleReset}>Reset</Button>
+        <Card title="Filter" className="ui-filters-card">
+          <PhoneFilters activeCount={[appliedSearch, appliedStatus].filter(Boolean).length}>
+            <div className="req-filters">
+              <div className="req-filter-row">
+                <div className="req-filter-field">
+                  <label htmlFor="req-search" className="req-label">Company or request no.</label>
+                  <input
+                    id="req-search"
+                    type="text"
+                    className="req-input"
+                    placeholder="Search…"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
+                  />
+                </div>
+                <div className="req-filter-field">
+                  <label htmlFor="req-status" className="req-label">Status</label>
+                  <select id="req-status" className="req-select" value={status} onChange={(e) => setStatus(e.target.value)}>
+                    {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </select>
+                </div>
+                <div className="req-filter-actions">
+                  <Button icon={Search} onClick={handleSearch}>Search</Button>
+                  <Button variant="secondary" icon={X} onClick={handleReset}>Reset</Button>
+                </div>
               </div>
             </div>
-          </div>
+          </PhoneFilters>
         </Card>
 
         <Card
@@ -180,7 +172,6 @@ export default function RequestsPage() {
                     icon={ClipboardList}
                     title="No requests found"
                     message="You haven't sent any subscription requests yet, or none match your filters."
-                    action={<Button icon={Plus} onClick={() => navigate('/member/requests/new')}>New request</Button>}
                   />
                 }
               />

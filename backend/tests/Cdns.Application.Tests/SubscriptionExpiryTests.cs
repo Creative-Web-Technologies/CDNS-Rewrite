@@ -92,40 +92,33 @@ public class SubscriptionExpiryTests
 
     // ── D4: Dashboard expiring-today = Active (not Expired) ──────────────────
 
+    // Shared predicates (SubscriptionUsability) decide Active vs Expired at the
+    // day boundary. The dashboard tiles use the same rules via the access service.
+    private static MemberSubscription CompanySub(int status, DateTimeOffset expiry) => new()
+    {
+        MemberSubscriptionStatusEnum = status,
+        ExpiryDate = expiry,
+        Company = new Company { CompanyStatusEnum = (int)CompanyStatusEnum.Active, IsDeleted = false },
+    };
+
     [Fact]
-    public void SubscriptionCounts_ExpiringToday_IsActive_NotExpired()
+    public void Boundary_ExpiringToday_IsUsable_NotExpired()
     {
         var today = ColombMidnight(2026, 11, 15);
+        var sub = CompanySub((int)MemberSubscriptionStatusEnum.Activate, today);
 
-        var requests = Array.Empty<int>();
-        var subs = new[]
-        {
-            // Expiry == today → Active (ExpiryDate >= today)
-            new SubscriptionView((int)MemberSubscriptionStatusEnum.Activate, today),
-        };
-
-        var counts = DashboardCalculator.SubscriptionCounts(requests, subs, today);
-
-        Assert.Equal(1, counts.Active);
-        Assert.Equal(0, counts.Expired);
+        Assert.True(SubscriptionUsability.IsUsable(sub, today));
+        Assert.False(SubscriptionUsability.IsExpired(sub, today));
     }
 
     [Fact]
-    public void SubscriptionCounts_ExpiredYesterday_IsExpired()
+    public void Boundary_ExpiredYesterday_IsExpired_NotUsable()
     {
         var today = ColombMidnight(2026, 11, 15);
+        var sub = CompanySub((int)MemberSubscriptionStatusEnum.Activate, today.AddDays(-1));
 
-        var requests = Array.Empty<int>();
-        var subs = new[]
-        {
-            // Expiry == yesterday → Expired (ExpiryDate < today)
-            new SubscriptionView((int)MemberSubscriptionStatusEnum.Activate, today.AddDays(-1)),
-        };
-
-        var counts = DashboardCalculator.SubscriptionCounts(requests, subs, today);
-
-        Assert.Equal(0, counts.Active);
-        Assert.Equal(1, counts.Expired);
+        Assert.False(SubscriptionUsability.IsUsable(sub, today));
+        Assert.True(SubscriptionUsability.IsExpired(sub, today));
     }
 
     // ── L8/D6: HMAC round trip ────────────────────────────────────────────────

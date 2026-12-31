@@ -9,7 +9,7 @@
           {
             "label": "Change the Password",
             "nextNode": {
-              "question": "If you want to change the password, click your profile icon on the top right corner. Click 'My Profile' and then click 'Change Password', Do you need more help?",
+              "question": "To change your password, open <strong>Settings</strong> from the menu and choose the <strong>Security</strong> tab. Fill in <strong>Change password</strong> and click <strong>Update password</strong>. Do you need more help?",
               "options": [
                 {
                   "label": "Yes",
@@ -18,7 +18,7 @@
                     "options":[
                       {
                         "label":"I cannot remember the Email Address I used to register. What can I do?",
-                        "response":"Click your profile icon on the top right corner and you can see your registered email address there."
+                        "response":"Open <strong>Settings</strong> from the menu. Your registered email address is on the <strong>Profile</strong> tab, next to <strong>Email</strong>."
                       }
                     ]
                   }
@@ -32,7 +32,7 @@
           },
           {
             "label": "Forgot Password?",
-            "response": "On the login screen, click on the 'Forgot Password?' link. Enter your registered email address to receive password reset instructions."
+            "response": "<ul> <li>On the sign-in page, click <strong>Forgot password?</strong>.</li> <li>Enter your <strong>username</strong> and click <strong>Send reset code</strong>. We will email you a 6-digit code.</li> <li>Enter the code and a new password, then click <strong>Reset password</strong>.</li> </ul>"
           },
             {
             "label": "Account seems to be locked",
@@ -59,7 +59,7 @@
                   },
                   {
                     "label":"what package should I choose ?",
-                    "response":"this is now in evsluation period no charges"
+                    "response":"CDNS is currently in its evaluation period, so there are no charges."
                   }
                 ]
               
@@ -77,25 +77,25 @@
                     "options":[
                       {
                         "label":"Yes",
-                        "response":"<ul> <li>Navigate to the <strong>Subscription Requests</strong> page from the left-side menu.</li> <li>View all general user subscription requests under the <strong>Pending</strong> tab.</li> <li>Click the <strong>Approve</strong> button next to the subscription request.</li> <li>Select the subscription plan you want to assign to the general user.</li> <li>On the payment page, accept the terms and conditions, then click the <strong>Proceed</strong> button.</li> </ul>"
+                        "response":"<ul> <li>Open <strong>Requests</strong> from the menu.</li> <li>To see only new requests, set <strong>Status</strong> to <strong>Pending</strong> and click <strong>Search</strong>.</li> <li>Click <strong>Review</strong> next to the request.</li> <li>Under <strong>Approve request</strong>, click <strong>Select a plan</strong> and choose the plan for the general user.</li> <li>Click <strong>Approve request</strong>. The subscription starts immediately.</li> </ul>"
                       },
                       {
                         "label":"No, asign to myself",
-                        "response":"<ul> <li>Go to the <strong>Home</strong> page or the <strong>CusDec</strong> page.</li> <li>Click the <strong>New Subscription</strong> button on the right side.</li> <li>Select the subscription you want to assign.</li> <li>On the payment page, accept the terms and conditions, then click the <strong>Proceed</strong> button.</li> </ul>"
+                        "response":"<ul> <li>Open <strong>Dashboard</strong> from the menu and click <strong>New subscription</strong>.</li> <li>Choose the <strong>Importer/Exporter (Consignee)</strong> or <strong>CHA Agent (Declarant)</strong> tab.</li> <li>Click <strong>Select</strong> on the plan you want, then click <strong>Yes, continue</strong>.</li> <li>Check the details and click <strong>Confirm subscription</strong>.</li> </ul>"
                       }
                     ]
                   }
                 },
                 {
                   "label": "No",
-                  "response": "<ul> <li>Go to the <strong>Home</strong> page or the <strong>Subscription Requests</strong> page.</li> <li>Click the <strong>New Request</strong> button on the right side.</li> <li>Enter the <strong>TIN number</strong> of the company for which you want to purchase a subscription, then click the <strong>Search</strong> button.</li> <li>Select the <strong>subscription type</strong> you want to view CusDecs for.</li> <li>Add a comment (optional).</li> <li>Click the <strong>Submit</strong> button.</li> <li>Once the master user approves your subscription, you will be able to view the CusDecs.</li> </ul>"
+                  "response": "<ul> <li>Open <strong>Requests</strong> from the menu and click <strong>New request</strong>.</li> <li>Enter the 9-digit <strong>TIN</strong> of the company, then click <strong>Look up company</strong>.</li> <li>Choose the subscription type: <strong>Declarant</strong> or <strong>Consignee</strong>.</li> <li>Add a note to the company (optional).</li> <li>Click <strong>Send request</strong>.</li> <li>Once the master user approves your request, you will be able to view the CusDecs.</li> </ul>"
                 }
               ]
             }
           },
           {
             "label": "Subscription Fees",
-            "response": "This is now in evsluation period no charges"
+            "response": "CDNS is currently in its evaluation period, so there are no charges."
           },
           {
             "label": "How to check subscription status",
@@ -115,23 +115,23 @@
         "options": [
           {
             "label": "Viewing Declarations",
-            "response": "<ul> <li>Go to the <strong>CusDec</strong> page using the left-side menu.</li> <li>Select the relevant active subscription and click the <strong>View CusDec</strong> button on the subscription card.</li> </ul>"
+            "response": "<ul> <li>Open <strong>CusDecs</strong> from the menu.</li> <li>Click the card of the subscription you want. If you have only one, it opens by itself.</li> </ul>"
           },
           {
             "label": "Detailed Progress of a CusDec",
-            "response": "<ul> <li>Go to the <strong>CusDec</strong> page using the left-side menu.</li> <li>Select the relevant active subscription and click the <strong>View CusDec</strong> button on the subscription card.</li> <li>Open the <strong>Tracking</strong> tab to view the list of CusDecs.</li> <li>Click the <strong>Track</strong> button on the CusDec card you want to view.</li> </ul>"
+            "response": "<ul> <li>Open <strong>CusDecs</strong> from the menu.</li> <li>Click the card of the subscription you want. If you have only one, it opens by itself.</li> <li>On the <strong>Tracking</strong> or <strong>Completed</strong> tab, click the <strong>Tracking</strong> button on the CusDec you want to view.</li> <li>A new CusDec has no <strong>Tracking</strong> button until you click <strong>Acknowledge</strong>.</li> </ul>"
           },
           {
             "label": "Check container movements",
-            "response": "<ul> <li>Go to the <strong>Container</strong> page using the left-side menu.</li> <li>Select the relevant active subscription and click the <strong>View Container</strong> button on the subscription card.</li> </ul>"
+            "response": "<ul> <li>Open <strong>Containers</strong> from the menu.</li> <li>Click the card of the subscription you want. If you have only one, it opens by itself.</li> <li>Click <strong>Track</strong> on the container you want to view.</li> </ul>"
           },
           {
             "label": "Confirming Ownership of a CusDec",
-            "response": "<ul> <li>Go to the <strong>CusDec</strong> page using the left-side menu.</li> <li>Select the relevant active subscription and click the <strong>View CusDec</strong> button on the subscription card.</li> <li>Open the <strong>Acknowledgement</strong> tab to view the CusDecs.</li> <li>Click the <strong>Start Tracking</strong> button on the CusDec card you want to acknowledge.</li> </ul>"
+            "response": "<ul> <li>Open <strong>CusDecs</strong> from the menu.</li> <li>Click the card of the subscription you want. If you have only one, it opens by itself.</li> <li>Stay on the <strong>Tracking</strong> tab. A new CusDec says <strong>Awaiting your decision</strong>.</li> <li>Click <strong>Acknowledge</strong> on the CusDec to confirm that it belongs to your company.</li> </ul>"
           },
           {
             "label": "Reporting Discrepancies",
-            "response": "<ul> <li>Go to the <strong>CusDec</strong> page using the left-side menu.</li> <li>Select the relevant active subscription and click the <strong>View CusDec</strong> button on the subscription card.</li> <li>Open the <strong>Acknowledgement</strong> tab to view the CusDecs.</li> <li>Click the <strong>Details</strong> button on the CusDec card you want to report.</li> <li>When the popup appears on the right side, click the <strong>Report</strong> button.</li> </ul>"
+            "response": "<ul> <li>Open <strong>CusDecs</strong> from the menu.</li> <li>Click the card of the subscription you want. If you have only one, it opens by itself.</li> <li>Stay on the <strong>Tracking</strong> tab. A new CusDec says <strong>Awaiting your decision</strong>.</li> <li>Click <strong>Details</strong> on the CusDec to check it, then close the window.</li> <li>If the CusDec does not belong to your company, click <strong>Disclaim</strong>, then click <strong>Disclaim</strong> again to confirm. This cannot be undone.</li> </ul>"
           }
         ]
       }
@@ -143,15 +143,15 @@
         "options": [
           {
             "label": "Confirming Ownership of a CusDec",
-            "response": "<ul> <li>Go to the <strong>CusDec</strong> page using the left-side menu.</li> <li>Select the relevant active subscription and click the <strong>View CusDec</strong> button on the subscription card.</li> <li>Open the <strong>Acknowledgement</strong> tab to view the CusDecs.</li> <li>Click the <strong>Start Tracking</strong> button on the CusDec card you want to acknowledge.</li> </ul>"
+            "response": "<ul> <li>Open <strong>CusDecs</strong> from the menu.</li> <li>Click the card of the subscription you want. If you have only one, it opens by itself.</li> <li>Stay on the <strong>Tracking</strong> tab. A new CusDec says <strong>Awaiting your decision</strong>.</li> <li>Click <strong>Acknowledge</strong> on the CusDec to confirm that it belongs to your company.</li> </ul>"
           },
           {
             "label": "Reporting Unrecognized CusDecs",
-            "response": "<ul> <li>Go to the <strong>CusDec</strong> page using the left-side menu.</li> <li>Select the relevant active subscription and click the <strong>View CusDec</strong> button on the subscription card.</li> <li>Open the <strong>Acknowledgement</strong> tab to view the CusDecs.</li> <li>Click the <strong>Details</strong> button on the CusDec card you want to report.</li> <li>When the popup appears on the right side, click the <strong>Report</strong> button.</li> </ul>"
+            "response": "<ul> <li>Open <strong>CusDecs</strong> from the menu.</li> <li>Click the card of the subscription you want. If you have only one, it opens by itself.</li> <li>Stay on the <strong>Tracking</strong> tab. A new CusDec says <strong>Awaiting your decision</strong>.</li> <li>Click <strong>Details</strong> on the CusDec to check it, then close the window.</li> <li>If the CusDec does not belong to your company, click <strong>Disclaim</strong>, then click <strong>Disclaim</strong> again to confirm. This cannot be undone.</li> </ul>"
           },
           {
             "label": "Notifying Sri Lanka Customs",
-            "response": "Click  <a href='javascript: void(0);' class='create-new-supportRequest' data-action-url='/CustomerSupport/Create'>Contact us</a> or call<br/> <strong>011 222 1794</strong> to notify Sri Lanka Customs about unrecognized CusDecs."
+            "response": "Call <strong>011 222 1794</strong> to notify Sri Lanka Customs about unrecognized CusDecs."
           }
         ]
       }
@@ -168,7 +168,7 @@
               "options":[
                 {
                   "label":"Yes",
-                  "response":"Go to container tab , click view ccontainer button , then click track button in relavent container"
+                  "response":"<ul> <li>Open <strong>CusDecs</strong> from the menu.</li> <li>Click the card of the subscription you want. If you have only one, it opens by itself.</li> <li>Click <strong>Details</strong> on the CusDec.</li> <li>Under <strong>Items</strong>, the <strong>Taxes</strong> column shows the tax for each item, and the <strong>Totals</strong> row shows the total.</li> <li>Open an item to see each tax code and its amount.</li> </ul>These are the tax amounts on the CusDec. They do not show that the tax has been paid."
                 }
               ]
             }
@@ -180,18 +180,18 @@
               "options":[
                 {
                   "label":"Yes",
-                  "response":"Go to CusDec tab, click ViewCusDecs button, then clikc Tracking option, Next click Details, Then you can see duty calculation & payments under Tax tab"
+                  "response":"<ul> <li>Open <strong>CusDecs</strong> from the menu.</li> <li>Click the card of the subscription you want. If you have only one, it opens by itself.</li> <li>Click <strong>Details</strong> on the CusDec.</li> <li>Under <strong>Items</strong>, the <strong>Taxes</strong> column shows the tax for each item, and the <strong>Totals</strong> row shows the total.</li> <li>Open an item to see each tax code and its amount.</li> </ul>These are the tax amounts on the CusDec. They do not show that the tax has been paid."
                 }
               ]
             }
           },
           {
             "label": "Release Order and Channel Selection",
-            "response": "Go to CusDec tab, click View CusDecs button, then clikc Tracking option, Next click Track, Then you can see the Release order and Channel Selection in the card<br/>cusdec - > tracking -> track > release<br/>cusdec - > tracking -> in the card"
+            "response": "<ul> <li>Open <strong>CusDecs</strong> from the menu.</li> <li>Click the card of the subscription you want. If you have only one, it opens by itself.</li> <li>Click <strong>Details</strong> on the CusDec.</li> <li>Under <strong>Status & Shipment</strong>, <strong>Channel</strong> shows the selected channel. A dash means that no channel is recorded yet.</li> <li><strong>Released</strong> shows the release date. You see it only when a release date is recorded.</li> </ul>CDNS does not show the release order itself."
           },
           {
             "label": "Valuation and Amendment of CusDecs",
-            "response": "Go to CusDec tab, click View CusDecs button, then clikc Tracking option, Next click Track, Then you can see the Release order and Channel Selection in the card<br/>cusdec - > tracking -> how can I see my cusdec is refer to valuation, below declrent"
+            "response": "CDNS does not show whether a CusDec has been sent for valuation, and you cannot amend a CusDec in CDNS."
           }
         ]
       }
@@ -203,7 +203,7 @@
         "options": [
           {
             "label": "Receiving Notifications",
-            "response": "you can see notification bell icon on the top right corner, click there to see all notifications"
+            "response": "Click the bell icon at the top right of any page, or open <strong>Notifications</strong> from the menu, to see all your notifications. A red dot on the bell means that you have unread notifications."
           },
           {
             "label": "Alerts from Sri Lanka Customs",
@@ -223,7 +223,7 @@
           },
           {
             "label": "Contacting Customer Support",
-            "response": "Click  <a href='javascript: void(0);' class='create-new-supportRequest' data-action-url='/CustomerSupport/Create'>Contact us</a> or call <br/> <strong>011 222 1794</strong> to  Sri Lanka Customs."
+            "response": "Call <strong>011 222 1794</strong> to contact Sri Lanka Customs."
           }
         ]
       }
