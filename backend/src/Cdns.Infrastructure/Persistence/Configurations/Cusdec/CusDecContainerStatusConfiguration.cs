@@ -25,7 +25,9 @@ public class CusDecContainerStatusConfiguration : IEntityTypeConfiguration<CusDe
             .HasForeignKey(x => x.CusDecContainerId)
             .OnDelete(DeleteBehavior.Restrict);
 
-        builder.HasIndex(x => new { x.ExternalSystemNumber, x.ContainerStatusNumber }).IsUnique();
+        // One status row per (event, container): one ASYCUDA status event can cover several
+        // containers. Must match ON CONFLICT in sync_cus_dec_container_status.
+        builder.HasIndex(x => new { x.ExternalSystemNumber, x.ContainerStatusNumber, x.ContainerNumber }).IsUnique();
 
         // Container status timeline (replaces the automatic FK index on CusDecContainerId).
         builder.HasIndex(x => new { x.CusDecContainerId, x.StatusDateTime });

@@ -90,8 +90,6 @@ public static class DependencyInjection
         services.AddScoped<ILoginService, LoginService>();
         services.AddScoped<IMasterActivationService, MasterActivationService>();
         services.AddScoped<IPasswordResetService, PasswordResetService>();
-        services.AddScoped<IAsycudaSyncService, AsycudaSyncService>();
-        services.AddScoped<CusDecSyncProcessor>();
         services.AddScoped<IMemberDashboardService, MemberDashboardService>();
         services.AddScoped<ICompanyDashboardService, CompanyDashboardService>();
         services.AddScoped<IMemberSubscriptionService, MemberSubscriptionService>();
@@ -102,11 +100,24 @@ public static class DependencyInjection
         services.AddScoped<ISubscriptionAccessService, SubscriptionAccessService>();
         services.AddScoped<IMasterSubscriptionRequestService, MasterSubscriptionRequestService>();
         services.AddScoped<IMasterSubscriptionService, MasterSubscriptionService>();
+        services.AddScoped<IAsycudaSyncService, AsycudaSyncService>();
+        services.AddScoped<CusDecSyncProcessor>();
+        services.AddScoped<CusDecItemSyncProcessor>();
+        services.AddScoped<CusDecContainerSyncProcessor>();
+        services.AddScoped<CusDecInspectionSyncProcessor>();
+        services.AddScoped<CusDecTaxSyncProcessor>();
+        services.AddScoped<CusDecInspectionSectionTabSyncProcessor>();
+        services.AddScoped<CusDecContainerStatusSyncProcessor>();
+        services.AddScoped<CusDecPaymentSummarySyncProcessor>();
+        services.AddScoped<CusDecStatusSyncProcessor>();
+        services.AddScoped<CusDecInspectStatusSyncProcessor>();
+        services.AddScoped<SyncCycleRunner>();
         services.AddScoped<IMasterMemberService, MasterMemberService>();
         services.AddScoped<CusDecSubscriptionScope>();
         services.AddScoped<ICusDecService, CusDecService>();
         services.AddScoped<ICusDecAutoCompleteService, CusDecAutoCompleteService>();
         services.AddScoped<IContainerService, ContainerService>();
+        
 
         // Member-portal "other sections": notifications, support, settings.
         services.AddScoped<INotificationService, NotificationService>();

@@ -13,7 +13,7 @@ public class CusDecInspectionConfiguration : IEntityTypeConfiguration<CusDecInsp
 
         builder.Property(x => x.IssueCode).HasMaxLength(50);
         builder.Property(x => x.Description); // NVARCHAR(MAX) -> text
-        builder.Property(x => x.Value).HasPrecision(18, 2);
+        builder.Property(x => x.Value).HasPrecision(18, 2).IsRequired();
 
         builder.Property(x => x.LastSyncDateTime)
             .IsRequired()

@@ -1492,6 +1492,12 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("size");
 
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("source");
+
                     b.Property<string>("Type")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
@@ -1513,11 +1519,14 @@ namespace Cdns.Infrastructure.Migrations
                     b.HasIndex("CusDecId")
                         .HasDatabaseName("ix_cus_dec_containers_cus_dec_id");
 
-                    b.HasIndex("CusDecExternalSystemNumber", "ContainerKey")
+                    b.HasIndex("CusDecExternalSystemNumber", "Source", "ContainerKey")
                         .IsUnique()
-                        .HasDatabaseName("ix_cus_dec_containers_cus_dec_external_system_number_container");
+                        .HasDatabaseName("ix_cus_dec_containers_cus_dec_external_system_number_source_co");
 
-                    b.ToTable("cus_dec_containers", (string)null);
+                    b.ToTable("cus_dec_containers", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_cus_dec_containers_source", "source IN ('main', 'dispatch')");
+                        });
                 });
 
             modelBuilder.Entity("Cdns.Domain.Entities.CusdecTables.CusDecContainerStatus", b =>
@@ -1575,7 +1584,7 @@ namespace Cdns.Infrastructure.Migrations
                     b.HasIndex("CusDecContainerId", "StatusDateTime")
                         .HasDatabaseName("ix_cus_dec_container_statuses_cus_dec_container_id_status_date");
 
-                    b.HasIndex("ExternalSystemNumber", "ContainerStatusNumber")
+                    b.HasIndex("ExternalSystemNumber", "ContainerStatusNumber", "ContainerNumber")
                         .IsUnique()
                         .HasDatabaseName("ix_cus_dec_container_statuses_external_system_number_container");
 
@@ -1705,7 +1714,7 @@ namespace Cdns.Infrastructure.Migrations
                         .HasColumnName("last_sync_date_time")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
-                    b.Property<decimal?>("Value")
+                    b.Property<decimal>("Value")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("value");
