@@ -79,7 +79,11 @@ export function AdminPageHeader({
 							</p>
 						</div>
 					)}
-					{introActions && <div className="admin-page-header__intro-actions">{introActions}</div>}
+					{introActions && (
+						<div className="admin-page-header__intro-actions">
+							{introActions}
+						</div>
+					)}
 				</div>
 			)}
 			{showPageHeading ? (
@@ -91,7 +95,11 @@ export function AdminPageHeader({
 						</div>
 						<p className="admin-page-header__action">{subtitle}</p>
 					</div>
-					{children && <div className="admin-page-header__controls">{children}</div>}
+					{children && (
+						<div className="admin-page-header__controls">
+							{children}
+						</div>
+					)}
 				</div>
 			) : children ? (
 				<div className="admin-page-header__controls">{children}</div>

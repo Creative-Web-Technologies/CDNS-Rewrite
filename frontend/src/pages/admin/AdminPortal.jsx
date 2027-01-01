@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Building2, FileCheck2, FileText, FileX2, LogOut, Monitor, Moon, Settings, Sun, SunMoon, UsersRound, UserRound } from "lucide-react";
 import { Asset, Button, DesignScreen, Detail, Field, Modal, Pagination, Status, Toolbar } from "../../components";
 import { Card, StatTile } from "../../components/ui";
@@ -22,6 +22,7 @@ import { formatDateTime, formatNumber } from "../../model";
 import { useSubscriptionStatus, useMonthlyDisclaimed } from "./dashboard/queries";
 import { MonthlyDisclaimedChart } from "./dashboard/charts/MonthlyDisclaimedChart";
 import { SubscriptionStatusChart } from "./dashboard/charts/SubscriptionStatusChart";
+import "../../components/dashboard/dashboard.css";
 import "./AdminPortal.css";
 import "./dashboard/AdminDashboard.css";
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
@@ -370,31 +371,6 @@ const resourcePages = {
 		],
 		readOnly: true
 	},
-	notifications: {
-		title: "Notifications",
-		endpoint: "/api/admin/portal/notifications",
-		columns: [
-			{
-				key: "title",
-				label: "Notification"
-			},
-			{
-				key: "message",
-				label: "Message"
-			},
-			{
-				key: "createdAt",
-				label: "Created at"
-			},
-			{
-				key: "status",
-				label: "Status"
-			}
-		],
-		readOnly: true,
-		statusAction: true,
-		statusActionLabels: ["Mark seen", "Mark unread"]
-	},
 	"task-scheduler": {
 		title: "Task Scheduler / Data Sync",
 		endpoint: "/api/admin/portal/task-scheduler",
@@ -701,7 +677,6 @@ const routeAliases = [
 	["/companies", "/admin/companies"],
 	["/company-details", "/admin/companies"],
 	["/admin/company-details", "/admin/companies"],
-	["/admin/notifications", "/admin/reports/disclaimed"],
 	["/admin/processing", "/processing"],
 	["/admin/rules", "/processing-settings"],
 	["/admin/directorates", "/directorates"],
@@ -1433,21 +1408,34 @@ function Dashboard() {
 	return /* @__PURE__ */ _jsxs(_Fragment, { children: [
 		/* @__PURE__ */ _jsxs("section", {
 			className: "command-center",
-			children: [/* @__PURE__ */ _jsx(BannerScene, {}), /* @__PURE__ */ _jsxs("div", {
-				className: "command-copy",
-				children: [
-					/* @__PURE__ */ _jsx("p", {
-						className: "eyebrow",
-						children: "Workspace command center"
-					}),
-					/* @__PURE__ */ _jsxs("h2", { children: [
-						"Everything important,",
-						/* @__PURE__ */ _jsx("br", {}),
-						/* @__PURE__ */ _jsx("span", { children: "in one clear view." })
-					] }),
-					/* @__PURE__ */ _jsx("p", { children: "Track declarations, subscriptions, and actions that need your attention." })
-				]
-			})]
+			children: [_jsxs("div", {
+					className: "dash-banner",
+					style: { opacity: 1, transform: "none" },
+					children: [
+						_jsx(BannerScene, {}),
+						_jsxs("div", {
+							className: "dash-banner__content",
+							children: [
+								_jsx("p", {
+									className: "dash-banner__eyebrow",
+									children: "Admin command center"
+								}),
+								_jsxs("h2", {
+									className: "dash-banner__title",
+									children: [
+										"Everything important,",
+										_jsx("br", {}),
+										_jsx("span", { children: "in one clear view." })
+									]
+								}),
+								_jsx("p", {
+									className: "dash-banner__text",
+									children: "Monitor all companies, declarations, subscriptions and payments across the platform."
+								})
+							]
+						})
+					]
+				})]
 		}),
 		/* @__PURE__ */ _jsxs("div", {
 			className: "section-title",
@@ -2623,8 +2611,7 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 			setRows((current) => current.map((item) => item.id === row.id ? {
 				...item,
 				active,
-				...pageKey === "members" ? { status: active ? "Active" : "Suspended" } : {},
-				...pageKey === "notifications" ? { status: active ? "Unread" : "Seen" } : {}
+				...pageKey === "members" ? { status: active ? "Active" : "Suspended" } : {}
 			} : item));
 			showToast(definition.statusActionLabels?.[row.active ? 0 : 1] ?? (Boolean(row.active) ? "Record suspended" : "Record activated"));
 			return true;
@@ -3594,6 +3581,7 @@ function ResourcePage({ route, pageKey, definition, canManage }) {
 export default function AdminPortal() {
 	const location = useLocation();
 	const route = readRoute(location.pathname);
+	const isRemovedNotificationsRoute = route.replace(/\/+$/, "") === "/admin/notifications";
 	const [profile, setProfile] = useState(null);
 	const [profileError, setProfileError] = useState("");
 	const screen = getScreen(route);
@@ -3642,6 +3630,7 @@ export default function AdminPortal() {
 		route,
 		subscriptionId
 	]);
+	if (isRemovedNotificationsRoute) return /* @__PURE__ */ _jsx(Navigate, { to: "/admin", replace: true });
 	return /* @__PURE__ */ _jsxs(DesignScreen.Provider, {
 		value: screen,
 		children: [
