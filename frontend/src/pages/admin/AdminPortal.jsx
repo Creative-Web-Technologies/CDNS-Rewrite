@@ -4,6 +4,7 @@ import { Building2, FileCheck2, FileText, FileX2, LogOut, Monitor, Moon, Setting
 import { Asset, Button, DesignScreen, Detail, Field, Modal, Pagination, Status, Toolbar } from "../../components";
 import { Card, StatTile } from "../../components/ui";
 import BannerScene from "../../components/dashboard/BannerScene";
+import SectionLabel from "../../components/dashboard/SectionLabel";
 import { apiGet, apiGetBlob, apiMutation } from "../../lib/api.js";
 import { useAuth } from "../../contexts/useAuth.js";
 import "../../styles.css";
@@ -1405,7 +1406,7 @@ function Dashboard() {
 	}, [existingRefreshKey]);
 	const existingRetry = () => setExistingRefreshKey((key) => key + 1);
 	const isEmpty = cusdecs?.totalCusDecs === 0 && members?.totalMembers === 0 && syncStatus?.length === 0;
-	return /* @__PURE__ */ _jsxs(_Fragment, { children: [
+	return /* @__PURE__ */ _jsxs("div", { className: "dash-stack admin-dashboard-content", children: [
 		/* @__PURE__ */ _jsxs("section", {
 			className: "command-center",
 			children: [_jsxs("div", {
@@ -1437,13 +1438,7 @@ function Dashboard() {
 					]
 				})]
 		}),
-		/* @__PURE__ */ _jsxs("div", {
-			className: "section-title",
-			children: [/* @__PURE__ */ _jsx("p", {
-				className: "eyebrow",
-				children: "Live performance"
-			}), /* @__PURE__ */ _jsx("h2", { children: "Workspace activity" })]
-		}),
+		/* @__PURE__ */ _jsx(SectionLabel, { eyebrow: "Live performance", title: "Workspace activity" }),
 		/* @__PURE__ */ _jsx("div", {
 			className: "dashboard-overviews",
 			children: /* @__PURE__ */ _jsx(Card, {
